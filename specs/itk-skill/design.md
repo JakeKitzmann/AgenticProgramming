@@ -590,6 +590,168 @@ No new code. The plan lives in `design.md`, so editing a tolerance changes its h
 | `reference/testing.md` | new |
 | `reference/sdd.md`, `approvals.md`, `SKILL.md`, `composite-filter.md`, `python-scripts.md` | test-first rule; pointers |
 
+## Run provenance (Story 15, issue #12)
+
+Checked on 2026-12-21 against ITK 5.4.5 Python (the local `/opt/anaconda3` install; ITK 6.0 is confirmed in #16):
+- `itk.ImageIOFactory.CreateImageIO(path, itk.CommonEnums.IOFileMode_ReadMode)` + `ReadImageInformation()` gives size, spacing, origin, direction and pixel type **without reading the pixels**.
+- Getters return Python `bool` / `float` / `int`, or ITK array types (`itkSize3`, `itkVector…`) that iterate as lists.
+- `itk.<Filter>.New(image, Radius=2)` stores `[2, 2, 2]`: ITK broadcasts a scalar across dimensions. The comparison has to allow for that.
+- `itk.Version.GetITKVersion()` returns `"5.4.5"`.
+
+### Components
+```mermaid
+flowchart LR
+  S[scripts/&lt;stem&gt;.py] -- "start(__file__, inputs)" --> H[scripts/itk_provenance.py]
+  H -- "finds spec, checks approval" --> SL[scripts/itk_speclib.py<br/>= skill speclib.py]
+  SL --> D[specs/&lt;slug&gt;/design.md<br/>register · composite table · Scripts]
+  SL --> A[specs/&lt;slug&gt;/approvals.json]
+  S -- "check(filter, …)" --> H
+  H -- "Get&lt;Param&gt;() read-back" --> F[running filter objects]
+  H --> J[&lt;stem&gt;_outputs/provenance.json]
+  H --> O[stdout block → .md Outputs]
+```
+
+| File | Role |
+|---|---|
+| `scripts/itk_provenance.py` (skill) → `scripts/itk_provenance.py` (project) | the helper. Copied by `init-project.sh` (R15.10). |
+| `scripts/speclib.py` (skill) → `scripts/itk_speclib.py` (project) | the same standard-library parser, copied under a project-unique name. The helper imports `itk_speclib`, falling back to `speclib` when run from the skill (tests). |
+| `scripts/speclib.py` | new shared functions: `register_rows`, `composite_rows`, `script_paths`, `getter_name`, `parse_value`, `values_equal`. spec-check and the helper use the **same** comparison code. |
+| `scripts/spec-check.py` | three new rules (R15.9); the two copied files are exempt from the P-id lint and don't count as "code exists". |
+| `scripts/init-project.sh` | copies the two files. |
+| `scripts/itk-doctor.sh` | check 9: SHA-256 of each copy vs the skill's; WARN on drift (R15.10). |
+
+### Script shape (two helper lines, R15.1)
+```python
+"""<one line>. Docs: <name>.md"""
+from pathlib import Path
+import itk, matplotlib
+import itk_provenance
+matplotlib.use("Agg"); import matplotlib.pyplot as plt
+
+run = itk_provenance.start(__file__, inputs=["data/ct.nrrd"])   # refuses without an approved design
+image = itk.imread("data/ct.nrrd", itk.F)
+f = itk.VesselMaskImageFilter.New(image, Sigma=0.5)              # P2
+f.Update()
+run.check(f)                       # read back, compare, write provenance.json; exits 1 on mismatch
+mask = f.GetOutput()
+...                                # print values, save figure (after the check, so no figure from a mismatched run)
+```
+Scripts use the **object form** (`.New(…)`, `Update()`) instead of the functional `itk.vessel_mask_image_filter(…)`, because the functional form returns only the image and there is nothing left to read back. Script-level values that no filter holds (a tier-2 seed, a computed radius) are passed by P-id: `run.check(f, P7=seed)`. They're compared the same way, with source `script`.
+
+### What a filter owns (R15.2)
+For each object passed to `check`:
+1. `cls = obj.GetNameOfClass()`
+2. If a Composite filter row's Class (with `itk::` and template arguments stripped) equals `cls`, its P-ids are the Exposed column plus the Fixed internal column.
+3. Otherwise its P-ids are the register rows whose Component (with backticks, `itk::` and template arguments stripped) equals `cls`. This covers a stock ITK filter called directly from a script.
+4. If neither gives any P-ids, the result is an `unregistered component` mismatch. A filter with no registered parameters is itself an unspecified choice.
+5. For each P-id, `getattr(obj, getter_name(parameter))()`, where `getter_name("Labeler.FullyConnected") == "GetLabelerFullyConnected"`. A missing attribute is a `no getter` mismatch.
+6. P0 (the `ProcessObject` group) is never read back (R11.4).
+
+### Composite getters (R15.2, `reference/composite-filter.md`, `templates/module/itkFilter.h`)
+```cpp
+itkSetMacro(Sigma, double);   // P2
+itkGetConstMacro(Sigma, double);                                   // P2  exposed: macro getter
+bool GetFullyConnected() const { return m_Labeler->GetFullyConnected(); }   // P1  fixed: reads the internal filter
+```
+The fixed getter reads the internal filter, so it reports what the internal filter actually holds. Wrapping exposes these `const` methods automatically. They are wrapped methods of the composite, so no `.wrap` change is needed.
+
+### Value comparison (R15.3): `speclib.parse_value` / `values_equal`
+Applied to the register Value with backticks and a trailing ` (default)` removed:
+
+| Register text | Parsed as | Equal when |
+|---|---|---|
+| `true` / `false` (any case) | bool | effective `is` the same bool |
+| integer or decimal (`2`, `0.5`, `1e-3`) | number | `float(e) == float(r)` (float64), **or** `np.float32`-style equality via `struct` round-trip (`struct.unpack('f', struct.pack('f', x))`, standard library) |
+| `[a, b, c]` or `(a, b, c)` | list | same length, element-wise by the rules above |
+| a scalar, compared against an iterable effective value | — | every element equals the scalar (ITK's broadcast; see the findings above) |
+| anything else (`ZeroFluxNeumann`, `Linear`) | string | `str(e)`, or `e.name` if present, equals it exactly (enum spelling in ITK 6 is confirmed in #16) |
+| basis `data-derived` | formula | not compared; recorded as `derived` with the effective value |
+
+No tolerance enters anywhere: float32 equality is "the same decimal stored in a `float` member", not "close".
+
+### Approval and spec lookup (R15.5)
+`start()` runs `find_root(script)`. It looks for the spec whose design's `## Scripts` table lists `scripts/<stem>.py`. It refuses with exit 2 and a message on stderr if:
+- no design lists the script, or more than one does;
+- `phase_state(spec_dir, "design") != "approved"` (draft or STALE);
+- the script isn't inside an ITK-skill project.
+
+It loads the register and the composite table from that approved file, so the comparison is always against the hashed text the researcher approved.
+
+### Recording (R15.6–R15.8)
+- **git:**
+  - `git rev-parse HEAD`
+  - `git status --porcelain -- modules scripts tests specs`, ignoring `scripts/*_outputs/`: the run's own outputs don't make it dirty
+  - no git, or no commit → `commit: null, dirty: true, reason`
+- **ITK:**
+  - the pin from `pixi.toml` (`ITK_GIT_TAG` / `ITK_GIT_SHA`, read by regex; the source of truth, independent of how the script was launched)
+  - the run-time version from `itk.Version.GetITKVersion()`, or `null` if that call fails
+- **Environment:** SHA-256 of `requirements.txt` and `pixi.lock` (`null` if absent).
+- **Inputs:** SHA-256 for every path given to `start`. If ITK can read the header, also the image block. Otherwise `image: null`, for example for a CSV.
+- **The dirty warning** is the first line printed by `start()`, so it is at the top of the copied stdout.
+- **The block** is printed by `check()`:
+  ```
+  provenance: specs/demo design 3f2a9c1e0b7d (approved 2026-12-21) · commit 9b1c2d3e4f5a (clean) · ITK 6.0.0 (pin v6.0.0 1234abcd5678)
+  inputs: data/ct.nrrd 7d4e2a1b9c0f
+  parameters: 3 match, 1 derived, 0 mismatch → scripts/demo_outputs/provenance.json
+  ```
+
+### `provenance.json` (data model)
+```json
+{
+  "schema": "itk-skill-provenance/1",
+  "status": "ok | mismatch",
+  "script": "scripts/demo.py",
+  "time_utc": "2026-12-21T14:03:11Z",
+  "python": "3.13.5", "platform": "macOS-15.2-arm64-arm-64bit",
+  "git": {"commit": "9b1c…", "dirty": false, "dirty_files": []},
+  "itk": {"pin_tag": "v6.0rc01", "pin_sha": "3b55…", "runtime_version": "6.0.0"},
+  "environment": {"requirements.txt": "sha256…", "pixi.lock": "sha256…"},
+  "spec": {"slug": "demo", "design_sha256": "3f2a…", "approved": "2026-12-21", "approver": "JakeKitzmann"},
+  "inputs": [{"path": "data/ct.nrrd", "sha256": "7d4e…",
+              "image": {"size": [512, 512, 300], "spacing": [0.7, 0.7, 1.25], "origin": [0, 0, 0],
+                        "direction": [[1,0,0],[0,1,0],[0,0,1]], "component": "float", "pixel": "scalar"}}],
+  "parameters": [{"id": "P2", "component": "VesselMaskImageFilter", "parameter": "Sigma", "register": "0.5",
+                  "effective": 0.5, "source": "VesselMaskImageFilter.GetSigma", "result": "match"}],
+  "mismatches": []
+}
+```
+`effective` is JSON-native: an ITK array becomes a list, and an enum becomes its name. The approver is the git `user.name` from the approval record, never an email.
+
+### spec-check rules (R15.9)
+| Rule | Check | When |
+|---|---|---|
+| `provenance-missing` | each `scripts/<x>.py` in a design's Scripts table that exists calls `itk_provenance.start(` and `.check(` (AST: attribute calls) | code phase |
+| `getter-missing` | for each composite row whose `modules/<Module>` exists, each owned P-id (except P0) has `Get<Name>` in that module's headers, as `itkGet\w*Macro\(\s*<Name>\b` or `\bGet<Name>\s*\(` | code phase |
+| `p-value` | on a code line (`modules/**/*.h|hxx`, `scripts/*.py`, `tests/**/*.py`) whose comment cites `P<n>` with a literal, non-`data-derived` register Value: the line's literals (C++: numbers with an optional `f`, `true`/`false`; Python: AST constants on that line) must include one that `values_equal`s the register value. Lines with no literal (`SetSigma(m_Sigma)`) are skipped; the initialiser line that holds the literal is checked instead. | code phase |
+
+### Files changed or added
+| File | Change |
+|---|---|
+| `scripts/itk_provenance.py` | new |
+| `scripts/speclib.py` | register/composite/scripts parsing; `getter_name`, `parse_value`, `values_equal` |
+| `scripts/spec-check.py` | rules above; exemptions for the copied files |
+| `scripts/init-project.sh`, `scripts/itk-doctor.sh` | copy the files; drift check 9 |
+| `scripts/gate-guard.py`, `reference/approvals.md` | rule (h); rules table row |
+| `scripts/tests/test_gate_guard.py` | rule (h) cases |
+| `scripts/tests/fixtures.py` | fixture gets a Composite filter table, a Scripts table, getters in the header, and a provenance-using script |
+| `scripts/tests/test_provenance.py` | new (stand-in filters; git temp repo; a real-ITK case skipped without `itk`) |
+| `scripts/tests/test_spec_check.py` | cases for the three rules |
+| `reference/provenance.md` | new: API, schema, ownership and comparison rules, limits |
+| `reference/python-scripts.md`, `templates/script.md` | object-form skeleton with the two lines; Outputs shows the block and the dirty warning |
+| `reference/composite-filter.md`, `templates/module/itkFilter.h` | getters for exposed and fixed parameters |
+| `templates/spec/design.md` | note under Composite filter(s) and Scripts: the getter convention, and that every script is checked |
+| `reference/sdd.md`, `SKILL.md` | Phase 3 points to provenance; one reference-table row |
+
+### Limits (stated in `reference/provenance.md`)
+- Read-back sees what the filter object holds. A composite could hold a value and still not pass it to the internal filter in `GenerateData()`. The fixed-getter rule (read the internal filter) narrows that gap, and the V-id tests against phantoms are what close it.
+- Python-side values are checked statically (`p-value`) or by `check(…, P7=…)`. A value computed and used without a P-id comment is caught by the existing `p-id-py` rule, not by provenance.
+- `provenance.json` can't be edited by Claude through its tools (gate-guard rule h, R15.13). As with `approvals.json`, a determined workaround through an unusual shell command is possible. The guard makes tampering visible and deliberate; it doesn't make it impossible.
+
+### Gate-guard rule (h) (R15.13)
+- **File tools:** a path under the project whose name is `provenance.json` and whose parent folder ends in `_outputs` is blocked: "provenance.json is written only by itk_provenance when a script runs".
+- **Bash:** a command naming `provenance.json` together with a `WRITE_OPS` match is blocked. Reading it (`cat`, `python -m json.tool`) and running scripts (`pixi run Run x`) are allowed.
+- Rule (h) holds in every phase, like rule (b).
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -621,6 +783,10 @@ No new code. The plan lives in `design.md`, so editing a tolerance changes its h
 | SuperBuild ITK missing, or built from a different commit (R7.10) | `Build` and `Doctor` check that `build/ITK-build/ITKConfig.cmake` exists and that `git -C build/ITK-src rev-parse HEAD` equals `ITK_GIT_SHA`. Otherwise they say so and offer `pixi run SuperBuild`. They never fall back to another ITK. |
 | `import itk` resolves outside `build/ITK-build` (finding 6) | `Doctor` fails if `itk.__file__` isn't under `build/ITK-build`, or if any `itk`/`itk-*` distribution is installed in the env. Fix: remove the package or the `[itk]` extra. |
 | A `v6.0.0` tag now exists (R7.7) | `Doctor` runs `git ls-remote --tags` (when online) and reports that the pin should move. Changing `ITK_GIT_TAG`/`ITK_GIT_SHA` and re-running `SuperBuild` does it. |
+| Effective parameter differs from the register, has no getter, or the filter is unregistered (R15.4) | `check()` writes `provenance.json` with `status: mismatch` and the rows, prints them, and exits 1. Outputs follow R6.6. |
+| Script's design is draft or STALE, or no single design lists it (R15.5) | `start()` exits 2 with the reason on stderr. Nothing runs. |
+| Working tree dirty (R15.7) | The run goes ahead. `dirty: true` plus the files; `WARNING: results from uncommitted code: …` is printed first. |
+| Project copies of the helper differ from the skill's (R15.10) | Doctor check 9 WARNs and names the file. Re-copy with `init-project.sh --force` (or by hand). |
 
 ## Testing strategy
 1. **Script checks** in scratch directories:
@@ -640,7 +806,19 @@ No new code. The plan lives in `design.md`, so editing a tolerance changes its h
    - (b) An ICP request leads to ITK point-set registration, not hand-coding.
    - (c) A request that would need MONAI produces the separate R1.4 approval question.
 
+5. **Provenance (Story 15):** `scripts/tests/test_provenance.py` runs without an ITK build, using stand-in filter classes with `GetNameOfClass` and getters:
+   - a match writes `status: ok` and exits 0
+   - a value mismatch, a missing getter and an unregistered filter each exit 1 with that row
+   - float32 equality, scalar broadcast, bool strictness, enum names and `derived` rows
+   - a dirty temp git repo is flagged, and the warning is the first stdout line
+   - draft, STALE and unlisted scripts are refused
+   - one real-ITK case (`MedianImageFilter` Radius, header metadata from a written `.nrrd`) runs where `itk` imports (5.4.5 locally), and is skipped otherwise
+
 ## Alternatives considered
+- **A `GetEffectiveParameters()` map on each composite (C++ `std::map`)**. Rejected: it needs STL map wrapping, and a hand-maintained map can drift from the real getters. The register's Parameter column plus `getter_name` is one convention, and spec-check enforces it.
+- **A "Read back" column in the register.** Rejected: it adds a ninth column whose content follows mechanically from the Parameter cell.
+- **Intercepting `Set*` calls in Python** (wrapping `itk.*.New`). Rejected: it records what was asked, not what the object holds, and it can't see C++ internals.
+- **The helper imported from the skill.** Rejected by the user (R15.10): runs must reproduce without the skill.
 - **Phantoms built with ITK spatial objects** (`SpatialObjectToImageFilter`). Rejected as the default: it uses ITK to make the ground truth for ITK code, and it has no torus primitive. Closed-form NumPy indicators are simpler and independent. The ITK route stays available, documented as an alternative.
 - **Gate guard as a global hook in `~/.claude/settings.json`.** Rejected: a per-project `.claude/settings.json` is versioned with the project, visible to the researcher, and only active where it applies.
 - **Frontmatter `status` as the approval record** (the previous design). Rejected: Claude can write it, and it doesn't bind to content.
@@ -740,6 +918,17 @@ No new code. The plan lives in `design.md`, so editing a tolerance changes its h
 | R14.9 | `gate-guard.py` rule (g), `speclib.unimplemented_v_ids` | `test_gate_guard.py` new cases |
 | R14.11 | hash chain (existing); docs | `test_gate_guard.py`: editing the plan closes the gate |
 | R14.12 | `scripts/tests/` | `python3 -m unittest` |
+| R15.1, R15.6, R15.8 | `itk_provenance.start/check`, JSON schema | `test_provenance.py` (record fields, block, ok exit) |
+| R15.2 | ownership rules, `getter_name`, composite getter convention | `test_provenance.py` (composite + stock + unregistered + missing getter) |
+| R15.3 | `speclib.parse_value` / `values_equal` | `test_provenance.py` comparison cases |
+| R15.4 | `check()` mismatch path | `test_provenance.py` (exit 1, rows in JSON) |
+| R15.5 | `start()` approval lookup | `test_provenance.py` (draft, STALE, unlisted refused) |
+| R15.7 | dirty detection, warning first | `test_provenance.py` (temp git repo) |
+| R15.9 | spec-check `provenance-missing`, `getter-missing`, `p-value` | `test_spec_check.py` new cases |
+| R15.10 | `init-project.sh` copies; Doctor check 9 | scratch `init-project.sh` run; `bash -n` |
+| R15.11 | `reference/provenance.md` and pointers | Static review |
+| R15.12 | `scripts/tests/` | `python3 -m unittest` |
+| R15.13 | `gate-guard.py` rule (h) | `test_gate_guard.py` (Write/Edit blocked, Bash write blocked, read and run allowed) |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -762,3 +951,5 @@ No new code. The plan lives in `design.md`, so editing a tolerance changes its h
 - 2026-12-21 Stories 12–13 design approved.
 - 2026-12-21 Added the test-first verification design (Story 14); tasks become S-steps.
 - 2026-12-21 Story 14 design approved.
+- 2026-12-21 Added the run provenance design (Story 15); checked the ITK Python calls on 5.4.5.
+- 2026-12-21 Design gate: added gate-guard rule (h) for R15.13 (user choice). Story 15 design approved.

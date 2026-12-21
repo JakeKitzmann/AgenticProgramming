@@ -251,6 +251,40 @@ As a researcher, I want the tests, including their expected answers and toleranc
 - **R14.11** Changing a tolerance or an expected value after design approval is a design change. The approval hash makes the design STALE, which closes the gate guard until it's re-approved. The docs SHALL say so.
 - **R14.12** The new spec-check and gate-guard rules SHALL have unit tests, and the phantom helper SHALL have tests that check its analytic properties (for example, voxelised sphere volume converges to 4/3·π·r³ as spacing decreases).
 
+### Story 15 — Run provenance: what actually ran (issue #12)
+As a researcher, I want every script run to record the parameter values the filters actually used, read back from the running objects, together with the exact code, environment and inputs, and to fail if any value differs from my approved register, so that every result can be traced to a state I approved and a silent mismatch can't reach a figure.
+
+- **R15.1** WHEN a script runs a registered component THE SYSTEM SHALL write `scripts/<stem>_outputs/provenance.json` through a shipped helper, `itk_provenance.py`, costing the script about two lines: one call before the run (inputs) and one after it (the filter objects).
+- **R15.2** THE SYSTEM SHALL read the **effective parameters** back from the filter objects after `Update()`, keyed by P-id:
+  - The P-ids a composite filter owns are the Exposed and Fixed internal columns of its row in the design's Composite filter table.
+  - Each one is read through a getter on the composite named `Get` + the register's Parameter cell with non-alphanumerics removed (`Sigma` → `GetSigma`; `Labeler.FullyConnected` → `GetLabelerFullyConnected`, the form to use when two internal filters share a parameter name).
+  - A getter for a fixed internal parameter SHALL return the value held by the internal filter (`m_Labeler->GetFullyConnected()`), not a copy kept by the composite. (user 2026-12-21)
+- **R15.3** THE SYSTEM SHALL compare each effective value with the register's Value cell (`(default)` and backticks stripped):
+  - booleans, integers, strings and enums exactly
+  - floating-point values equal when they are equal as float64 or as float32 (so a `float` member holding the registered decimal matches), with no other tolerance
+  - vectors element-wise by the same rules
+  - a `data-derived` row (its Value is a formula) is recorded with its computed value and marked `derived`, not compared
+- **R15.4** IF any effective value differs from the register, or a P-id the composite owns has no getter THEN THE SYSTEM SHALL still write `provenance.json` with `"status": "mismatch"` and the differing rows (P-id, register value, effective value), print them, and exit non-zero. The `.md` Outputs then follow R6.6.
+- **R15.5** IF the spec that lists the script (the design's Scripts table) has no currently approved design (draft or STALE, per R13.2) THEN THE SYSTEM SHALL refuse to run and say why, because there is no approved register to compare against. (user 2026-12-21)
+- **R15.6** THE SYSTEM SHALL record in `provenance.json`:
+  - the script path, the date and time (UTC), Python version and platform
+  - the git commit, a `dirty` flag and the list of modified or untracked files under `modules/`, `scripts/`, `tests/` and `specs/`
+  - the ITK tag and SHA the project pins, and the ITK version reported at run time
+  - the SHA-256 of `requirements.txt` and `pixi.lock`
+  - for each input file: path, SHA-256, and for images size, spacing, origin, direction and pixel type
+  - the spec slug and the design approval record the register came from (its sha256 and date)
+  - every effective parameter (P-id, component, parameter, register value, effective value, `match` / `mismatch` / `derived`)
+- **R15.7** WHILE the working tree is dirty (R15.6) THE SYSTEM SHALL still run, set `"dirty": true` with the file list, and print a warning line first (`WARNING: results from uncommitted code: <files>`), so that it is copied into the `.md` Outputs and the results are visibly from uncommitted code. (user 2026-12-21)
+- **R15.8** THE SYSTEM SHALL print a short provenance block (commit and dirty flag, ITK version, input hashes shortened to 12 characters, `parameters: N match, M derived, 0 mismatch`) to stdout, so that R6.4's verbatim copy of stdout puts it into the `.md` Outputs.
+- **R15.9** spec-check SHALL additionally report as ERROR:
+  - a script in the design's Scripts table that doesn't call the helper
+  - a P-id owned by a composite filter (R15.2) whose getter isn't declared in the module's headers
+  - a `// P<n>` or `# P<n>` line whose literal value differs from the register's literal Value. This covers what can't be read back at run time, such as tier-2 keyword arguments and constants in scripts.
+- **R15.10** THE SYSTEM SHALL place the helper, and the standard-library spec parser it needs, **in the project**: copied by `init-project.sh` and committed with the code, so that a run works and can be reproduced without the skill installed. `itk-doctor` SHALL warn when the project's copies differ from the skill's. (user 2026-12-21)
+- **R15.11** THE SYSTEM SHALL document the helper, the JSON schema and the comparison rules in `reference/provenance.md`, add the two helper lines to the script skeleton (`reference/python-scripts.md`), the read-back getters to the composite filter skeleton (`reference/composite-filter.md`, `templates/module/`), and the provenance block to `templates/script.md`.
+- **R15.12** The helper and the new spec-check rules SHALL have unit tests that need no ITK build (stand-in filter objects): matching values, each kind of mismatch, a missing getter, float32 equality, `derived` rows, a dirty tree, and refusal without an approved design; and gate-guard rule (h) has unit tests.
+- **R15.13** THE gate guard SHALL block Claude from writing any `scripts/*_outputs/provenance.json` (rule h: file tools, and Bash commands that name `provenance.json` together with a write operation). Only the helper writes it, when a script runs. The limit is the same as for `approvals.json`: this is detectability, not impossibility (R13.7). (user 2026-12-21)
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -268,6 +302,11 @@ As a researcher, I want the tests, including their expected answers and toleranc
 - Visualization tooling beyond basic use of ITK or matplotlib.
 
 ## Open questions
+**Story 15 (2026-12-21):**
+1. **Python-side values** (tier-2 keyword arguments, constants in scripts) have no object to read back. R15.9 checks them statically against the register instead.
+2. **The ITK 6.0 run-time version call** (`itk.Version.GetITKVersion()` exists in 5.4) is to be confirmed on the SuperBuild in #16.
+3. **The `ProcessObject` group (P0)** isn't read back. It is by definition the group whose values can't change the result (R11.4).
+
 **Story 14 (2026-12-21):**
 1. **Phantoms use NumPy over physical coordinates** (closed-form indicator functions), not ITK filters. This is the one sanctioned use of array code. It builds *ground truth for tests*, it's never an image algorithm, and its independence from the ITK code under test is the point.
 2. **The test-first hook (R14.9)** needs only pytest tests to cite every V-id; C++ tests can follow the module scaffold.
@@ -316,3 +355,6 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Reopened for issue #10: added Story 14 (test plan with T-ids, analytic phantoms, invariance tests, justified tolerances, red-first ordering enforced by the gate guard, spec-check rules), R14.1–R14.12.
 - 2026-12-21 Story 14 approved at the gate, then renamed test-plan IDs from T-ids to V-ids at the user's choice (T collides with T1/T2-weighted MRI and with task IDs) before freezing.
 - 2026-12-21 Story 14 (V-ids) approved.
+- 2026-12-21 Reopened for issue #12: added Story 15 (run provenance: read-back of effective parameters by P-id, comparison with the approved register, failure on mismatch, code/environment/input record, spec-check static value checks), R15.1–R15.12.
+- 2026-12-21 Story 15 gate answers: dirty runs are marked, not refused (R15.7); helper copied into the project (R15.10, plus a doctor drift warning); R15.2 live read-back and R15.5 refusal accepted. Approved.
+- 2026-12-21 Reopened at the design gate: added R15.13 (gate-guard rule h protects `provenance.json`) at the user's choice, and extended R15.12 to test it. Re-approved.

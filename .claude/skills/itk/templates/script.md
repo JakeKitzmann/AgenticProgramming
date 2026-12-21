@@ -16,7 +16,9 @@
 | `itk.<builtin>` | ITK built-in | <param = value> | <NNN Section> |
 
 ## Outputs
-<!-- Filled in ONLY from a real run (`pixi run Run @NAME@`). Never written by hand in advance. -->
+<!-- Filled in ONLY from a real run (`pixi run Run @NAME@`). Never written by hand in advance.
+     Paste stdout exactly: it starts with the provenance block (and a WARNING line if the code was uncommitted).
+     Full record: @NAME@_outputs/provenance.json -->
 _Not run yet._
 
 ## Changelog

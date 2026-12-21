@@ -52,12 +52,22 @@ approved:
 
 # Design — Demo
 
+## Composite filter(s)
+| Class | Module | Internal ITK filters (in order) | Exposed parameters (P-ids) | Fixed internal parameters (P-ids) | DEPENDS |
+|---|---|---|---|---|---|
+| `itk::DemoImageFilter` | `modules/Demo` | `SmoothingRecursiveGaussianImageFilter` → `ConnectedComponentImageFilter` | P2 (Sigma) | P1 (FullyConnected) | `ITKSmoothing` |
+
 ## Parameter register
 | ID | Component | Parameter | Value | Units | Basis | Justification / source | Decided by |
 |---|---|---|---|---|---|---|---|
 | P0 | all ITK filters | ProcessObject settings | defaults | — | itk-default-accepted | deterministic filters | proposed |
 | P1 | ConnectedComponentImageFilter | FullyConnected | true | — | definition | D2 | proposed |
 | P2 | SmoothingRecursiveGaussianImageFilter | Sigma | 0.5 | mm | literature | [doe2020] §3.2 says so | user 2026-01-01 |
+
+## Scripts
+| Script | Runs | Figure | Printed values |
+|---|---|---|---|
+| `scripts/demo.py` | `itk.DemoImageFilter` | `demo_outputs/result.png`: the mask | count |
 
 ## Test plan
 | ID | Covers | Input | Expected | Tolerance | Tolerance basis | Justification |
@@ -100,16 +110,23 @@ void DemoImageFilter<TIn, TOut>::GenerateData()
 
 H = """\
   itkSetMacro(Sigma, double);   // P2
+  itkGetConstMacro(Sigma, double);   // P2
+  bool GetFullyConnected() const { return m_Labeler->GetFullyConnected(); }   // P1
   double m_Sigma{ 0.5 };        // P2
   typename SmoothType::Pointer m_Smooth{};
 """
 
 SCRIPT = """\
 import itk
+import itk_provenance
 import matplotlib.pyplot as plt
 
+run = itk_provenance.start(__file__, inputs=["data/mask.nrrd"])
 image = itk.imread("data/mask.nrrd")
-out = itk.demo_image_filter(image, sigma=0.5)  # P2
+f = itk.DemoImageFilter.New(image, Sigma=0.5)  # P2
+f.Update()
+run.check(f)
+out = f.GetOutput()
 fig, ax = plt.subplots(1, 2, figsize=(8, 4))
 ax[0].imshow(itk.array_view_from_image(out)[10], cmap="gray")
 print(round(1.23456, 2))

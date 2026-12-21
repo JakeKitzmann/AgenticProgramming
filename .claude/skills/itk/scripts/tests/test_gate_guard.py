@@ -133,6 +133,31 @@ class GateGuardTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("no spec is in implementation", err)
 
+    # (h) provenance.json (R15.13)
+    def test_provenance_json_blocked_for_file_tools(self):
+        self.open_implementation()
+        for tool in ("Write", "Edit"):
+            code, err = self.write("scripts/demo_outputs/provenance.json", '{"status": "ok"}', tool=tool)
+            self.assertEqual(code, 2, tool)
+            self.assertIn("provenance.json", err)
+
+    def test_provenance_json_blocked_for_bash_writes(self):
+        self.open_implementation()
+        for cmd in ("echo '{}' > scripts/demo_outputs/provenance.json",
+                    "sed -i '' s/mismatch/ok/ scripts/demo_outputs/provenance.json",
+                    "python3 -c \"open('scripts/demo_outputs/provenance.json','w').write('{}')\"",
+                    "rm scripts/demo_outputs/provenance.json"):
+            self.assertEqual(self.bash(cmd)[0], 2, cmd)
+
+    def test_provenance_json_reads_and_runs_allowed(self):
+        for cmd in ("cat scripts/demo_outputs/provenance.json", "python3 -m json.tool scripts/demo_outputs/provenance.json",
+                    "pixi run Run demo"):
+            self.assertEqual(self.bash(cmd)[0], 0, cmd)
+
+    def test_other_outputs_writable_in_implementation(self):
+        self.open_implementation()
+        self.assertEqual(self.write("scripts/demo_outputs/notes.json", "{}")[0], 0)
+
     # (R13.5) passthrough and fail-open
     def test_non_project_passthrough(self):
         d = Path(tempfile.mkdtemp())

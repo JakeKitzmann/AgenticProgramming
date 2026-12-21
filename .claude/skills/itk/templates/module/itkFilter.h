@@ -41,7 +41,10 @@ public:
   // One Set/Get pair per user-facing parameter, forwarded to the internal filters.
   // Every parameter cites its design-register ID (reference/parameters.md).
   // itkSetMacro(Sigma, double);   // P2
-  // itkGetConstMacro(Sigma, double);
+  // itkGetConstMacro(Sigma, double);   // P2
+  // A getter for every P-id this filter owns (run provenance, reference/provenance.md).
+  // Fixed internal parameters return the INTERNAL filter's value, not a copy:
+  // bool GetFullyConnected() const { return m_AFilter->GetFullyConnected(); }   // P1
 
 protected:
   @FILTER@();

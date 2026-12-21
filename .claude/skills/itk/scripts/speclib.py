@@ -170,6 +170,112 @@ def unimplemented_v_ids(root: Path, slug: str) -> list:
     return sorted(planned - tests_v_ids(root), key=lambda v: int(v[1:]))
 
 
+# ---------- register, composites, scripts (run provenance, R15) ----------
+def class_name(cell: str) -> str:
+    """`itk::VesselMaskImageFilter<TIn, TOut>` → `VesselMaskImageFilter`."""
+    s = cell.strip().strip("`").strip()
+    s = s.split("<", 1)[0].strip()
+    return s.rsplit("::", 1)[-1]
+
+
+def register_rows(design_text: str) -> dict:
+    """{P-id: {component, parameter, value, units, basis, justification, decided, line}} (struck rows skipped)."""
+    body, first = section(design_text, "Parameter register")
+    out = {}
+    for ln, cells in table_rows(body, first):
+        if len(cells) == 8 and re.fullmatch(r"P\d+", cells[0]):
+            keys = ("component", "parameter", "value", "units", "basis", "justification", "decided")
+            row = dict(zip(keys, cells[1:]))
+            row["basis"] = row["basis"].strip("`")
+            row["line"] = ln
+            out.setdefault(cells[0], row)
+    return out
+
+
+def composite_rows(design_text: str) -> list:
+    """[{class, module, pids, line}] from the '## Composite filter(s)' table (Exposed + Fixed internal P-ids)."""
+    body, first = section(design_text, "Composite filter")
+    out = []
+    for ln, cells in table_rows(body, first):
+        if len(cells) < 5 or not cells[0].strip("` ") or cells[0].startswith("<"):
+            continue
+        pids = [f"P{n}" for n in P_ID.findall(cells[3] + " " + cells[4])]
+        module = cells[1].strip("` ").rstrip("/")
+        out.append({"class": class_name(cells[0]), "module": module, "pids": pids, "line": ln})
+    return out
+
+
+def script_paths(design_text: str) -> list:
+    """`scripts/<x>.py` paths named in the design's '## Scripts' table."""
+    body, _ = section(design_text, "Scripts")
+    return sorted(set(re.findall(r"scripts/[\w\-]+\.py", body)))
+
+
+def getter_name(parameter: str) -> str:
+    """Register Parameter cell → composite getter (R15.2): `Labeler.FullyConnected` → `GetLabelerFullyConnected`."""
+    return "Get" + re.sub(r"[^0-9A-Za-z]", "", parameter.strip("`"))
+
+
+_NUM = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+
+
+def parse_value(cell: str):
+    """Register Value cell → bool | int | float | list | str (backticks and a trailing '(default)' removed)."""
+    s = cell.strip().replace("`", "")
+    s = re.sub(r"\s*\(default\)\s*$", "", s).strip()
+    if s.lower() in ("true", "false"):
+        return s.lower() == "true"
+    if _NUM.fullmatch(s):
+        return float(s) if re.search(r"[.eE]", s) else int(s)
+    if len(s) >= 2 and s[0] + s[-1] in ("[]", "()"):
+        return [parse_value(x) for x in s[1:-1].split(",") if x.strip()]
+    return s
+
+
+def _f32(x: float) -> float:
+    import struct
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def _is_num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def as_native(x):
+    """Effective value → JSON-native (ITK arrays → lists, enums → names)."""
+    if isinstance(x, (bool, int, float, str)) or x is None:
+        return x
+    if hasattr(x, "name") and isinstance(getattr(x, "name"), str):
+        return x.name
+    try:
+        return [as_native(v) for v in x]
+    except TypeError:
+        pass
+    for conv in (float, str):
+        try:
+            return conv(x)
+        except (TypeError, ValueError):
+            continue
+    return repr(x)
+
+
+def values_equal(register, effective) -> bool:
+    """R15.3. No tolerance: float64 equality, or float32 equality (a `float` member holding the decimal)."""
+    e = as_native(effective)
+    if isinstance(register, bool) or isinstance(e, bool):
+        return isinstance(register, bool) and isinstance(e, bool) and register is e
+    if isinstance(register, list):
+        return isinstance(e, list) and len(e) == len(register) and all(values_equal(r, v) for r, v in zip(register, e))
+    if isinstance(e, list):  # scalar register vs ITK's broadcast array
+        return len(e) > 0 and all(values_equal(register, v) for v in e)
+    if _is_num(register):
+        if not _is_num(e):
+            return False
+        r, v = float(register), float(e)
+        return r == v or _f32(r) == _f32(v)
+    return str(register) == str(e)
+
+
 # ---------- approvals ----------
 def approvals_path(spec_dir: Path) -> Path:
     return spec_dir / "approvals.json"

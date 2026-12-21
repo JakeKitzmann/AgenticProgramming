@@ -4,7 +4,8 @@
 #   init-project.sh [--name <project-name>] [--force]
 #
 # Writes pixi.toml, ARCHITECTURE.md (pipeline diagram), references.bib (register citations),
-# .claude/settings.json (gate-guard hook), tests/phantoms.py (analytic ground truth), SuperBuild/, .gitignore entries and the standard folders.
+# .claude/settings.json (gate-guard hook), tests/phantoms.py (analytic ground truth),
+# scripts/itk_provenance.py + scripts/itk_speclib.py (run provenance), SuperBuild/, .gitignore entries and the standard folders.
 # Refuses to overwrite existing files unless --force. Installs nothing and builds
 # nothing: afterwards run `pixi install`, then `pixi run SuperBuild` (hours; warn the user first).
 set -euo pipefail
@@ -18,7 +19,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -43,6 +44,9 @@ sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@DATE@|$(date +%Y-%m-%d)|g" ARCHITECTURE
 
 place "$TEMPLATES/references.bib" references.bib
 place "$TEMPLATES/tests/phantoms.py" tests/phantoms.py
+# Run provenance (R15.10): committed with the project so runs reproduce without the skill. Don't edit them.
+place "$SKILL_DIR/scripts/itk_provenance.py" scripts/itk_provenance.py
+place "$SKILL_DIR/scripts/speclib.py" scripts/itk_speclib.py
 
 # Gate-guard hook (R13.4): blocks code before an approved design, and self-approval.
 if [ -e .claude/settings.json ] && [ "$FORCE" -ne 1 ]; then
