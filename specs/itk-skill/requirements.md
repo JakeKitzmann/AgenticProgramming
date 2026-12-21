@@ -114,6 +114,48 @@ As a researcher, I want an architecture diagram of the whole pipeline and a diag
 - **R9.5** THE SYSTEM SHALL write diagrams as Mermaid in Markdown only, with no generated images and no extra dependencies.
 - **R9.6** IF `ARCHITECTURE.md` is missing or doesn't mention every module in `modules/`, or a module's `README.md` has no Mermaid diagram, THEN `pixi run Doctor` SHALL report it.
 
+### Story 10 — Definitions and data contract (issue #9)
+As a researcher, I want every domain term and every data convention defined in writing before any code exists, so that the algorithm implements *my* definitions of connectivity, topology and labels, not whatever the code happens to do.
+
+- **R10.1** WHEN writing `requirements.md` THE SYSTEM SHALL include a **Definitions** section, with one numbered entry (`D1`, `D2`, …) per domain term the acceptance criteria use (for example foreground, connected, skeleton, branch point, endpoint, spur, cycle, vessel, object, surface). Each entry is an operational definition that a test could check, plus a one-line *why*.
+- **R10.2** THE SYSTEM SHALL write acceptance criteria that reference D-ids for domain terms (`… every branch point (D4) …`) rather than leaving a term undefined.
+- **R10.3** WHEN the work involves binary masks, label maps, skeletons, graphs, meshes or point sets THE SYSTEM SHALL go through the **topology checklist** (`reference/definitions.md`) and either define each applicable item or mark it `n/a: <reason>`. The checklist covers:
+  - neighbourhood connectivity (2D 4/8; 3D 6/18/26, or face/edge/vertex)
+  - holes and cavities
+  - cycles and loops
+  - merging adjacent junction voxels
+  - endpoint, branch-point and spur rules, with minimum lengths and sizes in physical units
+  - the graph representation (what nodes, edges and edge attributes are)
+  - behaviour at the image boundary
+- **R10.4** THE SYSTEM SHALL include a **Data contract** section, replacing "Data & physical space". For every input and output image or dataset it records:
+  - pixel type and dimension
+  - label values and their meaning
+  - intensity units (HU, a.u., …)
+  - coordinate convention (LPS/RAS), and how spacing, origin and direction are handled, with whether anisotropic voxels are allowed
+  - the interpolator used for any resampling
+  - the file format
+- **R10.5** IF a definition or contract item can't be inferred from the user's prompt or data THEN THE SYSTEM SHALL mark it `TBD-USER` and ask the user. It SHALL NOT fill it with an assumption, and SHALL NOT offer Approve at the requirements gate while any `TBD-USER` remains. Instead, the gate asks those questions.
+- **R10.6** WHEN Claude proposes a definition or contract value (rather than the user stating it) THE SYSTEM SHALL mark it `(proposed)`, and the gate summary SHALL list every proposed item verbatim, so approving the requirements is an informed decision about each one.
+
+### Story 11 — Parameter register (issue #7)
+As a researcher, I want every parameter of every filter written down with its value, units and justification, defaults included, and decided by me, so that no result depends on a value nobody chose.
+
+- **R11.1** WHEN writing `design.md` THE SYSTEM SHALL include a **Parameter register**: one row (`P1`, `P2`, …) per parameter of every ITK filter, approved tier-2 call and hand-coded piece in the pipeline, **including parameters left at their default**. Columns: ID, component, parameter, value, units, basis, justification/source, decided by.
+- **R11.2** THE SYSTEM SHALL give each row exactly one **basis**:
+  - `definition`: follows from a D-id; cite it
+  - `literature`: cite a key in the project's `references.bib`, with the page or section
+  - `data-derived`: a formula over input properties, such as `2 × max(spacing)`, written out
+  - `itk-default-accepted`: still needs a reason why the default suits this data
+  - `user-decision`: the user's stated reason
+  - `sensitivity-tested`: links to the sweep result
+- **R11.3** THE SYSTEM SHALL state units for every numeric value, distinguishing physical units (mm) from voxels. Where a filter supports both, it SHALL prefer physical units, or justify voxels.
+- **R11.4** Parameters inherited from `itk::ProcessObject` that can't change results (`NumberOfWorkUnits`, `ReleaseDataFlag`, …) SHALL be listed together in one register group with a shared justification. Any that **can** change results (for example, threading in stochastic registration metrics) SHALL get their own row.
+- **R11.5** IF a value has no justification THEN THE SYSTEM SHALL mark it `TBD-USER` and SHALL NOT offer Approve at the design gate while any remain. Instead, the gate asks the user for each value and its reason.
+- **R11.6** WHEN Claude proposes a value THE SYSTEM SHALL record `decided by: proposed`, and the gate summary SHALL list every proposed row (value, units, basis, justification). On approval those rows become `user (design approval <date>)`. Rows the user chose individually record `user <date>`.
+- **R11.7** THE SYSTEM SHALL use no unregistered numeric literal or enum choice that affects computed images or values. Every `Set*` call in `modules/**/*.hxx`, and every keyword argument that affects results in `scripts/*.py`, SHALL carry a comment with its P-id (`// P3`, `# P3`). Pure display settings (colormap, figure size, display window) are exempt.
+- **R11.8** WHEN a register value changes after design approval THE SYSTEM SHALL treat it as a design change: reopen `design.md` (status back to draft), log it in the changelog, and re-run the design gate before the code changes.
+- **R11.9** THE SYSTEM SHALL keep literature sources in `references.bib` at the project root, created by `init-project.sh`. Every `literature` row SHALL cite a key that exists there.
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -131,6 +173,10 @@ As a researcher, I want an architecture diagram of the whole pipeline and a diag
 - Visualization tooling beyond basic use of ITK or matplotlib.
 
 ## Open questions
+**Stories 10–11 (2026-12-21):**
+1. **Phase for the register.** It's in `design.md`, because the parameters only exist once the filters are chosen. Definitions stay in requirements.
+2. **Automatic checks.** Until `spec-check` (#13) and the hooks (#11) exist, the `TBD-USER` and P-id rules are enforced only by the skill's instructions and the gate summary. Those issues make them mechanical.
+
 Resolved (2026-12-21): modules use the ITKModuleTemplate layout and build directly into the project's SuperBuild ITK (R3.2, R4.2, R7.8). The earlier scikit-build-core/wheel choice was dropped when ITK moved to a source build. The guide text is bundled in the skill (R8.1). Every algorithm is C++, including compositions of existing filters (R3.6, R5.2).
 
 Still to verify in design: whether SynthSeg / SynthStrip can be installed through Pixi without the full FreeSurfer distribution (R1.9c). If they can't, they drop out of tier 2.
@@ -159,3 +205,5 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Approved (final gate).
 - 2026-12-21 Reopened for GitHub issues #3 and #4: added Story 9 (Mermaid diagrams: project `ARCHITECTURE.md` kept current on every pipeline change; one diagram per composite filter in its module README and the design). Format and location chosen by the user.
 - 2026-12-21 Story 9 approved.
+- 2026-12-21 Reopened for issues #9 and #7: added Story 10 (Definitions D-ids, topology checklist, data contract, TBD-USER/proposed marking) and Story 11 (parameter register with P-ids, bases, units, defaults included, P-id comments in code, `references.bib`).
+- 2026-12-21 Stories 10–11 approved.

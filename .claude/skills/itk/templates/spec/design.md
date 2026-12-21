@@ -24,9 +24,9 @@ One row per pipeline step. Record the commands you ran and what they found (see 
 | <step> | `guide-search.sh <term>` → §NNN; `itk-search.py <term>` → <names> | ✔ `<ITKFilter>` / ✘ <why> | <lib.function> | ITK / <lib> / hand-code | — / A: <date, yes> / B: <date, yes> |
 
 ## Composite filter(s)
-| Class | Module | Internal ITK filters (in order) | Exposed parameters | DEPENDS |
-|---|---|---|---|---|
-| `itk::<Name>ImageFilter` | `modules/<Module>` | `<FilterA>` → `<FilterB>` | `<Param>` (<type>, default) | `ITK<…>` |
+| Class | Module | Internal ITK filters (in order) | Exposed parameters (P-ids) | Fixed internal parameters (P-ids) | DEPENDS |
+|---|---|---|---|---|---|
+| `itk::<Name>ImageFilter` | `modules/<Module>` | `<FilterA>` → `<FilterB>` | P2 | P1, P3 | `ITK<…>` |
 
 **How `<Name>ImageFilter` works.** This is the source of the diagram copied into `modules/<Module>/README.md`:
 ```mermaid
@@ -36,6 +36,16 @@ flowchart LR
 
 - **Wrapping:** `<WRAP_ITK_REAL / explicit pairs>` × dims `<2;3>`
 - **Hand-coded pieces:** <none, or the piece + its approval B reference>
+
+## Parameter register
+Every parameter of every filter, tier-2 call and hand-coded piece, **defaults included** (reference/parameters.md). Keep the column order fixed and one parameter per row. Code cites the ID at each use (`// P2`, `# P2`). `TBD-USER` rows must be answered before the gate. On approval, `proposed` rows become `user (design <date>)`.
+
+| ID | Component | Parameter | Value | Units | Basis | Justification / source | Decided by |
+|---|---|---|---|---|---|---|---|
+| P0 | all ITK filters | ProcessObject: NumberOfWorkUnits, ReleaseDataFlag, … | defaults | — | itk-default-accepted | <why they can't change the output here> | proposed |
+| P1 | `<FilterA>` | `<Param>` | `<value>` | <mm / voxels / —> | <definition / literature / data-derived / itk-default-accepted / user-decision / sensitivity-tested> | <D-id / [bibkey] §x / formula / reason> | TBD-USER |
+
+**Enumeration commands** (proof nothing was skipped): <for each filter, the header or Doxygen source read, including superclasses>
 
 ## Scripts
 | Script | Runs | Figure | Printed values |

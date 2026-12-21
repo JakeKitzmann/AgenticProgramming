@@ -10,6 +10,7 @@ Python is for **orchestration only**: I/O, parameters, calling the wrapped compo
   - **ITK → NumPy:** `itk.array_view_from_image(img)` (a view, axes in z,y,x order).
   - **NumPy → ITK:** `out = itk.image_view_from_array(arr); out.CopyInformation(reference)`, or set spacing, origin and direction explicitly.
   - **Tier-2 boundaries** (ANTs, MONAI, …): convert through NumPy and copy spacing, origin and direction explicitly on both sides. Note the axis order.
+- **Every keyword argument that affects results cites its register ID** (`sigma=0.5,  # P2`), and is passed explicitly even when it equals the default. Display-only arguments are marked `# display` (`parameters.md`).
 - Show anisotropic data with the right aspect ratio (`aspect=spacing[1]/spacing[0]` for the slice shown).
 
 ## Skeleton
@@ -24,7 +25,7 @@ out = Path(__file__).with_name(Path(__file__).stem + "_outputs")
 out.mkdir(exist_ok=True)
 
 image = itk.imread("data/<input>", itk.F)
-result = itk.<filter_snake>(image, <param>=<value>)
+result = itk.<filter_snake>(image, <param>=<value>)  # P<n>
 print(f"<metric>: {<value>:.3f} <unit>")
 
 mid = image.shape[0] // 2 if image.ndim == 3 else slice(None)

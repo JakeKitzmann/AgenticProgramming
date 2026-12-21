@@ -286,6 +286,116 @@ New check 6 in `itk-doctor.sh`, reported as **WARN** so it doesn't block a build
 | `reference/sdd.md` | design must contain each filter diagram; implementation must update `ARCHITECTURE.md`; the gate summary mentions diagram changes |
 | `SKILL.md` | rule 10 (diagrams); reference table row |
 
+## Definitions, data contract and parameter register (Stories 10–11, issues #9 and #7)
+
+**Principle.** Every choice that can change a computed image or number is written in a spec, has an ID, has a reason, and was decided by the user. Claude may *propose*, and is required to say so.
+
+### 1. Requirements template: `Definitions` + `Data contract` (R10.1–R10.6)
+`templates/spec/requirements.md` replaces "Data & physical space" with:
+
+```markdown
+## Definitions
+| ID | Term | Operational definition | Why | Status |
+|---|---|---|---|---|
+| D1 | Foreground | voxels with label 1; everything else is background | mask convention of the input data | user |
+| D2 | Connected | 26-neighbourhood (face, edge or vertex adjacency) | oblique 1-voxel vessels break under 6-conn | (proposed) |
+| D3 | Branch point | skeleton voxel with ≥ 3 skeleton neighbours under D2; adjacent ones merge into one node | — | TBD-USER |
+
+### Topology checklist   (only when masks / labels / skeletons / graphs / meshes / point sets are involved)
+- [ ] Connectivity: D… / n/a: <reason>
+- [ ] Holes & cavities: …   - [ ] Cycles: …   - [ ] Junction merging: …
+- [ ] Endpoint / branch / spur rules (sizes in mm): …   - [ ] Graph representation: …   - [ ] Image boundary: …
+
+## Data contract
+| Dataset | Role | Pixel type × dim | Labels / units | Coordinates & geometry | Resampling | Format |
+|---|---|---|---|---|---|---|
+| `ct` | input | `short` × 3 | HU | LPS; anisotropic spacing allowed; direction honoured | none | NRRD |
+| `mask` | output | `unsigned char` × 3 | 0 bg, 1 vessel (D1) | same grid as `ct` | — | NRRD |
+```
+
+- The **Status** column is one of `user`, `(proposed)` or `TBD-USER`. The data contract uses the same markers inline.
+- Acceptance criteria use D-ids for domain terms (R10.2).
+
+`reference/definitions.md` (new) holds:
+- the rules above
+- the **topology checklist** with what each item means
+- the ITK equivalent where there is one. For example, the `FullyConnected` flag on connectivity-aware filters: `false` = face neighbours only (4 in 2D, 6 in 3D), `true` = all neighbours (8 in 2D, 26 in 3D). The checklist says to verify each such mapping in the filter's header or Doxygen, never from memory.
+- worked examples: vessel skeleton, connected-component counting, surface mesh
+
+### 2. Design template: `Parameter register` (R11.1–R11.6, R11.9)
+`templates/spec/design.md` gets this section, and the Composite filter(s) table's "Exposed parameters" column now refers to P-ids:
+
+```markdown
+## Parameter register
+| ID | Component | Parameter | Value | Units | Basis | Justification / source | Decided by |
+|---|---|---|---|---|---|---|---|
+| P0 | all ITK filters | ProcessObject: NumberOfWorkUnits, ReleaseDataFlag, … | defaults | — | itk-default-accepted | don't affect output values for these deterministic filters | proposed |
+| P1 | ConnectedComponentImageFilter | FullyConnected | true | — | definition | D2 (26-conn) | user (design 2026-..) |
+| P2 | SmoothingRecursiveGaussianImageFilter | Sigma | 0.5 | mm | literature | [<bibkey>] <page/section>: <what the source says that fixes this value> | proposed |
+| P3 | … | NumberOfHistogramBins | 128 (default) | bins | itk-default-accepted | 12-bit CT range / 128 ≈ 32 HU per bin, finer than tissue contrast | proposed |
+```
+
+- **Fixed column order**, one parameter per row, the ID in the first column, so `spec-check` (#13) and provenance (#12) can parse it without a second file.
+- **Basis vocabulary** (R11.2): `definition`, `literature`, `data-derived`, `itk-default-accepted`, `user-decision`, `sensitivity-tested`. Each has a required justification form, given in `reference/parameters.md`.
+- **Decided by** is `proposed`, `TBD-USER`, `user <date>` or `user (design <date>)`.
+
+`reference/parameters.md` (new) covers:
+- **Enumerating parameters without trusting recall** (until #8 automates it). Read the class header and every superclass up to `ImageToImageFilter`, from `build/ITK-src` if present, otherwise the GitHub source at the pinned SHA. List every `itkSet*Macro`, `itkBooleanMacro` and public `Set*` method, then record the command used in the Library search table.
+- The `ProcessObject` group rule (R11.4): stochastic or sampling parameters (metric sampling, random seeds, multi-threaded stochastic optimizers) always get their own row, plus a fixed seed.
+- Units (R11.3): physical first. `UseImageSpacing`-style flags are parameters in their own right.
+- Tier-2 calls (each keyword argument) and approved hand-coded pieces (each constant) are registered the same way.
+- The code-comment convention (R11.7, below) and the change rule (R11.8).
+
+`templates/references.bib` (new) is an empty BibTeX file with one example comment. `init-project.sh` places it (R11.9).
+
+### 3. Gate behaviour (R10.5, R10.6, R11.5, R11.6) — `reference/sdd.md`
+Before offering a requirements or design gate:
+1. **Collect blockers:** every `TBD-USER` in Definitions, the Data contract or the register.
+2. **Ask them** with AskUserQuestion, up to 4 per call, repeated until none remain:
+   - each question names the item, Claude's candidate values with one-line consequences, and "Other" for the user's own value and reason
+   - answers are recorded as `user <date>`, with the user's reason as the justification
+3. **Only then** show the gate. The summary includes a table of **every `(proposed)` item verbatim** (ID, value, units, basis, justification), headed "Approving accepts these proposals."
+4. **On Approve:**
+   - in the register, `proposed` becomes `user (design <date>)`
+   - in Definitions, `(proposed)` becomes `user`
+
+This is enforced by instructions only until #11 (hooks) and #13 (`spec-check`) exist. The design states this openly.
+
+### 4. Code convention (R11.7)
+**C++.** In `itkFilter.hxx`/`.h`, every member default and every `Set*` call on an internal filter carries a P-id comment:
+```cpp
+itkSetMacro(Sigma, double);           // P2
+double m_Sigma{ 0.5 };                // P2
+m_Labeler->SetFullyConnected(true);   // P1
+```
+
+**Python.** Every keyword argument that affects results carries one:
+```python
+mask = itk.vessel_mask_image_filter(ct, sigma=0.5)  # P2
+```
+
+- The approved value appears in the C++ default **and** explicitly in the script call, so the run is self-describing and #12 can check it.
+- Display-only arguments (colormap, figsize, window/level for display) are exempt, and are marked `# display` for clarity.
+
+`composite-filter.md`, `python-scripts.md` and the `itkFilter.hxx` / `itkFilter.h` skeletons show this convention.
+
+### 5. Change rule (R11.8)
+Changing a register value after approval reopens `design.md`: status back to draft, a changelog line, and the design gate again, before the code changes. `sdd.md` Phase 3 says this explicitly: "a new number is a design change".
+
+### Files changed or added
+| File | Change |
+|---|---|
+| `templates/spec/requirements.md` | Definitions + topology checklist + Data contract (replaces Data & physical space) |
+| `templates/spec/design.md` | Parameter register; composite table refers to P-ids |
+| `templates/references.bib` | new |
+| `reference/definitions.md` | new |
+| `reference/parameters.md` | new |
+| `reference/sdd.md` | Phase 1/2 contents; pre-gate blocker questions; proposed-items table; change rule |
+| `reference/composite-filter.md`, `reference/python-scripts.md` | P-id comment convention |
+| `templates/module/itkFilter.h`, `itkFilter.hxx` | P-id comments in the skeleton |
+| `scripts/init-project.sh` | places `references.bib` |
+| `SKILL.md` | rule 11 "Nothing unspecified"; reference rows |
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -337,6 +447,8 @@ New check 6 in `itk-doctor.sh`, reported as **WARN** so it doesn't block a build
    - (c) A request that would need MONAI produces the separate R1.4 approval question.
 
 ## Alternatives considered
+- **Register in a separate `parameters.yaml`** (machine-readable). Rejected: it splits the design across two files, and the user reviews Markdown. The fixed-column table is just as parseable for #12/#13.
+- **Register only exposed parameters** (the old "Exposed parameters" column). Rejected: silent defaults inside composite filters are exactly the hidden choices Story 11 exists to surface.
 - **A. Prebuilt ITK (conda-forge or PyPI):** rejected. conda-forge has wrapping off and no 6.x (finding 2), and PyPI has only 6.0b2.
 - **B. Per-project wheels via scikit-build-core:** rejected (R4.2). They'd be invisible to `import itk` (finding 4), and they're unnecessary once ITK is built from source.
 - **C. One shared ITK build per tag across projects:** rejected by the user in favor of per-project SuperBuilds (R7.8). Per-project costs build time, but it isolates each project's modules. ccache offsets part of the cost.
@@ -408,6 +520,13 @@ New check 6 in `itk-doctor.sh`, reported as **WARN** so it doesn't block a build
 | R9.4 | `reference/diagrams.md` (design is source, README copied) | Static review |
 | R9.5 | Mermaid-only in all templates and `diagrams.md` | Static review |
 | R9.6 | `itk-doctor.sh` check 6 | `bash -n`; run DEFERRED |
+| R10.1–R10.4 | Requirements template Definitions/checklist/Data contract; `reference/definitions.md` | Static review |
+| R10.5, R10.6 | `sdd.md` pre-gate blocker questions + proposed-items table | Static review; mechanical in #11/#13 |
+| R11.1–R11.4 | Design-template register; `reference/parameters.md` | Static review |
+| R11.5, R11.6 | `sdd.md` gate behaviour | Static review; mechanical in #11/#13 |
+| R11.7 | P-id convention in skeletons, `composite-filter.md`, `python-scripts.md` | Static review; checked by #13 |
+| R11.8 | `sdd.md` change rule | Static review |
+| R11.9 | `templates/references.bib` + `init-project.sh` | `bash -n`; scratch run of `init-project.sh` |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -424,3 +543,5 @@ New check 6 in `itk-doctor.sh`, reported as **WARN** so it doesn't block a build
 - 2026-12-21 Approved (final gate).
 - 2026-12-21 Added the Diagrams section for Story 9 (issues #3 and #4).
 - 2026-12-21 Diagrams design approved.
+- 2026-12-21 Added the Definitions / data contract / parameter register design (Stories 10–11).
+- 2026-12-21 Stories 10–11 design approved.
