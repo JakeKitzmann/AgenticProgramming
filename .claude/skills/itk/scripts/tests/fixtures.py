@@ -94,6 +94,9 @@ approved:
 
 # Tasks — Demo
 - [x] **T1** filter — covers R1.1
+
+## Deviations
+None (review 1)
 """
 
 HXX = """\
@@ -171,6 +174,14 @@ class Project:
         (r / "scripts" / "demo.py").write_text(SCRIPT)
         (r / "tests").mkdir()
         (r / "tests" / "test_demo.py").write_text(TEST)
+        self.review()
+
+    def review(self, report="## Findings\nNo findings.\n\n## Checked\n- R1.1: ok\n"):
+        """Record a conformance review of the current state (as review.py record does)."""
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert load("review").record("demo", self.root, report) == 0
 
     def path(self, rel: str) -> Path:
         return self.root / rel

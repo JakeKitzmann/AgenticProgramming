@@ -276,6 +276,57 @@ def values_equal(register, effective) -> bool:
     return str(register) == str(e)
 
 
+# ---------- conformance review (R16) ----------
+CODE_DIRS = ("modules", "scripts", "tests")
+REVIEW_CATEGORIES = {"deviation", "uncovered", "weak-test", "unapproved", "unverifiable"}
+RESOLUTION = re.compile(r"^(fixed|design reopened \d{4}-\d{2}-\d{2}|dismissed by user \d{4}-\d{2}-\d{2}:\s*\S.*)$")
+
+
+def code_files(root: Path) -> list:
+    """Files under modules/, scripts/, tests/, excluding run outputs and bytecode (sorted, project-relative)."""
+    out = []
+    for d in CODE_DIRS:
+        for f in (Path(root) / d).rglob("*"):
+            rel = f.relative_to(root)
+            if not f.is_file() or f.suffix == ".pyc" or any(p == "__pycache__" or p.endswith("_outputs") for p in rel.parts[:-1]):
+                continue
+            out.append(rel.as_posix())
+    return sorted(out)
+
+
+def code_fingerprint(root: Path) -> str:
+    lines = [f"{rel}\t{sha256(Path(root) / rel)}" for rel in code_files(root)]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def review_findings(report: str) -> "list | None":
+    """[(F-id, category)] from the report's '## Findings' table; [] for 'No findings.'; None if malformed."""
+    body, first = section(report, "Findings")
+    if not body.strip():
+        return None
+    rows = [(c[0], c[1].strip("` ")) for _, c in table_rows(body, first) if len(c) >= 2 and re.fullmatch(r"F\d+", c[0])]
+    if not rows:
+        return [] if re.search(r"^\s*No findings\.\s*$", body, re.M) else None
+    return rows
+
+
+def deviations(tasks_text: str) -> "dict | None":
+    """{'rows': [{review, finding, category, resolution, line}], 'none': bool} or None if there's no section."""
+    lines = tasks_text.splitlines()
+    if not any(l.startswith("## ") and l[3:].strip().lower().startswith("deviations") for l in lines):
+        return None
+    body, first = section(tasks_text, "Deviations")
+    rows = []
+    for ln, c in table_rows(body, first):
+        if len(c) >= 4 and re.fullmatch(r"\d+", c[0]) and re.fullmatch(r"F\d+", c[1]):
+            rows.append({"review": int(c[0]), "finding": c[1], "category": c[2], "resolution": c[3], "line": ln})
+    return {"rows": rows, "none": bool(re.search(r"^\s*None\b", body, re.M))}
+
+
+def tasks_all_done(tasks_text: str) -> bool:
+    return bool(re.search(r"^\s*- \[x\]", tasks_text, re.M | re.I)) and not re.search(r"^\s*- \[ \]", tasks_text, re.M)
+
+
 # ---------- approvals ----------
 def approvals_path(spec_dir: Path) -> Path:
     return spec_dir / "approvals.json"

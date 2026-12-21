@@ -752,6 +752,122 @@ It loads the register and the composite table from that approved file, so the co
 - **Bash:** a command naming `provenance.json` together with a `WRITE_OPS` match is blocked. Reading it (`cat`, `python -m json.tool`) and running scripts (`pixi run Run x`) are allowed.
 - Rule (h) holds in every phase, like rule (b).
 
+## Independent conformance review (Story 16, issue #14)
+
+### Flow (`reference/sdd.md` Phase 3, after the last task)
+```mermaid
+flowchart LR
+  A[all tasks ticked] --> B["review.py bundle &lt;slug&gt;<br/>→ build/review/&lt;slug&gt;-bundle.md"]
+  B --> C["Agent (general-purpose, fresh)<br/>reads ONLY the bundle"]
+  C --> D["report text<br/>→ build/review/&lt;slug&gt;-report.md (verbatim)"]
+  D --> E["review.py record &lt;slug&gt;<br/>→ specs/&lt;slug&gt;/review.md<br/>header: hashes + fingerprint"]
+  E --> F{findings?}
+  F -- none --> G["Deviations: None (review n)"]
+  F -- yes --> H["question per finding:<br/>fix code / reopen design / dismiss + reason"]
+  H -- fix --> B
+  H -- reopen --> I[design gate]
+  H -- dismiss --> J[Deviations row]
+  G --> K["spec-check --phase implementation clean → gate shows review.md + report unedited"]
+  J --> K
+```
+
+### `scripts/review.py`
+| Command | Does |
+|---|---|
+| `review.py bundle <slug> [--root DIR]` | Writes `build/review/<slug>-bundle.md` and prints its path. Refuses if the design isn't `approved`. The bundle holds, in order: (1) the reviewer prompt from `reference/review.md`; (2) the approved `requirements.md`; (3) the approved `design.md`; (4) the spec-check report for the implementation phase, with review rules off; (5) the diff, `git diff <design record's git_head> -- modules scripts tests`, plus the full text of untracked files there. If the record has no `git_head`, every file in those folders is given in full. It never includes `tasks.md` or `approvals.json`. |
+| `review.py record <slug> <report-file> [--root DIR]` | Validates the report format (below) and writes `specs/<slug>/review.md`: a header, then the report **byte-for-byte**. It refuses a report with neither a findings table nor the line `No findings.`, and a finding with an unknown category. |
+
+The bundle lives under `build/`, which is gitignored: it is a working file, not a record.
+
+### Reviewer prompt (`reference/review.md`, fixed text, R16.2)
+The prompt says:
+- **Role:** you are an independent conformance reviewer. Use only the bundle. Do not open other files, and do not run code.
+- **Checks:**
+  - every R-id, against the code and tests
+  - every P-id: its value, its units, and where it's used
+  - every Composite filter row: internal filters, order, owned P-ids, getters
+  - every V-id: is the test's input, expected value and tolerance the plan's?
+  - every library call outside ITK, against the Library search table's approvals
+- **Output:** exactly the format below; nothing else.
+
+```
+## Findings
+| ID | Category | Location | Spec (quoted) | Code does |
+|---|---|---|---|---|
+| F1 | deviation | modules/Vessel/include/itkVesselMaskImageFilter.hxx:42 | P3 "FullyConnected = true" | calls SetFullyConnected(false) |
+
+## Checked
+<one line per R-id, P-id, V-id: ok / see F<n> / unverifiable>
+```
+If there are no findings, the `## Findings` section contains only `No findings.` Categories are `deviation`, `uncovered`, `weak-test`, `unapproved` and `unverifiable`.
+
+### `review.md` header (R16.3), written by `review.py record`
+```
+---
+review: 2                                  # increments on each record
+date: 2026-12-21
+commit: 9b1c2d3e4f5a…                      # git HEAD at record time (null without git)
+requirements_sha256: …                     # of the approved files, checked against approvals.json
+design_sha256: …
+code_fingerprint: …                        # speclib.code_fingerprint(root)
+---
+<report, verbatim>
+```
+`speclib.code_fingerprint(root)` is the SHA-256 of `"\n".join(f"{path}\t{sha256(file)}")` over the sorted files under `modules/`, `scripts/` and `tests/`. It excludes `*_outputs/` and `__pycache__/` folders, and `*.pyc`. Running scripts doesn't change it; any edit to the code does.
+
+### `tasks.md` `## Deviations` (R16.4)
+```
+## Deviations
+| Review | Finding | Category | Resolution |
+|---|---|---|---|
+| 1 | F1 | deviation | fixed |
+| 2 | F1 | uncovered | dismissed by user 2026-12-21: logging only, no effect on outputs |
+```
+or `None (review 2)` when the current review has no findings. Valid resolutions are `fixed`, `design reopened YYYY-MM-DD`, and `dismissed by user YYYY-MM-DD: <reason>`, where the reason is non-empty.
+
+### spec-check rules (R16.7)
+They apply in the implementation phase. They are **ERROR** when spec-check runs with `--phase implementation`, which is what `approve.py implementation` uses, or when every `- [ ]` in `tasks.md` is ticked. While tasks are still open they are **WARN** (`review pending`), so Doctor and mid-work checks stay usable.
+
+| Rule | Check |
+|---|---|
+| `review-missing` | `specs/<slug>/review.md` is absent |
+| `review-stale-spec` | the header's requirements or design hash ≠ the current approved record's sha256 |
+| `review-stale-code` | the header's `code_fingerprint` ≠ the current fingerprint |
+| `deviations-missing` | no `## Deviations` section, or one with neither rows nor a `None` line |
+| `deviation-unresolved` | a finding of the current review has no row for (review n, F-id); or that row says `fixed` (a re-review must no longer report it); or a row's resolution doesn't match the valid forms; or `dismissed` has no reason |
+
+`approve.py` already refuses on any ERROR, so acceptance can't be recorded for unreviewed, changed or unresolved code.
+
+**Amendment (found during implementation; approved by the user 2026-12-21):** the review rules are skipped for a spec whose implementation is already validly approved. The fingerprint covers the whole project, so without this, later work on spec B would make accepted spec A show `review-stale-code` for ever. The acceptance record is what binds A's review, and editing A's documents makes the acceptance STALE, which brings the rules back.
+
+### Gate guard: rule (i), the mechanism behind R16.3
+- File-tool writes to `specs/*/review.md` are blocked: the header is the script's.
+- A Bash command naming `review.md` with a write operation is blocked, unless it is `review.py record`.
+- `build/review/*` is writable: that's where the verbatim report is saved before `record`.
+
+### Gate (R16.5, R16.6)
+- A question is asked for each finding: *Fix the code* / *Reopen the design* / *Dismiss (give a reason)*. Findings are never bundled into the gate question.
+- The implementation gate message starts with `review.md` (in full) and the spec-check report, both pasted unedited. Claude's own summary comes after them.
+- Accept is offered only when `spec-check --phase implementation` is clean.
+
+### Files
+| File | Change |
+|---|---|
+| `scripts/review.py` | new: `bundle`, `record` |
+| `scripts/speclib.py` | `code_fingerprint`, `review_header`, `deviation_rows`, `review_findings`, `tasks_all_done` |
+| `scripts/spec-check.py` | the five rules; strict/lenient by phase and ticks |
+| `scripts/gate-guard.py`, `reference/approvals.md` | rule (i) |
+| `reference/review.md` | new: the prompt (the text `bundle` embeds), the flow, the formats, the limits (R16.8) |
+| `templates/spec/tasks.md` | S9 conformance review; `## Deviations` section |
+| `reference/sdd.md`, `SKILL.md` | Phase 3 step and gate; rule 14 and a reference row |
+| `scripts/tests/fixtures.py`, `test_review.py`, `test_spec_check.py`, `test_gate_guard.py` | tests (R16.9) |
+
+### Limits (R16.8, in `reference/review.md`)
+- **Same model family.** The reviewer is independent of the implementation history, not of the model's blind spots.
+- **Verbatim is a procedure.** The fingerprint proves *which code* was reviewed. It doesn't prove that the report text wasn't changed before `record`.
+- **The bundle is the reviewer's whole view.** A reviewer could still open other files, and the prompt tells it not to.
+- **Review adds to tests (Story 14) and provenance (Story 15); it doesn't replace them.**
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -787,6 +903,9 @@ It loads the register and the composite table from that approved file, so the co
 | Script's design is draft or STALE, or no single design lists it (R15.5) | `start()` exits 2 with the reason on stderr. Nothing runs. |
 | Working tree dirty (R15.7) | The run goes ahead. `dirty: true` plus the files; `WARNING: results from uncommitted code: …` is printed first. |
 | Project copies of the helper differ from the skill's (R15.10) | Doctor check 9 WARNs and names the file. Re-copy with `init-project.sh --force` (or by hand). |
+| Review reports findings (R16.5) | One question per finding (fix / reopen design / dismiss with reason); Accept withheld until `spec-check --phase implementation` is clean. |
+| Code or spec changed after the review (R16.7) | `review-stale-code` / `review-stale-spec` ERROR; run the review again. |
+| Malformed reviewer report (R16.2) | `review.py record` refuses and writes nothing; re-run the reviewer. |
 
 ## Testing strategy
 1. **Script checks** in scratch directories:
@@ -814,7 +933,17 @@ It loads the register and the composite table from that approved file, so the co
    - draft, STALE and unlisted scripts are refused
    - one real-ITK case (`MedianImageFilter` Radius, header metadata from a written `.nrrd`) runs where `itk` imports (5.4.5 locally), and is skipped otherwise
 
+6. **Conformance review (Story 16):** `scripts/tests/test_review.py` covers these cases:
+   - the bundle contains the prompt, both approved docs, the report and the diff, and no `tasks.md`
+   - `record` writes the header with a correct fingerprint and the body byte-for-byte, and refuses malformed reports
+   - the fingerprint ignores `*_outputs/` and changes on a code edit
+   - each spec-check rule (missing, stale spec, stale code, Deviations missing/empty, unresolved, `fixed` while still reported, dismissal without a reason), plus strict vs lenient
+   - rule (i) blocks and allows
+
 ## Alternatives considered
+- **Reviewer = the `/code-review` skill.** Rejected by the user (R16.1): it looks for bugs, not conformance, and doesn't take the spec as its only context.
+- **Reviewer writes `review.md` itself.** Rejected: the header (hashes, fingerprint) must come from a script, and the reviewer gets no write tools by instruction.
+- **Global finding IDs instead of (review, F-id).** Rejected: keeping the reviewer's own numbering keeps the report verbatim.
 - **A `GetEffectiveParameters()` map on each composite (C++ `std::map`)**. Rejected: it needs STL map wrapping, and a hand-maintained map can drift from the real getters. The register's Parameter column plus `getter_name` is one convention, and spec-check enforces it.
 - **A "Read back" column in the register.** Rejected: it adds a ninth column whose content follows mechanically from the Parameter cell.
 - **Intercepting `Set*` calls in Python** (wrapping `itk.*.New`). Rejected: it records what was asked, not what the object holds, and it can't see C++ internals.
@@ -929,6 +1058,14 @@ It loads the register and the composite table from that approved file, so the co
 | R15.11 | `reference/provenance.md` and pointers | Static review |
 | R15.12 | `scripts/tests/` | `python3 -m unittest` |
 | R15.13 | `gate-guard.py` rule (h) | `test_gate_guard.py` (Write/Edit blocked, Bash write blocked, read and run allowed) |
+| R16.1 | `review.py bundle`; `sdd.md` Phase 3 step (Agent tool, general-purpose) | `test_review.py` (bundle contents, no tasks.md) |
+| R16.2 | `reference/review.md` prompt + format; `record` validation | `test_review.py` (malformed refused) |
+| R16.3 | `review.py record` header; `code_fingerprint`; gate-guard (i) | `test_review.py`; `test_gate_guard.py` |
+| R16.4 | tasks template Deviations; `deviation_rows` | `test_spec_check.py` |
+| R16.5, R16.6 | `sdd.md` gate procedure | Static review |
+| R16.7 | spec-check review rules | `test_spec_check.py` |
+| R16.8 | `reference/review.md` limits | Static review |
+| R16.9 | `scripts/tests/` | `python3 -m unittest` |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -953,3 +1090,7 @@ It loads the register and the composite table from that approved file, so the co
 - 2026-12-21 Story 14 design approved.
 - 2026-12-21 Added the run provenance design (Story 15); checked the ITK Python calls on 5.4.5.
 - 2026-12-21 Design gate: added gate-guard rule (h) for R15.13 (user choice). Story 15 design approved.
+- 2026-12-21 Added the independent conformance review design (Story 16).
+- 2026-12-21 Story 16 design approved.
+- 2026-12-21 Reopened during T22: amendment, review rules skipped for specs whose implementation is validly approved (whole-project fingerprint would otherwise go stale on later specs' work).
+- 2026-12-21 Amendment approved; design re-approved.

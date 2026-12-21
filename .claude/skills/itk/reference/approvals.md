@@ -49,6 +49,7 @@
 | f | Bash that visibly writes into `modules/`, `scripts/` or `tests/` (redirection, `tee`, `sed -i`, `cp`/`mv`/`rm`, `new-module.sh`, …) while rule (a) would block |
 | g | **tests first:** while the open spec has a V-id no pytest test cites, Write/Edit under `modules/` (except `modules/*/test/`), `new-module.sh`, and Bash writes into `modules/` (`testing.md`) |
 | h | any write to `scripts/*_outputs/provenance.json`, through file tools or Bash; only `itk_provenance` writes it when a script runs (`provenance.md`) |
+| i | Write/Edit of `specs/*/review.md`, and Bash writes naming it, except `review.py record` (`review.md`) |
 
 A blocked call returns the reason to Claude. If the guard itself errors, it **fails open** with a visible `gate-guard internal error (allowed)` message, so a bug can't wedge the session. Report it.
 

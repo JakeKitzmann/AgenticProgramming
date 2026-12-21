@@ -22,6 +22,9 @@ WRITE_OPS = re.compile(
     r"|new-module\.sh|open\([^)]*['\"][wa]|write_text\(|cookiecutter")
 PROVENANCE_MSG = ("provenance.json is written only by itk_provenance when a script runs (R15.13); Claude may not edit it. "
                   "Re-run the script instead: `pixi run Run <script>`.")
+REVIEW_MSG = ("specs/<slug>/review.md is written only by `review.py record <slug> <report-file>` (R16.3): save the "
+              "reviewer's reply verbatim under build/review/ and record it. Claude may not write review.md directly.")
+REVIEW_PATH = re.compile(r"specs/[^\s'\"]*/review\.md")
 STATUS_APPROVED = re.compile(r"^status:\s*approved\s*$", re.M)
 
 
@@ -48,6 +51,8 @@ def check_path(root: Path, path: Path, new_text: str):
         block("approvals.json is written only by the researcher's `pixi run Approve`; Claude may not edit it.")
     if rel.name == "provenance.json" and len(parts) >= 2 and parts[-2].endswith("_outputs"):
         block(PROVENANCE_MSG)
+    if parts[0] == "specs" and len(parts) == 3 and rel.name == "review.md":
+        block(REVIEW_MSG)
     if parts[0] == ".claude" and rel.name.startswith("settings") and rel.suffix == ".json":
         block("the project's .claude/settings*.json holds the gate guard; Claude may not edit it. Ask the researcher.")
     if parts[0] == "specs" and rel.suffix == ".md" and STATUS_APPROVED.search(new_text or ""):
@@ -75,6 +80,8 @@ def check_bash(root: Path, cmd: str):
               "Claude may not run approve.py or touch approvals.json.")
     if "provenance.json" in cmd and WRITE_OPS.search(cmd):
         block(PROVENANCE_MSG)
+    if REVIEW_PATH.search(cmd) and WRITE_OPS.search(cmd) and "review.py record" not in cmd:
+        block(REVIEW_MSG)
     rel_cmd = cmd.replace(str(root) + "/", " ")
     writes_code = bool(re.search(r"new-module\.sh|cookiecutter", cmd)) or (NAMES_CODE.search(rel_cmd) and WRITE_OPS.search(cmd))
     if writes_code:
