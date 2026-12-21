@@ -9,7 +9,7 @@ requirements_approved: <YYYY-MM-DD of the requirements.md approval this design i
 # Design — <Feature name>
 
 ## Pipeline
-<The steps from input to output, as a diagram when useful.>
+<The steps from input to output. This becomes the change to the project's `ARCHITECTURE.md` diagram (reference/diagrams.md).>
 
 ```mermaid
 flowchart LR
@@ -27,6 +27,12 @@ One row per pipeline step. Record the commands you ran and what they found (see 
 | Class | Module | Internal ITK filters (in order) | Exposed parameters | DEPENDS |
 |---|---|---|---|---|
 | `itk::<Name>ImageFilter` | `modules/<Module>` | `<FilterA>` → `<FilterB>` | `<Param>` (<type>, default) | `ITK<…>` |
+
+**How `<Name>ImageFilter` works.** This is the source of the diagram copied into `modules/<Module>/README.md`:
+```mermaid
+flowchart LR
+  in([itk::Image&lt;float,3&gt;]) --> a[FilterA<br/>param = value] --> b[FilterB<br/>param = value] --> out([itk::Image&lt;unsigned char,3&gt;])
+```
 
 - **Wrapping:** `<WRAP_ITK_REAL / explicit pairs>` × dims `<2;3>`
 - **Hand-coded pieces:** <none, or the piece + its approval B reference>

@@ -5,6 +5,7 @@
 #   3. no `itk`/`itk-*` distributions installed in the env             (finding 6)
 #   4. requirements.txt matches the environment                         (R7.5)
 #   5. (online) a v6.0.0 tag exists while the pin is still older        (R7.7, warning only)
+#   6. diagrams: ARCHITECTURE.md covers every module; module READMEs have one (R9.6, warnings)
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 SKILL_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,6 +53,19 @@ if [ "${ITK_GIT_TAG:-}" != "v6.0.0" ] && git ls-remote --exit-code --tags \
      https://github.com/InsightSoftwareConsortium/ITK.git refs/tags/v6.0.0 >/dev/null 2>&1; then
   warn "ITK v6.0.0 is tagged: move the pin in pixi.toml (ITK_GIT_TAG/ITK_GIT_SHA) and re-run SuperBuild"
 fi
+
+arch="$ROOT/ARCHITECTURE.md"
+if [ ! -f "$arch" ] || ! grep -q '```mermaid' "$arch"; then
+  warn "ARCHITECTURE.md missing or has no Mermaid diagram (reference/diagrams.md)"
+else
+  ok "ARCHITECTURE.md has a pipeline diagram"
+fi
+for dir in "$ROOT"/modules/*/; do
+  [ -f "$dir/itk-module.cmake" ] || continue
+  name="$(basename "$dir")"
+  [ -f "$arch" ] && ! grep -q "$name" "$arch" && warn "module $name is not in ARCHITECTURE.md"
+  grep -q '```mermaid' "$dir/README.md" 2>/dev/null || warn "modules/$name/README.md has no algorithm diagram"
+done
 
 [ "$fails" -eq 0 ] && echo "All checks passed." || echo "$fails check(s) failed."
 exit $(( fails > 0 ))

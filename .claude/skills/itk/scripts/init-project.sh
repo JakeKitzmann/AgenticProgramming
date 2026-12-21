@@ -3,7 +3,7 @@
 #
 #   init-project.sh [--name <project-name>] [--force]
 #
-# Writes pixi.toml, SuperBuild/, .gitignore entries and the standard folders.
+# Writes pixi.toml, ARCHITECTURE.md (pipeline diagram), SuperBuild/, .gitignore entries and the standard folders.
 # Refuses to overwrite existing files unless --force. Installs nothing and builds
 # nothing: afterwards run `pixi install`, then `pixi run SuperBuild` (hours; warn the user first).
 set -euo pipefail
@@ -36,6 +36,9 @@ place() {
 place "$TEMPLATES/pixi.toml" pixi.toml
 # Fill placeholders (portable sed -i for macOS and Linux).
 sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@SKILL_DIR@|$SKILL_DIR|g" pixi.toml > pixi.toml.tmp && mv pixi.toml.tmp pixi.toml
+
+place "$TEMPLATES/ARCHITECTURE.md" ARCHITECTURE.md
+sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@DATE@|$(date +%Y-%m-%d)|g" ARCHITECTURE.md > ARCHITECTURE.md.tmp && mv ARCHITECTURE.md.tmp ARCHITECTURE.md
 
 place "$TEMPLATES/SuperBuild/CMakeLists.txt" SuperBuild/CMakeLists.txt
 place "$TEMPLATES/SuperBuild/VerifyPin.cmake" SuperBuild/VerifyPin.cmake

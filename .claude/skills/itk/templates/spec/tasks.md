@@ -13,7 +13,8 @@ design_approved: <YYYY-MM-DD of the design.md approval this plan is based on>
 - [ ] **T3** C++ test + baseline — covers R… — verify: `pixi run Test`
 - [ ] **T4** pytest — covers R… — verify: `pixi run TestPython`
 - [ ] **T5** `scripts/<name>.py` → `pixi run Run <name>` → `<name>.md` from that run — covers R… — verify: Outputs match the run
-- [ ] **T6** `pixi run Freeze` → `pixi run Doctor` — verify: all ok
+- [ ] **T6** Diagrams: filter diagram from design.md → `modules/<Module>/README.md`; `ARCHITECTURE.md` diagram + Components + Changelog — covers R9.x — verify: `pixi run Doctor` shows no diagram warnings
+- [ ] **T7** `pixi run Freeze` → `pixi run Doctor` — verify: all ok
 
 ## Verification report
 | Requirement | How verified | Result |

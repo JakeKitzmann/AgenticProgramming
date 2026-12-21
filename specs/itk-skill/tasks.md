@@ -25,6 +25,7 @@ Skill root: `.claude/skills/itk/` (below, `itk/`).
 - [x] **T11** `SKILL.md`. Covers R1.1, R1.2, R1.6, R1.9, R1.10, R2.1, NFR3. Verify: ≤150 lines; frontmatter parses.
 - [x] **T12** Install: `~/.claude/skills/itk` → `<repo>/.claude/skills/itk` (and `spec` and `/smell` re-pointed after the move). Covers NFR1. Verified with `ls -la`.
 - [x] **T14** Merge the SDD lifecycle into the ITK skill: `reference/sdd.md`, `templates/spec/*` (ITK sections built in), `scripts/spec-status.sh`, SKILL.md lifecycle section; remove `.claude/skills/spec` and its `~/.claude` link; update `agentic.md`. Covers R2.1, NFR1. Verified: SKILL.md 90 lines; no stale `/spec` or `spec-addendum` references; `bash -n spec-status.sh`.
+- [x] **T15** Diagrams (Story 9, issues #3/#4): `templates/ARCHITECTURE.md`, `templates/module/README.md`, `reference/diagrams.md`; `init-project.sh` places ARCHITECTURE.md; `new-module.sh` writes the module README; `Doctor` check 6; spec design/tasks templates, `sdd.md` and `SKILL.md` rule 10. Covers R9.1–R9.6. Verified: `bash -n` on the changed scripts; review.
 - [ ] **T13** DEFERRED to the first real use: SuperBuild, end-to-end example project, running the scripts, behavioral checks in a fresh session.
 
 ## Verification report
@@ -46,9 +47,10 @@ Static verification only (user instruction). **Ran** = executed here; **Static**
 | R7.6, R7.8 | `templates/SuperBuild/*` | Ran ✔ configure-only (cache args incl. `2;3`, remote modules, ccache); `VerifyPin` rejects a wrong SHA · success path + build DEFERRED |
 | R7.7, R7.10 | `_common.sh::need_itk`, `itk-doctor.sh` (pin, tag, v6.0.0 notice) | Static ✔ |
 | R8.1–R8.3 | `guide/` | Ran ✔ no PDFs, 1.9 MB, 66/66 links; migration guide bundled |
+| R9.1–R9.6 | Templates + `diagrams.md` + `init-project.sh`/`new-module.sh`/`itk-doctor.sh` check 6 + `SKILL.md` rule 10 | Static ✔ · run DEFERRED |
 | NFR1 | `~/.claude/skills/itk` → `<repo>/.claude/skills/itk` | Ran ✔ |
 | NFR2 | `osx-arm64` + `linux-64`; scripts avoid bash-4 features | Static ✔ · Linux untested |
-| NFR3 | `SKILL.md` 90 lines; detail in `reference/` | Ran ✔ |
+| NFR3 | `SKILL.md` 95 lines; detail in `reference/` | Ran ✔ |
 | NFR4, NFR5 | Pixi-only tools (incl. `git`); `SKILL.md` rule 10 + `superbuild.md`; `Build` never triggers `SuperBuild` | Static ✔ |
 
 **Known gaps:** nothing here has been exercised against a real ITK build. The first real use should run, in order: `init-project.sh`, `pixi run SuperBuild`, `new-module.sh`, `Build`/`Test`/`TestPython`, a script plus its `.md`, `Freeze`, `Doctor`. That run will confirm the design's open risks: `Module_ITKTestKernel` with `BUILD_TESTING=OFF`, external-module wrapping registering in `itk.Configuration`, and ccache hit rates.
@@ -60,3 +62,6 @@ Static verification only (user instruction). **Ran** = executed here; **Static**
 - 2026-12-21 T4–T11 done (static verification). Verification report filled in.
 - 2026-12-21 The user accepted the implementation and asked to merge SDD into the skill; T14 done.
 - 2026-12-21 Approved (final gate).
+- 2026-12-21 T15 (diagrams, issues #3/#4) done; reopened for implementation acceptance.
+- 2026-12-21 Gate feedback: added a root `install.sh`, a one-line `curl … | bash` setup for a new machine (clone or pull, link `~/.claude`, Pixi, terminal setup), and documented it in the README. Tested in a throwaway HOME: fresh clone, idempotent re-run, run from a local clone.
+- 2026-12-21 Implementation accepted.

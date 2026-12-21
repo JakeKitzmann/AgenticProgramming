@@ -241,6 +241,51 @@ fig.savefig(out / "result.png", dpi=150, bbox_inches="tight")
 ```
 Rules: no `argparse` unless the user needs CLI inputs; no classes; no `plt.show()`; no HTML.
 
+## Diagrams (Story 9, issues #3 and #4)
+
+Two kinds of diagram, both **Mermaid in Markdown** (R9.5), both maintained by the skill as part of normal work.
+
+**1. Project architecture: `ARCHITECTURE.md` at the project root (R9.1, R9.2)**
+- Created by `init-project.sh` from `templates/ARCHITECTURE.md`: a `flowchart LR` skeleton plus a `## Changelog` section.
+- The node conventions (in `reference/diagrams.md`):
+  - input data are stadium nodes `([input.nrrd])`
+  - composite filters are rectangles labelled with the class and module, `[itk::LungMaskImageFilter<br/>modules/LungSegmentation]`
+  - approved tier-2 steps are hexagons `{{ants.registration}}`
+  - scripts are subroutine nodes `[[scripts/segment_lungs.py]]`
+  - outputs are parallelograms `[/mask.nrrd/]`
+- **When it's updated:** any change that adds, removes, reorders or rewires a module, filter, tier-2 step or script. The diagram and a dated changelog line are updated *in the same change*.
+- **How it's enforced:**
+  - The implementation task template has a "Diagrams" task.
+  - The Phase 3 gate summary has to say whether `ARCHITECTURE.md` changed.
+  - `Doctor` checks it (below).
+
+**2. Algorithm diagram: one per composite filter (R9.3, R9.4)**
+- `new-module.sh` writes `modules/<Module>/README.md` from `templates/module/README.md`, replacing cookiecutter's README. It holds a one-paragraph description, a `flowchart LR` of the filter's internals, a parameter table, and the input/output image types.
+- The diagram shows: input image (type) → each internal ITK filter in order, with its key parameter values → `GraftOutput` → output image (type). An approved hand-coded piece is drawn with a dashed border and its approval reference.
+- The **same** Mermaid block goes into the spec's `design.md` under "Composite filter(s)". The design template gets a placeholder block for it.
+- When the internals change, both copies are updated (R9.4). The design is the source; the README is copied from it.
+- Note: `itk-module.cmake` reads `README.md` as the module `DESCRIPTION`, so the Mermaid text ends up in the module description too. That's harmless (it's only used for documentation), so it's accepted.
+
+**3. `Doctor` check (R9.6)**
+New check 6 in `itk-doctor.sh`, reported as **WARN** so it doesn't block a build:
+- `ARCHITECTURE.md` is missing, or has no ```` ```mermaid ```` block.
+- A directory under `modules/` isn't named anywhere in `ARCHITECTURE.md`.
+- A `modules/<Name>/README.md` is missing or has no ```` ```mermaid ```` block.
+
+**Files changed or added**
+| File | Change |
+|---|---|
+| `templates/ARCHITECTURE.md` | new |
+| `templates/module/README.md` | new |
+| `reference/diagrams.md` | new: conventions, the update triggers, examples of both diagrams |
+| `scripts/init-project.sh` | also places `ARCHITECTURE.md` |
+| `scripts/new-module.sh` | writes the module README from the template |
+| `scripts/itk-doctor.sh` | check 6 |
+| `templates/spec/design.md` | Mermaid placeholder per composite filter; the pipeline section points at `ARCHITECTURE.md` |
+| `templates/spec/tasks.md` | a "Diagrams" task |
+| `reference/sdd.md` | design must contain each filter diagram; implementation must update `ARCHITECTURE.md`; the gate summary mentions diagram changes |
+| `SKILL.md` | rule 10 (diagrams); reference table row |
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -357,6 +402,12 @@ Rules: no `argparse` unless the user needs CLI inputs; no classes; no `plt.show(
 | R8.1 | `guide/` (text + INDEX only) | `du -sh guide`; no PDFs |
 | R8.2 | `guide-search.sh`; designs cite sections; migration-guide overlay | Example design cites §8.6 |
 | R8.3 | `SKILL.md`: read only the matching sections | Review |
+| R9.1 | `templates/ARCHITECTURE.md` + `init-project.sh` | Static review; first project run DEFERRED |
+| R9.2 | `reference/diagrams.md` triggers; tasks-template "Diagrams" task; Phase 3 gate summary; `Doctor` check 6 | Static review |
+| R9.3 | `templates/module/README.md` + `new-module.sh`; design-template placeholder | Static review |
+| R9.4 | `reference/diagrams.md` (design is source, README copied) | Static review |
+| R9.5 | Mermaid-only in all templates and `diagrams.md` | Static review |
+| R9.6 | `itk-doctor.sh` check 6 | `bash -n`; run DEFERRED |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -371,3 +422,5 @@ Rules: no `argparse` unless the user needs CLI inputs; no classes; no `plt.show(
 - 2026-12-21 Skill location changed to this repo's `.claude/skills/itk/` (NFR1).
 - 2026-12-21 Merged the `/spec` skill into this one: `reference/sdd.md`, `templates/spec/`, `scripts/spec-status.sh`; `spec-addendum.md` removed.
 - 2026-12-21 Approved (final gate).
+- 2026-12-21 Added the Diagrams section for Story 9 (issues #3 and #4).
+- 2026-12-21 Diagrams design approved.
