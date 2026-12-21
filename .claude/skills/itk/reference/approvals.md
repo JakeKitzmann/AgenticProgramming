@@ -48,6 +48,7 @@
 | e | Bash that runs `approve.py` / `pixi run Approve` or mentions `approvals.json` (stage it with `git add specs/`) |
 | f | Bash that visibly writes into `modules/`, `scripts/` or `tests/` (redirection, `tee`, `sed -i`, `cp`/`mv`/`rm`, `new-module.sh`, …) while rule (a) would block |
 | g | **tests first:** while the open spec has a V-id no pytest test cites, Write/Edit under `modules/` (except `modules/*/test/`), `new-module.sh`, and Bash writes into `modules/` (`testing.md`) |
+| h | any write to `scripts/*_outputs/provenance.json`, through file tools or Bash; only `itk_provenance` writes it when a script runs (`provenance.md`) |
 
 A blocked call returns the reason to Claude. If the guard itself errors, it **fails open** with a visible `gate-guard internal error (allowed)` message, so a bug can't wedge the session. Report it.
 
@@ -56,6 +57,7 @@ A blocked call returns the reason to Claude. If the guard itself errors, it **fa
   - approvals are bound to content by hash
   - any change after approval shows as `STALE` (`spec-status`, spec-check, Doctor)
   - `approvals.json` is committed, so any edit to it is visible in `git log`
+  - every script run records its effective parameters against the approved register (`provenance.md`)
 - **Not guaranteed:**
   - Bash write detection is pattern-based, so an obfuscated command could get past rule (f)
   - Claude could, in principle, find another route around the hook

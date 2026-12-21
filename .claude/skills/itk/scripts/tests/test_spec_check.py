@@ -117,7 +117,7 @@ class SpecCheckTests(unittest.TestCase):
         self.assertNotIn("p-id-cxx", rules)
 
     def test_py_kwarg_without_p_id(self):
-        self.p.replace("scripts/demo.py", "sigma=0.5)  # P2", "sigma=0.5)")
+        self.p.replace("scripts/demo.py", "Sigma=0.5)  # P2", "sigma=0.5)")
         self.assertRule("p-id-py")
 
     def test_py_numeric_positional_without_p_id(self):
@@ -129,12 +129,13 @@ class SpecCheckTests(unittest.TestCase):
         self.assertNotIn("p-id-py", self.rules())
 
     def test_p_id_in_code_not_in_register(self):
-        self.p.replace("scripts/demo.py", "sigma=0.5)  # P2", "sigma=0.5)  # P7")
+        self.p.replace("scripts/demo.py", "Sigma=0.5)  # P2", "sigma=0.5)  # P7")
         self.assertRule("p-id-unknown")
 
     def test_register_p_id_unused_warns(self):
         self.p.replace("specs/demo/design.md", "| P2 |", "| P2 |")
         self.p.replace("modules/Demo/include/itkDemoImageFilter.hxx", "// P1", "// wiring")
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.h", "// P1", "")
         self.assertRule("p-id-unused", "WARN")
 
     # --- tests (R12.5) ---
@@ -225,6 +226,59 @@ class SpecCheckTests(unittest.TestCase):
         self.p.replace("specs/demo/design.md", "| literature |", "| gut-feeling |")
         self.assertNotIn("register-basis", self.rules(phase="requirements"))
 
+
+    # --- run provenance (R15.9) ---
+    def test_script_without_provenance(self):
+        self.p.replace("scripts/demo.py", "run.check(f)\n", "")
+        self.assertRule("provenance-missing")
+
+    def test_unlisted_script_needs_no_provenance(self):
+        self.p.write("scripts/plot_only.py", "print(1)\n")
+        self.assertNotIn("provenance-missing", self.rules())
+
+    def test_fixed_internal_getter_missing(self):
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.h",
+                       "  bool GetFullyConnected() const { return m_Labeler->GetFullyConnected(); }   // P1\n", "")
+        self.assertRule("getter-missing")
+
+    def test_exposed_getter_missing(self):
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.h", "  itkGetConstMacro(Sigma, double);   // P2\n", "")
+        self.assertRule("getter-missing")
+
+    def test_cxx_value_differs_from_register(self):
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.h", "m_Sigma{ 0.5 }", "m_Sigma{ 0.7 }")
+        self.assertRule("p-value")
+
+    def test_cxx_float_literal_matches(self):
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.h", "m_Sigma{ 0.5 }", "m_Sigma{ 0.5f }")
+        self.assertNotIn("p-value", self.rules())
+
+    def test_cxx_bool_differs_from_register(self):
+        self.p.replace("modules/Demo/include/itkDemoImageFilter.hxx", "SetFullyConnected(true)", "SetFullyConnected(false)")
+        self.assertRule("p-value")
+
+    def test_python_value_differs_from_register(self):
+        self.p.replace("scripts/demo.py", "Sigma=0.5)  # P2", "Sigma=0.25)  # P2")
+        self.assertRule("p-value")
+
+    def test_test_value_differs_from_register(self):
+        self.p.replace("tests/test_demo.py", "sigma=0.5) is not None  # P2", "sigma=-0.5) is not None  # P2")
+        self.assertRule("p-value")
+
+    def test_line_without_literal_is_skipped(self):
+        self.p.replace("scripts/demo.py", "Sigma=0.5)  # P2", "Sigma=sigma)  # P2")
+        self.assertNotIn("p-value", self.rules())
+
+    def test_check_keyword_is_its_own_p_id(self):
+        self.p.replace("scripts/demo.py", "run.check(f)", "run.check(f, P2=0.5)")
+        self.assertEqual(self.run_check().errors, 0, self.run_check().items)
+        self.p.replace("scripts/demo.py", "run.check(f, P2=0.5)", "run.check(f, P7=3)")
+        self.assertRule("p-id-unknown")
+
+    def test_vendored_helpers_are_exempt(self):
+        self.p.write("scripts/itk_provenance.py", "import json\njson.dumps({}, indent=2)\n")
+        self.p.write("scripts/itk_speclib.py", "x = round(1.5, 2)\nopen('f').read(1024)\n")
+        self.assertNotIn("p-id-py", self.rules())
 
 if __name__ == "__main__":
     unittest.main()

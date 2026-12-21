@@ -84,6 +84,16 @@ if grep -qs gate-guard.py "$ROOT/.claude/settings.json"; then
 else
   fail "gate-guard hook missing from .claude/settings.json (templates/claude-settings.json)"
 fi
+for pair in "itk_provenance.py:itk_provenance.py" "speclib.py:itk_speclib.py"; do
+  src="$SKILL_SCRIPTS/${pair%%:*}"; dst="$ROOT/scripts/${pair##*:}"
+  if [ ! -f "$dst" ]; then
+    warn "scripts/${pair##*:} missing: scripts can't record provenance (init-project.sh places it)"
+  elif ! cmp -s "$src" "$dst"; then
+    warn "scripts/${pair##*:} differs from the skill's ${pair%%:*}: re-copy it (reference/provenance.md)"
+  else
+    ok "scripts/${pair##*:} matches the skill"
+  fi
+done
 stale="$(python3 "$SKILL_SCRIPTS/speclib.py" status "$ROOT" | grep STALE || true)"
 [ -z "$stale" ] && ok "no stale approvals" || warn "stale approvals (re-approve or revert):"$'\n'"$stale"
 
