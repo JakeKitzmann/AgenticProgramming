@@ -203,6 +203,8 @@ class SpecCheckTests(unittest.TestCase):
         import shutil
         from fixtures import SCRIPTS
         shutil.copy(SCRIPTS.parent / "templates" / "tests" / "phantoms.py", self.p.path("tests/phantoms.py"))
+        self.assertEqual(self.rules(), ["review-stale-code"])  # only the review notices the new file
+        self.p.review()
         self.assertEqual(self.run_check().errors, 0)
 
     def test_tolerance_marker_in_tests(self):
@@ -271,6 +273,7 @@ class SpecCheckTests(unittest.TestCase):
 
     def test_check_keyword_is_its_own_p_id(self):
         self.p.replace("scripts/demo.py", "run.check(f)", "run.check(f, P2=0.5)")
+        self.p.review()
         self.assertEqual(self.run_check().errors, 0, self.run_check().items)
         self.p.replace("scripts/demo.py", "run.check(f, P2=0.5)", "run.check(f, P7=3)")
         self.assertRule("p-id-unknown")

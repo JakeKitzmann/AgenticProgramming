@@ -51,6 +51,7 @@ Full procedure: `reference/sdd.md`.
 11. **Nothing unspecified.** Every domain term has a D-id (requirements). Every parameter of every filter, **defaults included**, has a P-id in the design's register, with units, a basis and a justification, and the user decided it. Claude proposes and marks it `(proposed)`; unknowns are `TBD-USER` and get asked, never assumed. Code cites the P-id at each use, and every script run checks the effective values against the register (`reference/provenance.md`). A new number is a design change. Never invent a citation. See `reference/definitions.md` and `reference/parameters.md`.
 12. **Approval is the researcher's, and it's mechanical.** Run spec-check before every gate and paste the report unedited; with any ERROR, no Approve. On Approve, ask the user to run `pixi run Approve <slug> <phase>` in their terminal. Never approve, write `status: approved` or touch `approvals.json` yourself. Proceed only when `spec-status.sh` shows `approved`. An edit to an approved document makes it STALE. The gate-guard hook blocks code before an approved design; if it blocks you, go to the gate, never around it. See `reference/approvals.md`.
 13. **Tests first, against ground truth.** The design's Test plan gives every requirement a V-id, with an expected value from an analytic phantom (`tests/phantoms.py`) or an independent reference, never from the code, and a justified tolerance. Write the pytest tests first and run them red; the gate guard blocks module code until every V-id has a test. Never loosen a tolerance to pass: report the failure. See `reference/testing.md`.
+14. **You don't certify your own code.** After the last task, run the independent conformance review (`reference/review.md`): `review.py bundle`, a fresh general-purpose Agent that reads only the bundle, its reply saved verbatim, then `review.py record`. Each finding goes to the user as its own question (fix and re-review / reopen the design / dismiss with their reason) and into `tasks.md` Deviations. Open the implementation gate with `review.md` and the spec-check report, unedited.
 
 ## What each phase must contain
 
@@ -86,6 +87,7 @@ Full procedure: `reference/sdd.md`.
 | `reference/parameters.md` | Parameter register: bases, units, enumeration from source, P-ids in code, changes |
 | `reference/testing.md` | Test plan, phantoms, invariance, tolerance bases, red-first order |
 | `reference/provenance.md` | `itk_provenance` in scripts: read-back of effective parameters, comparison rules, `provenance.json` schema |
+| `reference/review.md` | Independent conformance review: bundle, reviewer prompt, `review.md`, Deviations, limits |
 | `reference/approvals.md` | spec-check at gates, `pixi run Approve`, hash states, the gate-guard hook and its limits |
 | `reference/diagrams.md` | ARCHITECTURE.md and per-filter Mermaid diagrams: conventions and when to update |
 | `reference/python-scripts.md` | Script rules, skeleton, `.md` procedure, NumPy/tier-2 conversions |

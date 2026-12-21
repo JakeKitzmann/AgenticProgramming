@@ -434,7 +434,45 @@ def check_tests(rep, root, r_ids, have_code, plan):
             rep.warn(None, 0, "untested", f"{rid} has no test citing it")
 
 
-def run(slug: str, root: Path, phase: "str | None" = None) -> Report:
+# ---------- conformance review (R16.7) ----------
+def check_review(rep, root, spec_dir, strict):
+    tasks_path = spec_dir / "tasks.md"
+    emit = rep.err if strict else (lambda path, line, rule, msg: rep.warn(path, line, rule, msg + " (review pending: tasks still open)"))
+    review_path = spec_dir / "review.md"
+    review = L.read(review_path)
+    findings = []
+    n = None
+    if not review:
+        emit(review_path, 0, "review-missing", "no review.md: run the independent conformance review (reference/review.md)")
+    else:
+        h = L.frontmatter(review)
+        n = int(h["review"]) if h.get("review", "").isdigit() else None
+        for name in ("requirements", "design"):
+            f = spec_dir / f"{name}.md"
+            if h.get(f"{name}_sha256") != (L.sha256(f) if f.is_file() else None):
+                emit(review_path, 1, "review-stale-spec", f"{name}.md changed after review {n}: run the review again")
+        if h.get("code_fingerprint") != L.code_fingerprint(root):
+            emit(review_path, 1, "review-stale-code", f"code changed after review {n}: run the review again")
+        findings = L.review_findings(review) or []
+    dev = L.deviations(L.read(tasks_path))
+    if dev is None or (not dev["rows"] and not dev["none"]):
+        emit(tasks_path, 0, "deviations-missing", "tasks.md needs a '## Deviations' section: a row per finding, or 'None (review <n>)'")
+        return
+    for r in dev["rows"]:
+        if not L.RESOLUTION.match(r["resolution"].strip()):
+            emit(tasks_path, r["line"], "deviation-unresolved",
+                 f"review {r['review']} {r['finding']}: resolution '{r['resolution']}' is not fixed / design reopened <date> / dismissed by user <date>: <reason>")
+    current = {(r["finding"]): r for r in dev["rows"] if r["review"] == n}
+    for fid, cat in findings:
+        r = current.get(fid)
+        if r is None:
+            emit(review_path, 0, "deviation-unresolved", f"review {n} {fid} ({cat}) has no row in tasks.md ## Deviations")
+        elif r["resolution"].strip() == "fixed":
+            emit(tasks_path, r["line"], "deviation-unresolved", f"review {n} {fid} is marked fixed, but review {n} still reports it: run the review again")
+
+
+def run(slug: str, root: Path, phase: "str | None" = None, review: "str | None" = None) -> Report:
+    """review: None = auto (strict for --phase implementation or when every task is ticked, else WARN); 'off' = skip."""
     rep = Report(root)
     spec_dir = root / "specs" / slug
     if not spec_dir.is_dir():
@@ -455,6 +493,11 @@ def run(slug: str, root: Path, phase: "str | None" = None) -> Report:
             register = L.register_rows(design_text)
             check_values(rep, root, register)
             check_provenance(rep, root, spec_dir / "design.md", design_text, register)
+            tasks_text = L.read(spec_dir / "tasks.md")
+            accepted = L.phase_state(spec_dir, "implementation") == "approved"
+            if review != "off" and tasks_text and not accepted:  # an accepted spec's review was checked at acceptance
+                strict = phase == "implementation" or L.tasks_all_done(tasks_text)
+                check_review(rep, root, spec_dir, strict)
             for pid in sorted(set(used) - p_ids, key=lambda x: int(x[1:])):
                 f, n = used[pid]
                 rep.err(f, n, "p-id-unknown", f"{pid} is cited in code but not in the register")

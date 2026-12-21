@@ -285,6 +285,49 @@ As a researcher, I want every script run to record the parameter values the filt
 - **R15.12** The helper and the new spec-check rules SHALL have unit tests that need no ITK build (stand-in filter objects): matching values, each kind of mismatch, a missing getter, float32 equality, `derived` rows, a dirty tree, and refusal without an approved design; and gate-guard rule (h) has unit tests.
 - **R15.13** THE gate guard SHALL block Claude from writing any `scripts/*_outputs/provenance.json` (rule h: file tools, and Bash commands that name `provenance.json` together with a write operation). Only the helper writes it, when a script runs. The limit is the same as for `approvals.json`: this is detectability, not impossibility (R13.7). (user 2026-12-21)
 
+### Story 16 — Independent conformance review before acceptance (issue #14)
+As a researcher, I want the code checked against my approved spec by a reviewer that didn't write it and never saw how it was written, with its report shown to me unedited and bound to the exact code it reviewed, so that the agent that wrote the code isn't the one certifying it.
+
+- **R16.1** WHEN every implementation task is done, and before the implementation gate, THE SYSTEM SHALL run a **conformance review** by a fresh-context subagent (the Agent tool, with no implementation history). The subagent is given only:
+  - the approved `requirements.md` and `design.md`
+  - the current spec-check report
+  - the code diff since the design approval: `git diff <design approval's git_head>` over `modules/`, `scripts/` and `tests/`, plus untracked files there
+
+  It SHALL NOT be given `tasks.md`, the conversation, or Claude's own explanation of the code. The reviewer is a general-purpose subagent on the same model. (user 2026-12-21)
+- **R16.2** THE SYSTEM SHALL keep the reviewer's instructions in `reference/review.md`, as a fixed prompt. The reviewer reports every finding in one of these categories:
+  - `deviation`: the code differs from the design, the parameter register, the Composite filter table or the Test plan
+  - `uncovered`: behaviour that no requirement asks for
+  - `weak-test`: a test that doesn't check what its V-id's Input, Expected and Tolerance say
+  - `unapproved`: hand-coding without approval B, or a tier-2 call without approval A
+  - `unverifiable`: a requirement whose verification can't be judged from the material given
+
+  Each finding gives an ID (`F1`, `F2`, …), the category, `file:line`, the spec text it is checked against (R/D/P/V-id, quoted), and what the code does instead. "No findings" SHALL be stated explicitly.
+- **R16.3** THE SYSTEM SHALL save the reviewer's report verbatim as `specs/<slug>/review.md`, under a header written by a script (not by Claude):
+  - the date and the reviewed git commit
+  - the SHA-256 of the approved `requirements.md` and `design.md` it was checked against
+  - a **code fingerprint**: SHA-256 over the sorted paths and contents of `modules/`, `scripts/` and `tests/`, excluding `*_outputs/` and `__pycache__/`
+- **R16.4** THE SYSTEM SHALL require a `## Deviations` section in `tasks.md` with one row per finding: ID, category, and resolution. Each resolution is one of:
+  - `fixed`: the code now matches the spec, and a re-review no longer reports the finding
+  - `design reopened <date>`: the spec changes instead (R11.8)
+  - `dismissed by user <date>: <reason>`, only on the researcher's explicit choice at a question (user 2026-12-21: allowed, for false positives)
+
+  With no findings, the section SHALL say `None (review <date>)`. An empty section is not valid.
+- **R16.5** IF the review reports a finding THEN THE SYSTEM SHALL ask the researcher how to resolve each one (fix the code, reopen the design, or dismiss with a reason), and SHALL NOT offer Accept at the implementation gate while any finding is unresolved. After a `fixed` resolution, the review is run again on the new code.
+- **R16.6** THE implementation gate summary SHALL show `review.md` and the spec-check report **unedited**, before Claude's own summary.
+- **R16.7** spec-check (implementation phase) SHALL additionally report as ERROR:
+  - no `review.md`
+  - a `review.md` whose requirements or design hash differs from the current approved files
+  - a code fingerprint that differs from the current code: the code changed after the review
+  - a missing or empty `## Deviations` section
+  - a finding in `review.md` with no row in Deviations, or a row with no valid resolution
+
+  Because `approve.py` already refuses on any spec-check ERROR, the researcher can't record acceptance of unreviewed, changed or unresolved code.
+- **R16.8** THE SYSTEM SHALL state the limits in `reference/review.md`:
+  - the reviewer is another instance of the same model family, so it is independent of the implementation history but not of the model's blind spots
+  - "verbatim" is a procedure, and the fingerprint proves only *which code* was reviewed, not that the report wasn't edited
+  - review complements the tests and provenance; it doesn't replace them
+- **R16.9** The fingerprint, the `review.md` header script and the new spec-check rules SHALL have unit tests: a clean reviewed fixture; code changed after review; a stale spec hash; a missing review; Deviations missing, empty or unresolved; and a `dismissed` row without a reason.
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -302,6 +345,10 @@ As a researcher, I want every script run to record the parameter values the filt
 - Visualization tooling beyond basic use of ITK or matplotlib.
 
 ## Open questions
+**Story 16 (2026-12-21):**
+1. **Hooks and subagents.** The gate guard also applies to the reviewer's tool calls. The reviewer only reads files and returns text, and a script writes `review.md`, so this isn't a problem.
+2. **This repo's own spec** (`specs/itk-skill`) isn't a Pixi project, so the mechanical checks don't apply to it. The review can still be run on it by hand.
+
 **Story 15 (2026-12-21):**
 1. **Python-side values** (tier-2 keyword arguments, constants in scripts) have no object to read back. R15.9 checks them statically against the register instead.
 2. **The ITK 6.0 run-time version call** (`itk.Version.GetITKVersion()` exists in 5.4) is to be confirmed on the SuperBuild in #16.
@@ -358,3 +405,5 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Reopened for issue #12: added Story 15 (run provenance: read-back of effective parameters by P-id, comparison with the approved register, failure on mismatch, code/environment/input record, spec-check static value checks), R15.1–R15.12.
 - 2026-12-21 Story 15 gate answers: dirty runs are marked, not refused (R15.7); helper copied into the project (R15.10, plus a doctor drift warning); R15.2 live read-back and R15.5 refusal accepted. Approved.
 - 2026-12-21 Reopened at the design gate: added R15.13 (gate-guard rule h protects `provenance.json`) at the user's choice, and extended R15.12 to test it. Re-approved.
+- 2026-12-21 Reopened for issue #14: added Story 16 (independent conformance review by a fresh-context subagent, fixed categories, `review.md` bound to code by fingerprint, required Deviations section with resolutions, spec-check enforcement), R16.1–R16.9.
+- 2026-12-21 Story 16 gate answers: fresh general-purpose subagent on the same model, spec-only context (R16.1); dismissal allowed only by the user with a reason (R16.4). Approved.
