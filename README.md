@@ -83,7 +83,9 @@ It never overwrites anything without `--force`. Put your data in `data/` and dec
 ```bash
 pixi run SuperBuild     # ITK 6.0 from git at the pinned SHA, with Python wrapping, into build/  (hours)
 pixi run Link           # make `import itk` use that build
+pixi run Freeze         # write requirements.txt (Doctor fails until it exists)
 pixi run Doctor         # pin, import path, requirements, hook, specs: all should be "ok"
+git add requirements.txt && git commit -m "record environment"
 ```
 You can start the spec while this runs: the requirements and design phases don't need ITK built. If you'd rather Claude start the build, it will warn you, ask first, and run it in the background.
 
