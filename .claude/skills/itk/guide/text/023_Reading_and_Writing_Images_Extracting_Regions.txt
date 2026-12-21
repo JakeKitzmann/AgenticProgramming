@@ -1,0 +1,66 @@
+
+=== page 453 ===
+10 Chapter 1. Reading and Writing Images
+Then, we create the reader and writer and connect the pipeline.
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+The name of the ﬁles to be read and written are passed with the SetFileName() method.
+reader->SetFileName(inputFilename);
+writer->SetFileName(outputFilename);
+Finally we trigger the execution of the pipeline with the Update() method on the writer. The output
+image will then be the scaled and cast version of the input image.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+1.6 Extracting Regions
+The source code for this section can be found in the ﬁle
+ImageReadRegionOfInterestWrite.cxx.
+This example should arguably be placed in the previous ﬁltering chapter. However its usefulness for
+typical IO operations makes it interesting to mention here. The purpose of this example is to read an
+image, extract a subregion and write this subregion to a ﬁle. This is a common task when we want
+to apply a computationally intensive method to the region of interest of an image.
+As usual with ITK IO, we begin by including the appropriate header ﬁles.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+The itk::RegionOfInterestImageFilter is the ﬁlter used to extract a region from an image. Its
+header is included below.
+
+=== page 454 ===
+1.6. Extracting Regions 11
+#include "itkRegionOfInterestImageFilter.h"
+Image types are deﬁned below.
+using InputPixelType = short;
+using OutputPixelType = short;
+constexpr unsigned int Dimension = 2;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The types for the itk::ImageFileReader and itk::ImageFileWriter are instantiated using the
+image types.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+The RegionOfInterestImageFilter type is instantiated using the input and output image types. A
+ﬁlter object is created with the New() method and assigned to a itk::SmartPointer.
+using FilterType =
+itk::RegionOfInterestImageFilter<InputImageType, OutputImageType>;
+auto filter = FilterType::New();
+The RegionOfInterestImageFilter requires a region to be deﬁned by the user. The region is speciﬁed
+by an itk::Index indicating the pixel where the region starts and an itk::Size indicating how
+many pixels the region has along each dimension. In this example, the speciﬁcation of the region is
+taken from the command line arguments (this example assumes that a 2D image is being processed).
+OutputImageType::IndexType start;
+start[0] = std::stoi(argv[3]);
+start[1] = std::stoi(argv[4]);
+OutputImageType::SizeType size;
+size[0] = std::stoi(argv[5]);
+size[1] = std::stoi(argv[6]);
+An itk::ImageRegion object is created and initialized with start and size obtained from the com-
+mand line.

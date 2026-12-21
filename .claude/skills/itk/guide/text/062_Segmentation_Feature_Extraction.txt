@@ -1,0 +1,339 @@
+
+=== page 871 ===
+428 Chapter 4. Segmentation
+Figure 4.34: Corpus callosum segmentation using geodesic active contours without (left) and with (center)
+shape guidance. The image on the right represents the best-ﬁt shape at the end of the segmentation process.
+A sigma value of 1.0 was used to compute the image gradient and the propagation and shape prior
+scaling are respectively set to 0.5 and 0.02. An initial level set was created by placing one seed
+point in the rostrum (60,102), one in the splenium (120,85) and one centrally in the body (88,83)
+of the corpus callosum with an initial radius of 6 pixels at each seed position. The best-ﬁt shape was
+initially placed with a translation of (10,0)mm so that it roughly overlapped the corpus callosum in
+the image as shown in Figure 4.32 (right).
+From Figure 4.34 it can be observed that without shape guidance (left), segmentation using geodesic
+active contour leaks in the regions where the corpus callosum blends into the surrounding brain
+tissues. With shape guidance (center), the segmentation is constrained by the global shape model to
+prevent leaking.
+The ﬁnal best-ﬁt shape parameters after the segmentation process is:
+Parameters: [-0.384988, -0.578738, 0.557793, 0.275202, 16.9992, 4.73473]
+and is shown in Figure 4.34 (right). Note that a 0.28 radian (15.8 degree) rotation has been intro-
+duced to match the model to the corpus callosum in the image. Additionally, a negative weight for
+the ﬁrst mode shrinks the size relative to the mean shape. A negative weight for the second mode
+shifts the mass to splenium, and a positive weight for the third mode increases the curvature. It can
+also be observed that the ﬁnal segmentation is a combination of the best-ﬁt shape with additional lo-
+cal deformation. The combination of both global and local shape allows the segmentation to capture
+ﬁne details not represented in the shape model.
+4.4 Feature Extraction
+Extracting salient features from images is an important task on image processing. It is typically used
+for guiding segmentation methods, preparing data for registration methods, or as a mechanism for
+recognizing anatomical structures in images. The following section introduce some of the feature
+extraction methods available in ITK.
+
+=== page 872 ===
+4.4. Feature Extraction 429
+4.4.1 Hough Transform
+The Hough transform is a widely used technique for detection of geometrical features in images.
+It is based on mapping the image into a parametric space in which it may be easier to identify if
+particular geometrical features are present in the image. The transformation is speciﬁc for each
+desired geometrical shape.
+Line Extraction
+The source code for this section can be found in the ﬁle
+HoughTransform2DLinesImageFilter.cxx.
+This example illustrates the use of the itk::HoughTransform2DLinesImageFilter to ﬁnd
+straight lines in a 2-dimensional image.
+First, we include the header ﬁles of the ﬁlter.
+#include "itkHoughTransform2DLinesImageFilter.h"
+Next, we declare the pixel type and image dimension and specify the image type to be used as input.
+We also specify the image type of the accumulator used in the Hough transform ﬁlter.
+using PixelType = unsigned char;
+using AccumulatorPixelType = float;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+using AccumulatorImageType = itk::Image<AccumulatorPixelType, Dimension>;
+We setup a reader to load the input image.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+try
+{
+reader->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+ImageType::Pointer localImage = reader->GetOutput();
+
+=== page 873 ===
+430 Chapter 4. Segmentation
+Once the image is loaded, we apply a itk::GradientMagnitudeImageFilter to segment edges.
+This casts the input image using a itk::CastImageFilter.
+using CastingFilterType =
+itk::CastImageFilter<ImageType, AccumulatorImageType>;
+auto caster = CastingFilterType::New();
+std::cout << "Applying gradient magnitude filter" << std::endl;
+using GradientFilterType =
+itk::GradientMagnitudeImageFilter<AccumulatorImageType,
+AccumulatorImageType>;
+auto gradFilter = GradientFilterType::New();
+caster->SetInput(localImage);
+gradFilter->SetInput(caster->GetOutput());
+gradFilter->Update();
+The next step is to apply a threshold ﬁlter on the gradient magnitude image to keep only bright
+values. Only pixels with a high value will be used by the Hough transform ﬁlter.
+std::cout << "Thresholding" << std::endl;
+using ThresholdFilterType = itk::ThresholdImageFilter<AccumulatorImageType>;
+auto threshFilter = ThresholdFilterType::New();
+threshFilter->SetInput(gradFilter->GetOutput());
+threshFilter->SetOutsideValue(0);
+unsigned char threshBelow = 0;
+unsigned char threshAbove = 255;
+threshFilter->ThresholdOutside(threshBelow, threshAbove);
+threshFilter->Update();
+We create the HoughTransform2DLinesImageFilter based on the pixel type of the input image (the
+resulting image from the ThresholdImageFilter).
+std::cout << "Computing Hough Map" << std::endl;
+using HoughTransformFilterType =
+itk::HoughTransform2DLinesImageFilter<AccumulatorPixelType,
+AccumulatorPixelType>;
+auto houghFilter = HoughTransformFilterType::New();
+We set the input to the ﬁlter to be the output of the ThresholdImageFilter. We set also the number
+of lines we are looking for. Basically, the ﬁlter computes the Hough map, blurs it using a certain
+variance and ﬁnds maxima in the Hough map. After a maximum is found, the local neighborhood,
+a circle, is removed from the Hough map. SetDiscRadius() deﬁnes the radius of this disc.
+The output of the ﬁlter is the accumulator.
+
+=== page 874 ===
+4.4. Feature Extraction 431
+houghFilter->SetInput(threshFilter->GetOutput());
+houghFilter->SetNumberOfLines(std::stoi(argv[3]));
+if (argc > 4)
+{
+houghFilter->SetVariance(std::stod(argv[4]));
+}
+if (argc > 5)
+{
+houghFilter->SetDiscRadius(std::stod(argv[5]));
+}
+houghFilter->Update();
+AccumulatorImageType::Pointer localAccumulator = houghFilter->GetOutput();
+We can also get the lines as itk::LineSpatialObject. The GetLines() function return a list of
+those.
+HoughTransformFilterType::LinesListType lines;
+lines = houghFilter->GetLines();
+std::cout << "Found " << lines.size() << " line(s)." << std::endl;
+We can then allocate an image to draw the resulting lines as binary objects.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+auto localOutputImage = OutputImageType::New();
+OutputImageType::RegionType region(localImage->GetLargestPossibleRegion());
+localOutputImage->SetRegions(region);
+localOutputImage->CopyInformation(localImage);
+localOutputImage->Allocate(true); // initialize buffer to zero
+We iterate through the list of lines and we draw them.
+using LineIterator =
+HoughTransformFilterType::LinesListType::const_iterator;
+LineIterator itLines = lines.begin();
+while (itLines != lines.end())
+{
+We get the list of points which consists of two points to represent a straight line. Then, from these
+two points, we compute a ﬁxed point u and a unit vector⃗v to parameterize the line.
+using LinePointListType =
+HoughTransformFilterType::LineType::LinePointListType;
+
+=== page 875 ===
+432 Chapter 4. Segmentation
+LinePointListType pointsList = (*itLines)->GetPoints();
+LinePointListType::const_iterator itPoints = pointsList.begin();
+double u[2];
+u[0] = (*itPoints).GetPositionInObjectSpace()[0];
+u[1] = (*itPoints).GetPositionInObjectSpace()[1];
+itPoints++;
+double v[2];
+v[0] = u[0] - (*itPoints).GetPositionInObjectSpace()[0];
+v[1] = u[1] - (*itPoints).GetPositionInObjectSpace()[1];
+double norm = std::sqrt(v[0] * v[0] + v[1] * v[1]);
+v[0] /= norm;
+v[1] /= norm;
+We draw a white pixels in the output image to represent the line.
+ImageType::IndexType localIndex;
+itk::Size<2> size =
+localOutputImage->GetLargestPossibleRegion().GetSize();
+float diag =
+std::sqrt(static_cast<float>(size[0] * size[0] + size[1] * size[1]));
+for (auto i = static_cast<int>(-diag); i < static_cast<int>(diag); ++i)
+{
+localIndex[0] = static_cast<long>(u[0] + i * v[0]);
+localIndex[1] = static_cast<long>(u[1] + i * v[1]);
+OutputImageType::RegionType outputRegion =
+localOutputImage->GetLargestPossibleRegion();
+if (outputRegion.IsInside(localIndex))
+{
+localOutputImage->SetPixel(localIndex, 255);
+}
+}
+itLines++;
+}
+We setup a writer to write out the binary image created.
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+auto writer = WriterType::New();
+writer->SetFileName(argv[2]);
+writer->SetInput(localOutputImage);
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+
+=== page 876 ===
+4.4. Feature Extraction 433
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Circle Extraction
+The source code for this section can be found in the ﬁle
+HoughTransform2DCirclesImageFilter.cxx.
+This example illustrates the use of the itk::HoughTransform2DCirclesImageFilter to ﬁnd
+circles in a 2-dimensional image.
+First, we include the header ﬁles of the ﬁlter.
+#include "itkHoughTransform2DCirclesImageFilter.h"
+Next, we declare the pixel type and image dimension and specify the image type to be used as input.
+We also specify the image type of the accumulator used in the Hough transform ﬁlter.
+using PixelType = unsigned char;
+using AccumulatorPixelType = unsigned int;
+using RadiusPixelType = float;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+ImageType::IndexType localIndex;
+using AccumulatorImageType = itk::Image<AccumulatorPixelType, Dimension>;
+We setup a reader to load the input image.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+try
+{
+reader->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+ImageType::Pointer localImage = reader->GetOutput();
+
+=== page 877 ===
+434 Chapter 4. Segmentation
+We create the HoughTransform2DCirclesImageFilter based on the pixel type of the input image (the
+resulting image from the ThresholdImageFilter).
+std::cout << "Computing Hough Map" << std::endl;
+using HoughTransformFilterType =
+itk::HoughTransform2DCirclesImageFilter<PixelType,
+AccumulatorPixelType,
+RadiusPixelType>;
+auto houghFilter = HoughTransformFilterType::New();
+We set the input of the ﬁlter to be the output of the ImageFileReader. We set also the number of
+circles we are looking for. Basically, the ﬁlter computes the Hough map, blurs it using a certain
+variance and ﬁnds maxima in the Hough map. After a maximum is found, the local neighborhood,
+a circle, is removed from the Hough map. SetDiscRadiusRatio() deﬁnes the radius of this disc pro-
+portional to the radius of the disc found. The Hough map is computed by looking at the points
+above a certain threshold in the input image. Then, for each point, a Gaussian derivative function
+is computed to ﬁnd the direction of the normal at that point. The standard deviation of the deriva-
+tive function can be adjusted by SetSigmaGradient(). The accumulator is ﬁlled by drawing a line
+along the normal and the length of this line is deﬁned by the minimum radius (SetMinimumRa-
+dius()) and the maximum radius (SetMaximumRadius()). Moreover, a sweep angle can be deﬁned
+by SetSweepAngle() (default 0.0) to increase the accuracy of detection.
+The output of the ﬁlter is the accumulator.
+houghFilter->SetInput(reader->GetOutput());
+houghFilter->SetNumberOfCircles(std::stoi(argv[3]));
+houghFilter->SetMinimumRadius(std::stod(argv[4]));
+houghFilter->SetMaximumRadius(std::stod(argv[5]));
+if (argc > 6)
+{
+houghFilter->SetSweepAngle(std::stod(argv[6]));
+}
+if (argc > 7)
+{
+houghFilter->SetSigmaGradient(std::stoi(argv[7]));
+}
+if (argc > 8)
+{
+houghFilter->SetVariance(std::stod(argv[8]));
+}
+if (argc > 9)
+{
+houghFilter->SetDiscRadiusRatio(std::stod(argv[9]));
+}
+houghFilter->Update();
+AccumulatorImageType::Pointer localAccumulator = houghFilter->GetOutput();
+
+=== page 878 ===
+4.4. Feature Extraction 435
+We can also get the circles as itk::EllipseSpatialObject. The GetCircles() function return
+a list of those.
+HoughTransformFilterType::CirclesListType circles;
+circles = houghFilter->GetCircles();
+std::cout << "Found " << circles.size() << " circle(s)." << std::endl;
+We can then allocate an image to draw the resulting circles as binary objects.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+auto localOutputImage = OutputImageType::New();
+OutputImageType::RegionType region;
+region.SetSize(localImage->GetLargestPossibleRegion().GetSize());
+region.SetIndex(localImage->GetLargestPossibleRegion().GetIndex());
+localOutputImage->SetRegions(region);
+localOutputImage->SetOrigin(localImage->GetOrigin());
+localOutputImage->SetSpacing(localImage->GetSpacing());
+localOutputImage->Allocate(true); // initializes buffer to zero
+We iterate through the list of circles and we draw them.
+using CirclesListType = HoughTransformFilterType::CirclesListType;
+CirclesListType::const_iterator itCircles = circles.begin();
+while (itCircles != circles.end())
+{
+std::cout << "Center: ";
+std::cout << (*itCircles)->GetCenterInObjectSpace() << std::endl;
+std::cout << "Radius: " << (*itCircles)->GetRadiusInObjectSpace()[0]
+<< std::endl;
+We draw white pixels in the output image to represent each circle.
+for (double angle = 0; angle <= itk::Math::twopi;
+angle += itk::Math::pi / 60.0)
+{
+const HoughTransformFilterType::CircleType::PointType centerPoint =
+(*itCircles)->GetCenterInObjectSpace();
+using IndexValueType = ImageType::IndexType::IndexValueType;
+localIndex[0] = itk::Math::Round<IndexValueType>(
+centerPoint[0] +
+(*itCircles)->GetRadiusInObjectSpace()[0] * std::cos(angle));
+localIndex[1] = itk::Math::Round<IndexValueType>(
+centerPoint[1] +
+(*itCircles)->GetRadiusInObjectSpace()[0] * std::sin(angle));
+OutputImageType::RegionType outputRegion =
+
+=== page 879 ===
+436 Chapter 4. Segmentation
+localOutputImage->GetLargestPossibleRegion();
+if (outputRegion.IsInside(localIndex))
+{
+localOutputImage->SetPixel(localIndex, 255);
+}
+}
+itCircles++;
+}
+We setup a writer to write out the binary image created.
+using WriterType = itk::ImageFileWriter<ImageType>;
+auto writer = WriterType::New();
+writer->SetFileName(argv[2]);
+writer->SetInput(localOutputImage);
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}

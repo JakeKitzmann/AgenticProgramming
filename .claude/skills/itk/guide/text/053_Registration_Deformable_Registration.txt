@@ -1,0 +1,656 @@
+
+=== page 742 ===
+3.13. Deformable Registration 299
+Figure 3.46: Checkerboard comparisons before and after FEM-based deformable registration.
+3.13 Deformable Registration
+3.13.1 FEM-Based Image Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration1.cxx.
+The ﬁnite element (FEM) library within the Insight Toolkit can be used to solve deformable image
+registration problems. The ﬁrst step in implementing a FEM-based registration is to include the
+appropriate header ﬁles.
+#include "itkFEMRegistrationFilter.h"
+Next, we use using type alias to instantiate all necessary classes. We deﬁne the image and element
+types we plan to use to solve a two-dimensional registration problem. We deﬁne multiple element
+types so that they can be used without recompiling the code.
+using DiskImageType = itk::Image<unsigned char, 2>;
+using ImageType = itk::Image<float, 2>;
+using ElementType = itk::fem::Element2DC0LinearQuadrilateralMembrane;
+using ElementType2 = itk::fem::Element2DC0LinearTriangularMembrane;
+using FEMObjectType = itk::fem::FEMObject<2>;
+Note that in order to solve a three-dimensional registration problem, we would simply deﬁne 3D
+image and element types in lieu of those above. The following declarations could be used for a 3D
+
+=== page 743 ===
+300 Chapter 3. Registration
+problem:
+using FileImage3DType = itk::Image<unsigned char, 3>;
+using Image3DType = itk::Image<float, 3>;
+using Element3DType = itk::fem::Element3DC0LinearHexahedronMembrane;
+using Element3DType2 = itk::fem::Element3DC0LinearTetrahedronMembrane;
+using FEMObject3DType = itk::fem::FEMObject<3>;
+Once all the necessary components have been instantiated, we can instantiate the
+itk::FEMRegistrationFilter, which depends on the image input and output types.
+using RegistrationType =
+itk::fem::FEMRegistrationFilter<ImageType, ImageType, FEMObjectType>;
+In order to begin the registration, we declare an instance of the FEMRegistrationFilter and set
+its parameters. For simplicity, we will call it registrationFilter.
+auto registrationFilter = RegistrationType::New();
+registrationFilter->SetMaxLevel(1);
+registrationFilter->SetUseNormalizedGradient(true);
+registrationFilter->ChooseMetric(0);
+unsigned int maxiters = 20;
+float E = 100;
+float p = 1;
+registrationFilter->SetElasticity(E, 0);
+registrationFilter->SetRho(p, 0);
+registrationFilter->SetGamma(1., 0);
+registrationFilter->SetAlpha(1.);
+registrationFilter->SetMaximumIterations(maxiters, 0);
+registrationFilter->SetMeshPixelsPerElementAtEachResolution(4, 0);
+registrationFilter->SetWidthOfMetricRegion(1, 0);
+registrationFilter->SetNumberOfIntegrationPoints(2, 0);
+registrationFilter->SetDoLineSearchOnImageEnergy(0);
+registrationFilter->SetTimeStep(1.);
+registrationFilter->SetEmployRegridding(false);
+registrationFilter->SetUseLandmarks(false);
+In order to initialize the mesh of elements, we must ﬁrst create “dummy” material and element
+objects and assign them to the registration ﬁlter. These objects are subsequently used to either read
+a predeﬁned mesh from a ﬁle or generate a mesh using the software. The values assigned to the
+ﬁelds within the material object are arbitrary since they will be replaced with those speciﬁed earlier.
+Similarly, the element object will be replaced with those from the desired mesh.
+// Create the material properties
+itk::fem::MaterialLinearElasticity::Pointer m;
+m = itk::fem::MaterialLinearElasticity::New();
+m->SetGlobalNumber(0);
+
+=== page 744 ===
+3.13. Deformable Registration 301
+// Young's modulus of the membrane
+m->SetYoungsModulus(registrationFilter->GetElasticity());
+m->SetCrossSectionalArea(1.0); // Cross-sectional area
+m->SetThickness(1.0); // Thickness
+m->SetMomentOfInertia(1.0); // Moment of inertia
+m->SetPoissonsRatio(0.); // Poisson's ratio -- DONT CHOOSE 1.0!!
+m->SetDensityHeatProduct(1.0); // Density-Heat capacity product
+// Create the element type
+auto e1 = ElementType::New();
+e1->SetMaterial(m);
+registrationFilter->SetElement(e1);
+registrationFilter->SetMaterial(m);
+Now we are ready to run the registration:
+registrationFilter->RunRegistration();
+To output the image resulting from the registration, we can call GetWarpedImage(). The image is
+written in ﬂoating point format.
+itk::ImageFileWriter<ImageType>::Pointer warpedImageWriter;
+warpedImageWriter = itk::ImageFileWriter<ImageType>::New();
+warpedImageWriter->SetInput(registrationFilter->GetWarpedImage());
+warpedImageWriter->SetFileName("warpedMovingImage.mha");
+try
+{
+warpedImageWriter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+We can also output the displacement ﬁeld resulting from the registration; we can call
+GetDisplacementField() to get the multi-component image.
+using DispWriterType = itk::ImageFileWriter<RegistrationType::FieldType>;
+auto dispWriter = DispWriterType::New();
+dispWriter->SetInput(registrationFilter->GetDisplacementField());
+dispWriter->SetFileName("displacement.mha");
+try
+{
+dispWriter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << excp << std::endl;
+
+=== page 745 ===
+302 Chapter 3. Registration
+return EXIT_FAILURE;
+}
+Figure 3.46 presents the results of the FEM-based deformable registration applied to two time-
+separated slices of a living rat dataset. Checkerboard comparisons of the two images are shown
+before registration (left) and after registration (right). Both images were acquired from the same
+living rat, the ﬁrst after inspiration of air into the lungs and the second after exhalation. Deformation
+occurs due to the relaxation of the diaphragm and the intercostal muscles, both of which exert force
+on the lung tissue and cause air to be expelled.
+The following is a documented sample parameter ﬁle that can be used with this deformable registra-
+tion example. This example demonstrates the setup of a basic registration problem that does not use
+multi-resolution strategies. As a result, only one value for the parameters between (# of pixels
+per element) and (maximum iterations) is necessary. In order to use a multi-resolution strat-
+egy, you would have to specify values for those parameters at each level of the pyramid.
+3.13.2 BSplines Image Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration4.cxx.
+This example illustrates the use of the itk::BSplineTransform class for performing registration
+of two 2D images in an ITKv4 registration framework. Due to the large number of parameters of the
+BSpline transform, we will use a itk::LBFGSOptimizerv4 instead of a simple steepest descent or
+a conjugate gradient descent optimizer.
+The following are the most relevant headers to this example.
+#include "itkBSplineTransform.h"
+#include "itkLBFGSOptimizerv4.h"
+The parameter space of the BSplineTransform is composed by the set of all the deformations
+associated with the nodes of the BSpline grid. This large number of parameters makes it possible to
+represent a wide variety of deformations, at the cost of requiring a signiﬁcant amount of computation
+time.
+We instantiate now the type of the BSplineTransform using as template parameters the type for
+coordinates representation, the dimension of the space, and the order of the BSpline.
+const unsigned int SpaceDimension = ImageDimension;
+constexpr unsigned int SplineOrder = 3;
+using CoordinateRepType = double;
+using TransformType =
+itk::BSplineTransform<CoordinateRepType, SpaceDimension, SplineOrder>;
+
+=== page 746 ===
+3.13. Deformable Registration 303
+The transform object is constructed below.
+auto transform = TransformType::New();
+Fixed parameters of the BSpline transform should be deﬁned before the registration. These param-
+eters deﬁne origin, dimension, direction and mesh size of the transform grid and are set based on
+speciﬁcations of the ﬁxed image space lattice. We can use itk::BSplineTransformInitializer
+to initialize ﬁxed parameters of a BSpline transform.
+using InitializerType =
+itk::BSplineTransformInitializer<TransformType, FixedImageType>;
+auto transformInitializer = InitializerType::New();
+unsigned int numberOfGridNodesInOneDimension = 8;
+TransformType::MeshSizeType meshSize;
+meshSize.Fill(numberOfGridNodesInOneDimension - SplineOrder);
+transformInitializer->SetTransform(transform);
+transformInitializer->SetImage(fixedImage);
+transformInitializer->SetTransformDomainMeshSize(meshSize);
+transformInitializer->InitializeTransform();
+After setting the ﬁxed parameters of the transform, we set the initial transform to be an identity
+transform. It is like setting all the transform parameters to zero in created parameter space.
+transform->SetIdentity();
+Then, the initialized transform is connected to the registration object and is set to be optimized
+directly during the registration process.
+Calling InPlaceOn() means that the current initialized transform will optimized directly and is
+grafted to the output, so it can be considered as the output transform object. Otherwise, the initial
+transform will be copied or “cloned” to the output transform object, and the copied object will be
+optimized during the registration process.
+registration->SetInitialTransform(transform);
+registration->InPlaceOn();
+The itk::RegistrationParameterScalesFromPhysicalShift class is used to estimate the pa-
+rameters scales before we set the optimizer.
+using ScalesEstimatorType =
+itk::RegistrationParameterScalesFromPhysicalShift<MetricType>;
+auto scalesEstimator = ScalesEstimatorType::New();
+
+=== page 747 ===
+304 Chapter 3. Registration
+scalesEstimator->SetMetric(metric);
+scalesEstimator->SetTransformForward(true);
+scalesEstimator->SetSmallParameterVariation(1.0);
+Now the scale estimator is passed to the itk::LBFGSOptimizerv4, and we set other parameters of
+the optimizer as well.
+optimizer->SetGradientConvergenceTolerance(5e-2);
+optimizer->SetLineSearchAccuracy(1.2);
+optimizer->SetDefaultStepLength(1.5);
+optimizer->TraceOn();
+optimizer->SetMaximumNumberOfFunctionEvaluations(1000);
+optimizer->SetScalesEstimator(scalesEstimator);
+Let’s execute this example using the rat lung images from the previous examples.
+• RatLungSlice1.mha
+• RatLungSlice2.mha
+The transform object is updated during the registration process and is passed to the resampler to
+map the moving image space onto the ﬁxed image space.
+OptimizerType::ParametersType finalParameters = transform->GetParameters();
+3.13.3 Level Set Motion for Deformable Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration5.cxx.
+This example demonstrates how to use the level set motion to deformably register two images. The
+ﬁrst step is to include the header ﬁles.
+#include "itkLevelSetMotionRegistrationFilter.h"
+#include "itkHistogramMatchingImageFilter.h"
+#include "itkCastImageFilter.h"
+#include "itkDisplacementFieldTransform.h"
+#include "itkResampleImageFilter.h"
+Second, we declare the types of the images.
+
+=== page 748 ===
+3.13. Deformable Registration 305
+constexpr unsigned int Dimension = 2;
+using PixelType = unsigned short;
+using FixedImageType = itk::Image<PixelType, Dimension>;
+using MovingImageType = itk::Image<PixelType, Dimension>;
+Image ﬁle readers are set up in a similar fashion to previous examples. To support the re-mapping
+of the moving image intensity, we declare an internal image type with a ﬂoating point pixel type and
+cast the input images to the internal image type.
+using InternalPixelType = float;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+using FixedImageCasterType =
+itk::CastImageFilter<FixedImageType, InternalImageType>;
+using MovingImageCasterType =
+itk::CastImageFilter<MovingImageType, InternalImageType>;
+auto fixedImageCaster = FixedImageCasterType::New();
+auto movingImageCaster = MovingImageCasterType::New();
+fixedImageCaster->SetInput(fixedImageReader->GetOutput());
+movingImageCaster->SetInput(movingImageReader->GetOutput());
+The level set motion algorithm relies on the assumption that pixels representing the same homolo-
+gous point on an object have the same intensity on both the ﬁxed and moving images to be registered.
+In this example, we will preprocess the moving image to match the intensity between the images
+using the itk::HistogramMatchingImageFilter.
+The basic idea is to match the histograms of the two images at a user-speciﬁed number of quantile
+values. For robustness, the histograms are matched so that the background pixels are excluded from
+both histograms. For MR images, a simple procedure is to exclude all gray values smaller than the
+mean gray value of the image.
+using MatchingFilterType =
+itk::HistogramMatchingImageFilter<InternalImageType, InternalImageType>;
+auto matcher = MatchingFilterType::New();
+For this example, we set the moving image as the source or input image and the ﬁxed image as the
+reference image.
+matcher->SetInput(movingImageCaster->GetOutput());
+matcher->SetReferenceImage(fixedImageCaster->GetOutput());
+We then select the number of bins to represent the histograms and the number of points or quantile
+values where the histogram is to be matched.
+
+=== page 749 ===
+306 Chapter 3. Registration
+matcher->SetNumberOfHistogramLevels(1024);
+matcher->SetNumberOfMatchPoints(7);
+Simple background extraction is done by thresholding at the mean intensity.
+matcher->ThresholdAtMeanIntensityOn();
+In the itk::LevelSetMotionRegistrationFilter, the deformation ﬁeld is represented as an
+image whose pixels are ﬂoating point vectors.
+using VectorPixelType = itk::Vector<float, Dimension>;
+using DisplacementFieldType = itk::Image<VectorPixelType, Dimension>;
+using RegistrationFilterType =
+itk::LevelSetMotionRegistrationFilter<InternalImageType,
+InternalImageType,
+DisplacementFieldType>;
+auto filter = RegistrationFilterType::New();
+The input ﬁxed image is simply the output of the ﬁxed image casting ﬁlter. The input moving image
+is the output of the histogram matching ﬁlter.
+filter->SetFixedImage(fixedImageCaster->GetOutput());
+filter->SetMovingImage(matcher->GetOutput());
+The level set motion registration ﬁlter has two parameters: the number of iterations to be performed
+and the standard deviation of the Gaussian smoothing kernel to be applied to the image prior to
+calculating gradients.
+filter->SetNumberOfIterations(50);
+filter->SetGradientSmoothingStandardDeviations(4);
+The registration algorithm is triggered by updating the ﬁlter. The ﬁlter output is the computed
+deformation ﬁeld.
+filter->Update();
+The itk::ResampleImageFilter can be used to warp the moving image with the output defor-
+mation ﬁeld. The itk::ResampleImageFilter requires speciﬁcations for the input image to be
+resampled: an input image interpolator, a transform, and the output image’s meta-data can be set
+from a reference image.
+
+=== page 750 ===
+3.13. Deformable Registration 307
+using InterpolatorPrecisionType = double;
+using TransformPrecisionType = float;
+using WarperType = itk::ResampleImageFilter<MovingImageType,
+MovingImageType,
+InterpolatorPrecisionType,
+TransformPrecisionType>;
+using InterpolatorType =
+itk::LinearInterpolateImageFunction<MovingImageType,
+InterpolatorPrecisionType>;
+auto warper = WarperType::New();
+auto interpolator = InterpolatorType::New();
+FixedImageType::Pointer fixedImage = fixedImageReader->GetOutput();
+warper->SetInput(movingImageReader->GetOutput());
+warper->SetInterpolator(interpolator);
+warper->UseReferenceImageOn();
+warper->SetReferenceImage(fixedImage);
+The displacement ﬁeld is not an itk::Transform type. The ResampleImageFilter requires an
+itk::Transform as input, so a DisplacementFieldTransform needs to be constructed. The resulting
+warped or resampled image is written to ﬁle as per previous examples.
+using DisplacementFieldTransformType =
+itk::DisplacementFieldTransform<TransformPrecisionType, Dimension>;
+auto displacementTransform = DisplacementFieldTransformType::New();
+displacementTransform->SetDisplacementField(filter->GetOutput());
+warper->SetTransform(displacementTransform);
+Let’s execute this example using the rat lung data from the previous example. The associated data
+ﬁles can be found in Examples/Data:
+• RatLungSlice1.mha
+• RatLungSlice2.mha
+The result of the demons-based deformable registration is presented in Figure 3.47. The checker-
+board comparison shows that the algorithm was able to recover the misalignment due to expiration.
+It may be also desirable to write the deformation ﬁeld as an image of vectors. This can be done with
+the following code.
+using FieldWriterType = itk::ImageFileWriter<DisplacementFieldType>;
+auto fieldWriter = FieldWriterType::New();
+fieldWriter->SetFileName(argv[4]);
+fieldWriter->SetInput(filter->GetOutput());
+fieldWriter->Update();
+
+=== page 751 ===
+308 Chapter 3. Registration
+Figure 3.47: Checkerboard comparisons before and after demons-based deformable registration.
+Note that the ﬁle format used for writing the deformation ﬁeld must be capable of representing
+multiple components per pixel. This is the case for the MetaImage and VTK ﬁle formats.
+3.13.4 BSplines Multi-Grid Image Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration6.cxx.
+This example illustrates the use of the itk::BSplineTransform class in a multi-resolution scheme.
+Here we run 3 levels of resolutions. The ﬁrst level of registration is performed with the spline grid
+of low resolution. Then, a common practice is to increase the resolution of the B-spline mesh (or,
+analogously, the control point grid size) at each level.
+For this purpose, we introduce the concept of transform adaptors. Each level of each
+stage is deﬁned by a transform adaptor which describes how to adapt the transform to
+the current level by increasing the resolution from the previous level. Here, we used
+itk::BSplineTransformParametersAdaptor class to adapt the BSpline transform parameters
+at each resolution level. Note that for many transforms, such as afﬁne, the concept of an adaptor
+may be nonsensical since the number of transform parameters does not change between resolution
+levels.
+This examples use the itk::LBFGS2Optimizerv4, which is the new implementation of the quasi-
+Newton unbounded limited-memory Broyden Fletcher Goldfarb Shannon (LBFGS) optimizer. The
+unbounded version does not require speciﬁcation of the bounds of the parameters space, since the
+number of parameters change at each B-Spline resolution this implementation is preferred.
+Since this example is quite similar to the previous example on the use of the BSplineTransform
+
+=== page 752 ===
+3.13. Deformable Registration 309
+we omit most of the details already discussed and will focus on the aspects related to the multi-
+resolution approach.
+We include the header ﬁles for the transform, optimizer and adaptor.
+#include "itkBSplineTransform.h"
+#include "itkLBFGS2Optimizerv4.h"
+#include "itkBSplineTransformParametersAdaptor.h"
+We instantiate the type of the BSplineTransform using as template parameters the type for coordi-
+nates representation, the dimension of the space, and the order of the BSpline.
+const unsigned int SpaceDimension = ImageDimension;
+constexpr unsigned int SplineOrder = 3;
+using CoordinateRepType = double;
+using TransformType =
+itk::BSplineTransform<CoordinateRepType, SpaceDimension, SplineOrder>;
+We construct the transform object, initialize its parameters and connect that to the registration object.
+auto outputBSplineTransform = TransformType::New();
+// Initialize the fixed parameters of transform (grid size, etc).
+//
+using InitializerType =
+itk::BSplineTransformInitializer<TransformType, FixedImageType>;
+auto transformInitializer = InitializerType::New();
+unsigned int numberOfGridNodesInOneDimension = 8;
+TransformType::MeshSizeType meshSize;
+meshSize.Fill(numberOfGridNodesInOneDimension - SplineOrder);
+transformInitializer->SetTransform(outputBSplineTransform);
+transformInitializer->SetImage(fixedImage);
+transformInitializer->SetTransformDomainMeshSize(meshSize);
+transformInitializer->InitializeTransform();
+// Set transform to identity
+//
+using ParametersType = TransformType::ParametersType;
+const unsigned int numberOfParameters =
+outputBSplineTransform->GetNumberOfParameters();
+ParametersType parameters(numberOfParameters);
+parameters.Fill(0.0);
+outputBSplineTransform->SetParameters(parameters);
+registration->SetInitialTransform(outputBSplineTransform);
+registration->InPlaceOn();
+
+=== page 753 ===
+310 Chapter 3. Registration
+The registration process is run in three levels. The shrink factors and smoothing sigmas are set for
+each level.
+constexpr unsigned int numberOfLevels = 3;
+RegistrationType::ShrinkFactorsArrayType shrinkFactorsPerLevel;
+shrinkFactorsPerLevel.SetSize(numberOfLevels);
+shrinkFactorsPerLevel[0] = 3;
+shrinkFactorsPerLevel[1] = 2;
+shrinkFactorsPerLevel[2] = 1;
+RegistrationType::SmoothingSigmasArrayType smoothingSigmasPerLevel;
+smoothingSigmasPerLevel.SetSize(numberOfLevels);
+smoothingSigmasPerLevel[0] = 2;
+smoothingSigmasPerLevel[1] = 1;
+smoothingSigmasPerLevel[2] = 0;
+registration->SetNumberOfLevels(numberOfLevels);
+registration->SetSmoothingSigmasPerLevel(smoothingSigmasPerLevel);
+registration->SetShrinkFactorsPerLevel(shrinkFactorsPerLevel);
+Create the transform adaptors to modify the ﬂexibility of the deformable transform for each level of
+this multi-resolution scheme.
+RegistrationType::TransformParametersAdaptorsContainerType adaptors;
+// First, get fixed image physical dimensions
+TransformType::PhysicalDimensionsType fixedPhysicalDimensions;
+for (unsigned int i = 0; i < SpaceDimension; ++i)
+{
+fixedPhysicalDimensions[i] =
+fixedImage->GetSpacing()[i] *
+static_cast<double>(
+fixedImage->GetLargestPossibleRegion().GetSize()[i] - 1);
+}
+// Create the transform adaptors specific to B-splines
+for (unsigned int level = 0; level < numberOfLevels; ++level)
+{
+using ShrinkFilterType =
+itk::ShrinkImageFilter<FixedImageType, FixedImageType>;
+auto shrinkFilter = ShrinkFilterType::New();
+shrinkFilter->SetShrinkFactors(shrinkFactorsPerLevel[level]);
+shrinkFilter->SetInput(fixedImage);
+shrinkFilter->Update();
+// A good heuristic is to double the b-spline mesh resolution at each
+// level
+//
+TransformType::MeshSizeType requiredMeshSize;
+for (unsigned int d = 0; d < ImageDimension; ++d)
+{
+
+=== page 754 ===
+3.13. Deformable Registration 311
+requiredMeshSize[d] = meshSize[d] << level;
+}
+using BSplineAdaptorType =
+itk::BSplineTransformParametersAdaptor<TransformType>;
+auto bsplineAdaptor = BSplineAdaptorType::New();
+bsplineAdaptor->SetTransform(outputBSplineTransform);
+bsplineAdaptor->SetRequiredTransformDomainMeshSize(requiredMeshSize);
+bsplineAdaptor->SetRequiredTransformDomainOrigin(
+shrinkFilter->GetOutput()->GetOrigin());
+bsplineAdaptor->SetRequiredTransformDomainDirection(
+shrinkFilter->GetOutput()->GetDirection());
+bsplineAdaptor->SetRequiredTransformDomainPhysicalDimensions(
+fixedPhysicalDimensions);
+adaptors.push_back(bsplineAdaptor);
+}
+registration->SetTransformParametersAdaptorsPerLevel(adaptors);
+3.13.5 BSplines Multi-Grid Image Registration in 3D
+The source code for this section can be found in the ﬁle
+DeformableRegistration7.cxx.
+This example illustrates the use of the itk::BSplineTransform class for performing registration
+of two 3D images. The example code is for the most part identical to the code presented in Sec-
+tion 3.13.4. The major difference is that in this example we set the image dimension to 3 and replace
+the itk::LBFGSOptimizerv4 optimizer with the itk::LBFGSBOptimizerv4. We made the mod-
+iﬁcation because we found that LBFGS does not behave well when the starting position is at or close
+to optimal; instead we used LBFGSB in unconstrained mode.
+The following are the most relevant headers to this example.
+#include "itkBSplineTransform.h"
+#include "itkLBFGSBOptimizerv4.h"
+The parameter space of the BSplineTransform is composed by the set of all the deformations as-
+sociated with the nodes of the BSpline grid. This large number of parameters enables it to represent
+a wide variety of deformations, at the cost of requiring a signiﬁcant amount of computation time.
+We instantiate now the type of the BSplineTransform using as template parameters the type for
+coordinates representation, the dimension of the space, and the order of the BSpline.
+const unsigned int SpaceDimension = ImageDimension;
+constexpr unsigned int SplineOrder = 3;
+using CoordinateRepType = double;
+
+=== page 755 ===
+312 Chapter 3. Registration
+using TransformType =
+itk::BSplineTransform<CoordinateRepType, SpaceDimension, SplineOrder>;
+The transform object is constructed, initialized like previous examples and passed to the registration
+method.
+auto outputBSplineTransform = TransformType::New();
+registration->SetInitialTransform(outputBSplineTransform);
+registration->InPlaceOn();
+Next we set the parameters of the LBFGSB Optimizer. Note that this optimizer does not sup-
+port scales estimator and sets all the parameters scales to one. Also, we should set the boundary
+condition for each variable, where boundSelect[i] can be set as: UNBOUNDED, LOWERBOUNDED,
+BOTHBOUNDED, UPPERBOUNDED.
+const unsigned int numParameters =
+outputBSplineTransform->GetNumberOfParameters();
+OptimizerType::BoundSelectionType boundSelect(numParameters);
+OptimizerType::BoundValueType upperBound(numParameters);
+OptimizerType::BoundValueType lowerBound(numParameters);
+boundSelect.Fill(OptimizerType::UNBOUNDED);
+upperBound.Fill(0.0);
+lowerBound.Fill(0.0);
+optimizer->SetBoundSelection(boundSelect);
+optimizer->SetUpperBound(upperBound);
+optimizer->SetLowerBound(lowerBound);
+optimizer->SetCostFunctionConvergenceFactor(1e+12);
+optimizer->SetGradientConvergenceTolerance(1.0e-35);
+optimizer->SetNumberOfIterations(500);
+optimizer->SetMaximumNumberOfFunctionEvaluations(500);
+optimizer->SetMaximumNumberOfCorrections(5);
+3.13.6 Image Warping with Kernel Splines
+The source code for this section can be found in the ﬁle
+LandmarkWarping2.cxx.
+This example illustrates how to deform an image using a KernelBase spline and two sets of land-
+marks.
+
+=== page 756 ===
+3.13. Deformable Registration 313
+In addition to standard headers included in previous examples, this example requires the following
+includes:
+#include "itkVector.h"
+#include "itkLandmarkDisplacementFieldSource.h"
+#include <fstream>
+After reading in the ﬁxed and moving images, the deformer object is instantiated from the
+itk::LandmarkDisplacementFieldSource class, and parameters of the image space and orienta-
+tion are set.
+using DisplacementSourceType =
+itk::LandmarkDisplacementFieldSource<DisplacementFieldType>;
+auto deformer = DisplacementSourceType::New();
+deformer->SetOutputSpacing(fixedImage->GetSpacing());
+deformer->SetOutputOrigin(fixedImage->GetOrigin());
+deformer->SetOutputRegion(fixedImage->GetLargestPossibleRegion());
+deformer->SetOutputDirection(fixedImage->GetDirection());
+Source and target landmarks are then created, and the points themselves are read in from a ﬁle
+stream.
+using LandmarkContainerType = DisplacementSourceType::LandmarkContainer;
+using LandmarkPointType = DisplacementSourceType::LandmarkPointType;
+auto sourceLandmarks = LandmarkContainerType::New();
+auto targetLandmarks = LandmarkContainerType::New();
+LandmarkPointType sourcePoint;
+LandmarkPointType targetPoint;
+std::ifstream pointsFile;
+pointsFile.open(argv[1]);
+unsigned int pointId = 0;
+pointsFile >> sourcePoint;
+pointsFile >> targetPoint;
+while (!pointsFile.fail())
+{
+sourceLandmarks->InsertElement(pointId, sourcePoint);
+targetLandmarks->InsertElement(pointId, targetPoint);
+++pointId;
+pointsFile >> sourcePoint;
+pointsFile >> targetPoint;
+
+=== page 757 ===
+314 Chapter 3. Registration
+}
+pointsFile.close();
+The source and target landmark objects are then assigned to deformer.
+deformer->SetSourceLandmarks(sourceLandmarks);
+deformer->SetTargetLandmarks(targetLandmarks);
+After calling UpdateLargestPossibleRegion() on the deformer, the displacement ﬁeld may be
+obtained via the GetOutput() method.
+3.13.7 Image Warping with BSplines
+The source code for this section can be found in the ﬁle
+BSplineWarping1.cxx.
+This example illustrates how to deform a 2D image using a BSplineTransform.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkResampleImageFilter.h"
+#include "itkBSplineTransform.h"
+#include "itkTransformFileWriter.h"
+First, we deﬁne the necessary types for the ﬁxed and moving images and image readers.
+constexpr unsigned int ImageDimension = 2;
+using PixelType = unsigned char;
+using FixedImageType = itk::Image<PixelType, ImageDimension>;
+using MovingImageType = itk::Image<PixelType, ImageDimension>;
+using FixedReaderType = itk::ImageFileReader<FixedImageType>;
+using MovingReaderType = itk::ImageFileReader<MovingImageType>;
+using MovingWriterType = itk::ImageFileWriter<MovingImageType>;
+Use the values from the ﬁxed image to set the corresponding values in the resampler.
+
+=== page 758 ===
+3.13. Deformable Registration 315
+FixedImageType::SpacingType fixedSpacing = fixedImage->GetSpacing();
+FixedImageType::PointType fixedOrigin = fixedImage->GetOrigin();
+FixedImageType::DirectionType fixedDirection = fixedImage->GetDirection();
+resampler->SetOutputSpacing(fixedSpacing);
+resampler->SetOutputOrigin(fixedOrigin);
+resampler->SetOutputDirection(fixedDirection);
+FixedImageType::RegionType fixedRegion = fixedImage->GetBufferedRegion();
+FixedImageType::SizeType fixedSize = fixedRegion.GetSize();
+resampler->SetSize(fixedSize);
+resampler->SetOutputStartIndex(fixedRegion.GetIndex());
+resampler->SetInput(movingReader->GetOutput());
+movingWriter->SetInput(resampler->GetOutput());
+We instantiate now the type of the BSplineTransform using as template parameters the type for
+coordinates representation, the dimension of the space, and the order of the B-spline.
+const unsigned int SpaceDimension = ImageDimension;
+constexpr unsigned int SplineOrder = 3;
+using CoordinateRepType = double;
+using TransformType =
+itk::BSplineTransform<CoordinateRepType, SpaceDimension, SplineOrder>;
+auto bsplineTransform = TransformType::New();
+Next, ﬁll the parameters of the B-spline transform using values from the ﬁxed image and mesh.
+constexpr unsigned int numberOfGridNodes = 7;
+TransformType::PhysicalDimensionsType fixedPhysicalDimensions;
+TransformType::MeshSizeType meshSize;
+for (unsigned int i = 0; i < SpaceDimension; ++i)
+{
+fixedPhysicalDimensions[i] =
+fixedSpacing[i] * static_cast<double>(fixedSize[i] - 1);
+}
+meshSize.Fill(numberOfGridNodes - SplineOrder);
+bsplineTransform->SetTransformDomainOrigin(fixedOrigin);
+bsplineTransform->SetTransformDomainPhysicalDimensions(
+fixedPhysicalDimensions);
+bsplineTransform->SetTransformDomainMeshSize(meshSize);
+bsplineTransform->SetTransformDomainDirection(fixedDirection);
+
+=== page 759 ===
+316 Chapter 3. Registration
+using ParametersType = TransformType::ParametersType;
+const unsigned int numberOfParameters =
+bsplineTransform->GetNumberOfParameters();
+const unsigned int numberOfNodes = numberOfParameters / SpaceDimension;
+ParametersType parameters(numberOfParameters);
+The B-spline grid should now be fed with coefﬁcients at each node. Since this is a two-dimensional
+grid, each node should receive two coefﬁcients. Each coefﬁcient pair is representing a displacement
+vector at this node. The coefﬁcients can be passed to the B-spline in the form of an array where the
+ﬁrst set of elements are the ﬁrst component of the displacements for all the nodes, and the second
+set of elements is formed by the second component of the displacements for all the nodes.
+In this example we read such displacements from a ﬁle, but for convenience we have written this
+ﬁle using the pairs of (x,y) displacement for every node. The elements read from the ﬁle should
+therefore be reorganized when assigned to the elements of the array. We do this by storing all the
+odd elements from the ﬁle in the ﬁrst block of the array, and all the even elements from the ﬁle
+in the second block of the array. Finally the array is passed to the B-spline transform using the
+SetParameters() method.
+std::ifstream infile;
+infile.open(argv[1]);
+for (unsigned int n = 0; n < numberOfNodes; ++n)
+{
+infile >> parameters[n];
+infile >> parameters[n + numberOfNodes];
+}
+infile.close();
+Finally the array is passed to the B-spline transform using the SetParameters().
+bsplineTransform->SetParameters(parameters);
+At this point we are ready to use the transform as part of the resample ﬁlter. We trigger the execution
+of the pipeline by invoking Update() on the last ﬁlter of the pipeline, in this case writer.
+resampler->SetTransform(bsplineTransform);
+try
+{
+movingWriter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+
+=== page 760 ===
+3.13. Deformable Registration 317
+{
+std::cerr << "Exception thrown " << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}

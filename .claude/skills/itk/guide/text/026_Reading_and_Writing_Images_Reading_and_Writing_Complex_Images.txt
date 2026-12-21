@@ -1,0 +1,70 @@
+
+=== page 464 ===
+1.9. Reading and Writing Complex Images 21
+reader->SetFileName(inputFilename);
+writer->SetFileName(outputFilename);
+Below we connect the reader, ﬁlter and writer to form the data processing pipeline.
+filter->SetInput(reader->GetOutput());
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+Finally we execute the pipeline by invoking Update() on the writer. The call is placed in a
+try/catch block in case exceptions are thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+1.9 Reading and Writing Complex Images
+The source code for this section can be found in the ﬁle
+ComplexImageReadWrite.cxx.
+This example illustrates how to read and write an image of pixel type std::complex. The complex
+type is deﬁned as an integral part of the C++ language. The characteristics of the type are speciﬁed
+in the C++ standard document in Chapter 26 ”Numerics Library”, page 565, in particular in section
+26.2 [4].
+We start by including the headers of the complex class, the image, and the reader and writer classes.
+#include <complex>
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+The image dimension and pixel type must be declared. In this case we use the std::complex<> as
+the pixel type. Using the dimension and pixel type we proceed to instantiate the image type.
+
+=== page 465 ===
+22 Chapter 1. Reading and Writing Images
+constexpr unsigned int Dimension = 2;
+using PixelType = std::complex<float>;
+using ImageType = itk::Image<PixelType, Dimension>;
+The image ﬁle reader and writer types are instantiated using the image type. We can then create
+objects for both of them.
+using ReaderType = itk::ImageFileReader<ImageType>;
+using WriterType = itk::ImageFileWriter<ImageType>;
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+File names should be provided for both the reader and the writer. In this particular example we take
+those ﬁle names from the command line arguments.
+reader->SetFileName(argv[1]);
+writer->SetFileName(argv[2]);
+Here we simply connect the output of the reader as input to the writer. This simple program could
+be used for converting complex images from one ﬁle format to another.
+writer->SetInput(reader->GetOutput());
+The execution of this short pipeline is triggered by invoking the Update() method of the writer.
+This invocation must be placed inside a try/catch block since its execution may result in exceptions
+being thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+For a more interesting use of this code, you may want to add a ﬁlter in between the reader and the
+writer and perform any complex image to complex image operation. A practical application of this
+code is presented in section 2.10 in the context of Fourier analysis.

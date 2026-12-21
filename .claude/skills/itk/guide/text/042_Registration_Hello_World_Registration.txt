@@ -1,0 +1,391 @@
+
+=== page 624 ===
+3.2. ”Hello World” Registration 181
+process will be repeated till the convergence criteria are met.
+Later in section 3.3 you will get a better understanding of the behind-the-scenes processes of ITKv4
+registration framework. First, we begin with some simple registration examples.
+3.2 ”Hello World” Registration
+The source code for this section can be found in the ﬁle
+ImageRegistration1.cxx.
+This example illustrates the use of the image registration framework in Insight. It should be read as
+a “Hello World” for ITK registration. Instead of means to an end, this example should be read as a
+basic introduction to the elements typically involved when solving a problem of image registration.
+A registration method requires the following set of components: two input images, a transform, a
+metric and an optimizer. Some of these components are parameterized by the image type for which
+the registration is intended. The following header ﬁles provide declarations of common types used
+for these components.
+#include "itkImageRegistrationMethodv4.h"
+#include "itkTranslationTransform.h"
+#include "itkMeanSquaresImageToImageMetricv4.h"
+#include "itkRegularStepGradientDescentOptimizerv4.h"
+The type of each registration component should be instantiated ﬁrst. We start by selecting the image
+dimension and the types to be used for representing image pixels.
+constexpr unsigned int Dimension = 2;
+using PixelType = float;
+The types of the input images are instantiated by the following lines.
+using FixedImageType = itk::Image<PixelType, Dimension>;
+using MovingImageType = itk::Image<PixelType, Dimension>;
+The transform that will map the ﬁxed image space into the moving image space is deﬁned below.
+using TransformType = itk::TranslationTransform<double, Dimension>;
+An optimizer is required to explore the parameter space of the transform in search of optimal values
+of the metric.
+
+=== page 625 ===
+182 Chapter 3. Registration
+using OptimizerType = itk::RegularStepGradientDescentOptimizerv4<double>;
+The metric will compare how well the two images match each other. Metric types are usually
+templated over the image types as seen in the following type declaration.
+using MetricType =
+itk::MeanSquaresImageToImageMetricv4<FixedImageType, MovingImageType>;
+The registration method type is instantiated using the types of the ﬁxed and moving images as well
+as the output transform type. This class is responsible for interconnecting all the components that
+we have described so far.
+using RegistrationType = itk::
+ImageRegistrationMethodv4<FixedImageType, MovingImageType, TransformType>;
+Each one of the registration components is created using its New() method and is assigned to its
+respective itk::SmartPointer.
+auto metric = MetricType::New();
+auto optimizer = OptimizerType::New();
+auto registration = RegistrationType::New();
+Each component is now connected to the instance of the registration method.
+registration->SetMetric(metric);
+registration->SetOptimizer(optimizer);
+In this example the transform object does not need to be created and passed to the registration
+method like above since the registration ﬁlter will instantiate an internal transform object using the
+transform type that is passed to it as a template parameter.
+Metric needs an interpolator to evaluate the intensities of the ﬁxed and moving images at non-grid
+positions. The types of ﬁxed and moving interpolators are declared here.
+using FixedLinearInterpolatorType =
+itk::LinearInterpolateImageFunction<FixedImageType, double>;
+using MovingLinearInterpolatorType =
+itk::LinearInterpolateImageFunction<MovingImageType, double>;
+Then, ﬁxed and moving interpolators are created and passed to the metric. Since linear interpolators
+are used as default, we could skip the following step in this example.
+
+=== page 626 ===
+3.2. ”Hello World” Registration 183
+auto fixedInterpolator = FixedLinearInterpolatorType::New();
+auto movingInterpolator = MovingLinearInterpolatorType::New();
+metric->SetFixedInterpolator(fixedInterpolator);
+metric->SetMovingInterpolator(movingInterpolator);
+In this example, the ﬁxed and moving images are read from ﬁles. This requires the
+itk::ImageRegistrationMethodv4 to acquire its inputs from the output of the readers.
+registration->SetFixedImage(fixedImageReader->GetOutput());
+registration->SetMovingImage(movingImageReader->GetOutput());
+Now the registration process should be initialized. ITKv4 registration framework provides initial
+transforms for both ﬁxed and moving images. These transforms can be used to setup an initial
+known correction of the misalignment between the virtual domain and ﬁxed/moving image spaces.
+In this particular case, a translation transform is being used for initialization of the moving image
+space. The array of parameters for the initial moving transform is simply composed of the translation
+values along each dimension. Setting the values of the parameters to zero initializes the transform to
+an Identity transform. Note that the array constructor requires the number of elements to be passed
+as an argument.
+auto movingInitialTransform = TransformType::New();
+TransformType::ParametersType initialParameters(
+movingInitialTransform->GetNumberOfParameters());
+initialParameters[0] = 0.0; // Initial offset in mm along X
+initialParameters[1] = 0.0; // Initial offset in mm along Y
+movingInitialTransform->SetParameters(initialParameters);
+registration->SetMovingInitialTransform(movingInitialTransform);
+In the registration ﬁlter this moving initial transform will be added to a composite transform that
+already includes an instantiation of the output optimizable transform; then, the resultant composite
+transform will be used by the optimizer to evaluate the metric values at each iteration.
+Despite this, the ﬁxed initial transform does not contribute to the optimization process. It is only
+used to access the ﬁxed image from the virtual image space where the metric evaluation happens.
+Virtual images are a new concept added to the ITKv4 registration framework, which potentially lets
+us to do the registration process in a physical domain totally different from the ﬁxed and moving
+image domains. In fact, the region over which metric evaluation is performed is called virtual image
+domain. This domain deﬁnes the resolution at which the evaluation is performed, as well as the
+physical coordinate system.
+The virtual reference domain is taken from the “virtual image” buffered region, and the input images
+should be accessed from this reference space using the ﬁxed and moving initial transforms.
+
+=== page 627 ===
+184 Chapter 3. Registration
+The legacy intuitive registration framework can be considered as a special case where the virtual
+domain is the same as the ﬁxed image domain. As this case practically happens in most of the real
+life applications, the virtual image is set to be the same as the ﬁxed image by default. However,
+the user can deﬁne the virtual domain differently than the ﬁxed image domain by calling either
+SetVirtualDomain or SetVirtualDomainFromImage.
+In this example, like the most examples of this chapter, the virtual image is considered the same as
+the ﬁxed image. Since the registration process happens in the ﬁxed image physical domain, the ﬁxed
+initial transform maintains its default value of identity and does not need to be set.
+However, a “Hello World!” example should show all the basics, so all the registration components
+are explicitly set here.
+In the next section of this chapter, you will get a better understanding from behind the scenes of the
+registration process when the initial ﬁxed transform is not identity.
+auto identityTransform = TransformType::New();
+identityTransform->SetIdentity();
+registration->SetFixedInitialTransform(identityTransform);
+Note that the above process shows only one way of initializing the registration conﬁgura-
+tion. Another option is to initialize the output optimizable transform directly. In this ap-
+proach, a transform object is created, initialized, and then passed to the registration method via
+SetInitialTransform(). This approach is shown in section 3.6.1.
+At this point the registration method is ready for execution. The optimizer is the component that
+drives the execution of the registration. However, the ImageRegistrationMethodv4 class orchestrates
+the ensemble to make sure that everything is in place before control is passed to the optimizer.
+It is usually desirable to ﬁne tune the parameters of the optimizer. Each optimizer has particular
+parameters that must be interpreted in the context of the optimization strategy it implements. The
+optimizer used in this example is a variant of gradient descent that attempts to prevent it from taking
+steps that are too large. At each iteration, this optimizer will take a step along the direction of
+the itk::ImageToImageMetricv4 derivative. Each time the direction of the derivative abruptly
+changes, the optimizer assumes that a local extrema has been passed and reacts by reducing the step
+length by a relaxation factor. The reducing factor should have a value between 0 and 1. This factor
+is set to 0.5 by default, and it can be changed to a different value via SetRelaxationFactor().
+Also, the default value for the initial step length is 1, and this value can be changed manually with
+the method SetLearningRate().
+In addition to manual settings, the initial step size can also be estimated automatically, either at
+each iteration or only at the ﬁrst iteration, by assigning a ScalesEstimator (as will be seen in later
+examples).
+After several reductions of the step length, the optimizer may be moving in a very restricted area of
+the transform parameter space. By the method SetMinimumStepLength(), the user can deﬁne how
+
+=== page 628 ===
+3.2. ”Hello World” Registration 185
+small the step length should be to consider convergence to have been reached. This is equivalent to
+deﬁning the precision with which the ﬁnal transform should be known. User can also set some other
+stop criteria manually like maximum number of iterations.
+In other gradient descent-based optimizers of the ITKv4 frame-
+work, such as itk::GradientDescentLineSearchOptimizerv4 and
+itk::ConjugateGradientLineSearchOptimizerv4, the convergence criteria are set via
+SetMinimumConvergenceValue() which is computed based on the results of the last few itera-
+tions. The number of iterations involved in computations are deﬁned by the convergence window
+size via SetConvergenceWindowSize() which is shown in later examples of this chapter.
+Also note that unlike the previous versions, ITKv4 optimizers do not have a “maximize/minimize”
+option to modify the effect of the metric derivatives. Each assigned metric is assumed to return a
+parameter derivative result that ”improves” the optimization.
+optimizer->SetLearningRate(4);
+optimizer->SetMinimumStepLength(0.001);
+optimizer->SetRelaxationFactor(0.5);
+In case the optimizer never succeeds reaching the desired precision tolerance, it is prudent to estab-
+lish a limit on the number of iterations to be performed. This maximum number is deﬁned with the
+method SetNumberOfIterations().
+optimizer->SetNumberOfIterations(200);
+ITKv4 facilitates a multi-level registration framework whereby each stage is different in the resolu-
+tion of its virtual space and the smoothness of the ﬁxed and moving images. These criteria need to
+be deﬁned before registration starts. Otherwise, the default values will be used. In this example, we
+run a simple registration in one level with no space shrinking or smoothing on the input data.
+constexpr unsigned int numberOfLevels = 1;
+RegistrationType::ShrinkFactorsArrayType shrinkFactorsPerLevel;
+shrinkFactorsPerLevel.SetSize(1);
+shrinkFactorsPerLevel[0] = 1;
+RegistrationType::SmoothingSigmasArrayType smoothingSigmasPerLevel;
+smoothingSigmasPerLevel.SetSize(1);
+smoothingSigmasPerLevel[0] = 0;
+registration->SetNumberOfLevels(numberOfLevels);
+registration->SetSmoothingSigmasPerLevel(smoothingSigmasPerLevel);
+registration->SetShrinkFactorsPerLevel(shrinkFactorsPerLevel);
+The registration process is triggered by an invocation of the Update() method. If something goes
+wrong during the initialization or execution of the registration an exception will be thrown. We
+
+=== page 629 ===
+186 Chapter 3. Registration
+should therefore place the Update() method inside a try/catch block as illustrated in the following
+lines.
+try
+{
+registration->Update();
+std::cout << "Optimizer stop condition: "
+<< registration->GetOptimizer()->GetStopConditionDescription()
+<< std::endl;
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+In a real life application, you may attempt to recover from the error by taking more effective actions
+in the catch block. Here we are simply printing out a message and then terminating the execution of
+the program.
+The result of the registration process is obtained using the GetTransform() method that returns a
+constant pointer to the output transform.
+TransformType::ConstPointer transform = registration->GetTransform();
+In the case of the itk::TranslationTransform, there is a straightforward interpretation of the
+parameters. Each element of the array corresponds to a translation along one spatial dimension.
+TransformType::ParametersType finalParameters = transform->GetParameters();
+const double TranslationAlongX = finalParameters[0];
+const double TranslationAlongY = finalParameters[1];
+The optimizer can be queried for the actual number of iterations performed to reach convergence.
+The GetCurrentIteration() method returns this value. A large number of iterations may be an
+indication that the learning rate has been set too small, which is undesirable since it results in long
+computational times.
+const unsigned int numberOfIterations = optimizer->GetCurrentIteration();
+The value of the image metric corresponding to the last set of parameters can be obtained with the
+GetValue() method of the optimizer.
+const double bestValue = optimizer->GetValue();
+Let’s execute this example over two of the images provided in Examples/Data:
+
+=== page 630 ===
+3.2. ”Hello World” Registration 187
+Figure 3.4: Fixed and Moving image provided as input to the registration method.
+• BrainProtonDensitySliceBorder20.png
+• BrainProtonDensitySliceShifted13x17y.png
+The second image is the result of intentionally translating the ﬁrst image by (13,17) millimeters.
+Both images have unit-spacing and are shown in Figure 3.4. The registration takes 20 iterations and
+the resulting transform parameters are:
+Translation X = 13.0012
+Translation Y = 16.9999
+As expected, these values match quite well the misalignment that we intentionally introduced in the
+moving image.
+It is common, as the last step of a registration task, to use the resulting transform to map the moving
+image into the ﬁxed image space.
+Before the mapping process, notice that we have not used the direct initialization of the output
+transform in this example, so the parameters of the moving initial transform are not reﬂected in the
+output parameters of the registration ﬁlter. Hence, a composite transform is needed to concatenate
+both initial and output transforms together.
+
+=== page 631 ===
+188 Chapter 3. Registration
+using CompositeTransformType = itk::CompositeTransform<double, Dimension>;
+auto outputCompositeTransform = CompositeTransformType::New();
+outputCompositeTransform->AddTransform(movingInitialTransform);
+outputCompositeTransform->AddTransform(
+registration->GetModifiableTransform());
+Now the mapping process is easily done with the itk::ResampleImageFilter. Please refer to
+Section 2.9.4 for details on the use of this ﬁlter. First, a ResampleImageFilter type is instantiated
+using the image types. It is convenient to use the ﬁxed image type as the output type since it is likely
+that the transformed moving image will be compared with the ﬁxed image.
+using ResampleFilterType =
+itk::ResampleImageFilter<MovingImageType, FixedImageType>;
+A resampling ﬁlter is created and the moving image is connected as its input.
+auto resampler = ResampleFilterType::New();
+resampler->SetInput(movingImageReader->GetOutput());
+The created output composite transform is also passed as input to the resampling ﬁlter.
+resampler->SetTransform(outputCompositeTransform);
+As described in Section 2.9.4, the ResampleImageFilter requires additional parameters to be spec-
+iﬁed, in particular, the spacing, origin and size of the output image. The default pixel value is also
+set to a distinct gray level in order to highlight the regions that are mapped outside of the moving
+image.
+FixedImageType::Pointer fixedImage = fixedImageReader->GetOutput();
+resampler->SetSize(fixedImage->GetLargestPossibleRegion().GetSize());
+resampler->SetOutputOrigin(fixedImage->GetOrigin());
+resampler->SetOutputSpacing(fixedImage->GetSpacing());
+resampler->SetOutputDirection(fixedImage->GetDirection());
+resampler->SetDefaultPixelValue(100);
+The output of the ﬁlter is passed to a writer that will store the image in a ﬁle. An
+itk::CastImageFilter is used to convert the pixel type of the resampled image to the ﬁnal type
+used by the writer. The cast and writer ﬁlters are instantiated below.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+using CastFilterType =
+
+=== page 632 ===
+3.2. ”Hello World” Registration 189
+Figure 3.5: Mapped moving image and its difference with the ﬁxed image before and after registration
+ParametersOptimizer
+Transform
+Interpolator
+MetricFixed Image
+Reader
+Reader
+Moving Image
+Filter
+Resample
+Transform
+Subtract
+Filter Writer
+Subtract
+Filter WriterFilter
+Resample
+Registration Method
+Figure 3.6: Pipeline structure of the registration example.
+itk::CastImageFilter<FixedImageType, OutputImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+The ﬁlters are created by invoking their New() method.
+auto writer = WriterType::New();
+auto caster = CastFilterType::New();
+The ﬁlters are connected together and the Update() method of the writer is invoked in order to
+trigger the execution of the pipeline.
+caster->SetInput(resampler->GetOutput());
+writer->SetInput(caster->GetOutput());
+writer->Update();
+The ﬁxed image and the transformed moving image can easily be compared using the
+
+=== page 633 ===
+190 Chapter 3. Registration
+itk::SubtractImageFilter. This pixel-wise ﬁlter computes the difference between homologous
+pixels of its two input images.
+using DifferenceFilterType =
+itk::SubtractImageFilter<FixedImageType, FixedImageType, FixedImageType>;
+auto difference = DifferenceFilterType::New();
+difference->SetInput1(fixedImageReader->GetOutput());
+difference->SetInput2(resampler->GetOutput());
+Note that the use of subtraction as a method for comparing the images is appropriate here because
+we chose to represent the images using a pixel type float. A different ﬁlter would have been used
+if the pixel type of the images were any of the unsigned integer types.
+Since the differences between the two images may correspond to very low values of intensity, we
+rescale those intensities with a itk::RescaleIntensityImageFilter in order to make them more
+visible. This rescaling will also make it possible to visualize the negative values even if we save the
+difference image in a ﬁle format that only supports unsigned pixel values1. We also reduce the
+DefaultPixelValue to “1” in order to prevent that value from absorbing the dynamic range of the
+differences between the two images.
+using RescalerType =
+itk::RescaleIntensityImageFilter<FixedImageType, OutputImageType>;
+auto intensityRescaler = RescalerType::New();
+intensityRescaler->SetInput(difference->GetOutput());
+intensityRescaler->SetOutputMinimum(0);
+intensityRescaler->SetOutputMaximum(255);
+resampler->SetDefaultPixelValue(1);
+Its output can be passed to another writer.
+auto writer2 = WriterType::New();
+writer2->SetInput(intensityRescaler->GetOutput());
+For the purpose of comparison, the difference between the ﬁxed image and the moving image before
+registration can also be computed by simply setting the transform to an identity transform. Note
+that the resampling is still necessary because the moving image does not necessarily have the same
+spacing, origin and number of pixels as the ﬁxed image. Therefore a pixel-by-pixel operation cannot
+in general be performed. The resampling process with an identity transform will ensure that we have
+a representation of the moving image in the grid of the ﬁxed image.
+1This is the case of PNG, BMP, JPEG and TIFF among other common ﬁle formats.
+
+=== page 634 ===
+3.2. ”Hello World” Registration 191
+ 2
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+ 18
+ 20
+ 2  4  6  8  10  12  14
+Y Translations (mm)
+X Translations (mm)
+ 0
+ 500
+ 1000
+ 1500
+ 2000
+ 2500
+ 3000
+ 3500
+ 4000
+ 4500
+ 0  5  10  15  20
+Mean Squares Metric
+Iteration No.
+Figure 3.7: The sequence of translations and metric values at each iteration of the optimizer.
+resampler->SetTransform(identityTransform);
+The complete pipeline structure of the current example is presented in Figure 3.6. The components
+of the registration method are depicted as well. Figure 3.5 (left) shows the result of resampling the
+moving image in order to map it onto the ﬁxed image space. The top and right borders of the image
+appear in the gray level selected with the SetDefaultPixelValue() in the ResampleImageFilter.
+The center image shows the difference between the ﬁxed image and the original moving image
+(i.e. the difference before the registration is performed). The right image shows the difference
+between the ﬁxed image and the transformed moving image (i.e. after the registration has been
+performed). Both difference images have been rescaled in intensity in order to highlight those pixels
+where differences exist. Note that the ﬁnal registration is still off by a fraction of a pixel, which
+causes bands around edges of anatomical structures to appear in the difference image. A perfect
+registration would have produced a null difference image.
+It is always useful to keep in mind that registration is essentially an optimization problem. Figure
+3.7 helps to reinforce this notion by showing the trace of translations and values of the image metric
+at each iteration of the optimizer. It can be seen from the top ﬁgure that the step length is reduced
+progressively as the optimizer gets closer to the metric extrema. The bottom plot clearly shows how
+the metric value decreases as the optimization advances. The log plot helps to highlight the normal
+oscillations of the optimizer around the extrema value.
+In this section, we used a very simple example to introduce the basic components of a registra-
+tion process in ITKv4. However, studying this example alone is not enough to start using the
+itk::ImageRegistrationMethodv4. In order to choose the best registration practice for a spe-
+ciﬁc application, knowledge of other registration method instantiations and their capabilities are

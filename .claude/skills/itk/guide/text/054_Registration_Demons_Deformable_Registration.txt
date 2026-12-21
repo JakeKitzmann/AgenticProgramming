@@ -1,0 +1,297 @@
+
+=== page 761 ===
+318 Chapter 3. Registration
+3.14 Demons Deformable Registration
+For the problem of intra-modality deformable registration, the Insight Toolkit provides an imple-
+mentation of Thirion’s “demons” algorithm [61, 62]. In this implementation, each image is viewed
+as a set of iso-intensity contours. The main idea is that a regular grid of forces deform an image by
+pushing the contours in the normal direction. The orientation and magnitude of the displacement is
+derived from the instantaneous optical ﬂow equation:
+D(X) · ∇f(X) = −(m(X) − f(X)) (3.33)
+In the above equation, f (X) is the ﬁxed image, m(X) is the moving image to be registered, and D(X)
+is the displacement or optical ﬂow between the images. It is well known in optical ﬂow literature that
+Equation 3.33 is insufﬁcient to specify D(X) locally and is usually determined using some form of
+regularization. For registration, the projection of the vector on the direction of the intensity gradient
+is used:
+D(X) = − (m(X) − f(X))∇f(X)
+‖∇f‖2 (3.34)
+However, this equation becomes unstable for small values of the image gradient, resulting in large
+displacement values. To overcome this problem, Thirion re-normalizes the equation such that:
+D(X) = − (m(X) − f(X))∇f(X)
+‖∇f‖2 + (m(X) − f(X))2 /K (3.35)
+Where K is a normalization factor that accounts for the units imbalance between intensities and
+gradients. This factor is computed as the mean squared value of the pixel spacings. The inclusion
+of K ensures the force computation is invariant to the pixel scaling of the images.
+Starting with an initial deformation ﬁeld D0(X), the demons algorithm iteratively updates the ﬁeld
+using Equation 3.35 such that the ﬁeld at the N-th iteration is given by:
+DN(X) = DN−1(X) −
+(
+m(X + DN−1(X)) − f(X) ) ∇f(X)
+‖∇f‖2 + (m(X + DN−1(X)) − f(X))2 (3.36)
+Reconstruction of the deformation ﬁeld is an ill-posed problem where matching the ﬁxed and moving
+images has many solutions. For example, since each image pixel is free to move independently, it is
+possible that all pixels of one particular value in m(X) could map to a single image pixel in f (X) of
+the same value. The resulting deformation ﬁeld may be unrealistic for real-world applications. An
+option to solve for the ﬁeld uniquely is to enforce an elastic-like behavior, smoothing the deformation
+ﬁeld with a Gaussian ﬁlter between iterations.
+In ITK, the demons algorithm is implemented as part of the ﬁnite difference solver (FDS) framework
+and its use is demonstrated in the following example.
+
+=== page 762 ===
+3.14. Demons Deformable Registration 319
+3.14.1 Asymmetrical Demons Deformable Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration2.cxx.
+This example demonstrates how to use the “demons” algorithm to deformably register two images.
+The ﬁrst step is to include the header ﬁles.
+#include "itkDemonsRegistrationFilter.h"
+#include "itkHistogramMatchingImageFilter.h"
+#include "itkCastImageFilter.h"
+#include "itkResampleImageFilter.h"
+#include "itkDisplacementFieldTransform.h"
+Second, we declare the types of the images.
+constexpr unsigned int Dimension = 2;
+using PixelType = unsigned short;
+using FixedImageType = itk::Image<PixelType, Dimension>;
+using MovingImageType = itk::Image<PixelType, Dimension>;
+Image ﬁle readers are set up in a similar fashion to previous examples. To support the re-mapping
+of the moving image intensity, we declare an internal image type with a ﬂoating point pixel type and
+cast the input images to the internal image type.
+using InternalPixelType = float;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+using FixedImageCasterType =
+itk::CastImageFilter<FixedImageType, InternalImageType>;
+using MovingImageCasterType =
+itk::CastImageFilter<MovingImageType, InternalImageType>;
+auto fixedImageCaster = FixedImageCasterType::New();
+auto movingImageCaster = MovingImageCasterType::New();
+fixedImageCaster->SetInput(fixedImageReader->GetOutput());
+movingImageCaster->SetInput(movingImageReader->GetOutput());
+The demons algorithm relies on the assumption that pixels representing the same homologous point
+on an object have the same intensity on both the ﬁxed and moving images to be registered. In this
+example, we will preprocess the moving image to match the intensity between the images using the
+itk::HistogramMatchingImageFilter.
+The basic idea is to match the histograms of the two images at a user-speciﬁed number of quantile
+values. For robustness, the histograms are matched so that the background pixels are excluded from
+both histograms. For MR images, a simple procedure is to exclude all gray values that are smaller
+than the mean gray value of the image.
+
+=== page 763 ===
+320 Chapter 3. Registration
+using MatchingFilterType =
+itk::HistogramMatchingImageFilter<InternalImageType, InternalImageType>;
+auto matcher = MatchingFilterType::New();
+For this example, we set the moving image as the source or input image and the ﬁxed image as the
+reference image.
+matcher->SetInput(movingImageCaster->GetOutput());
+matcher->SetReferenceImage(fixedImageCaster->GetOutput());
+We then select the number of bins to represent the histograms and the number of points or quantile
+values where the histogram is to be matched.
+matcher->SetNumberOfHistogramLevels(1024);
+matcher->SetNumberOfMatchPoints(7);
+Simple background extraction is done by thresholding at the mean intensity.
+matcher->ThresholdAtMeanIntensityOn();
+In the itk::DemonsRegistrationFilter, the deformation ﬁeld is represented as an image whose
+pixels are ﬂoating point vectors.
+using VectorPixelType = itk::Vector<float, Dimension>;
+using DisplacementFieldType = itk::Image<VectorPixelType, Dimension>;
+using RegistrationFilterType =
+itk::DemonsRegistrationFilter<InternalImageType,
+InternalImageType,
+DisplacementFieldType>;
+auto filter = RegistrationFilterType::New();
+The input ﬁxed image is simply the output of the ﬁxed image casting ﬁlter. The input moving image
+is the output of the histogram matching ﬁlter.
+filter->SetFixedImage(fixedImageCaster->GetOutput());
+filter->SetMovingImage(matcher->GetOutput());
+The demons registration ﬁlter has two parameters: the number of iterations to be performed and the
+standard deviation of the Gaussian smoothing kernel to be applied to the deformation ﬁeld after each
+iteration.
+
+=== page 764 ===
+3.14. Demons Deformable Registration 321
+filter->SetNumberOfIterations(50);
+filter->SetStandardDeviations(1.0);
+The registration algorithm is triggered by updating the ﬁlter. The ﬁlter output is the computed
+deformation ﬁeld.
+filter->Update();
+The itk::ResampleImageFilter can be used to warp the moving image with the output deforma-
+tion ﬁeld. The default interpolator of the itk::ResampleImageFilter, is used but speciﬁcation
+of the output image spacing and origin are required.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+using InterpolatorPrecisionType = double;
+using WarperType = itk::ResampleImageFilter<MovingImageType,
+OutputImageType,
+InterpolatorPrecisionType,
+float>;
+auto warper = WarperType::New();
+warper->SetInput(movingImageReader->GetOutput());
+warper->UseReferenceImageOn();
+warper->SetReferenceImage(fixedImageReader->GetOutput());
+The ResampleImageFilter requires a transform, so a itk::DisplacementFieldTransform
+must be constructed then set as the transform of the ResampleImageFilter. The resulting warped
+or resampled image is written to ﬁle as per previous examples.
+using DisplacementFieldTransformType =
+itk::DisplacementFieldTransform<InternalPixelType, Dimension>;
+auto displacementTransform = DisplacementFieldTransformType::New();
+displacementTransform->SetDisplacementField(filter->GetOutput());
+warper->SetTransform(displacementTransform);
+Let’s execute this example using the rat lung data from the previous example. The associated data
+ﬁles can be found in Examples/Data:
+• RatLungSlice1.mha
+• RatLungSlice2.mha
+
+=== page 765 ===
+322 Chapter 3. Registration
+Figure 3.48: Checkerboard comparisons before and after demons-based deformable registration.
+The result of the demons-based deformable registration is presented in Figure 3.48. The checker-
+board comparison shows that the algorithm was able to recover the misalignment due to expiration.
+It may be also desirable to write the deformation ﬁeld as an image of vectors. This can be done with
+the following code.
+using FieldWriterType = itk::ImageFileWriter<DisplacementFieldType>;
+auto fieldWriter = FieldWriterType::New();
+fieldWriter->SetFileName(argv[4]);
+fieldWriter->SetInput(filter->GetOutput());
+fieldWriter->Update();
+Note that the ﬁle format used for writing the deformation ﬁeld must be capable of representing mul-
+tiple components per pixel. This is the case for the MetaImage and VTK ﬁle formats for example.
+A variant of the force computation is also implemented in which the gradient of the deformed mov-
+ing image is also involved. This provides a level of symmetry in the force calculation during one
+iteration of the PDE update. The equation used in this case is
+D(X) = −2(m(X) − f(X))(∇f(X) + ∇g(X))
+‖∇f + ∇g‖2 + (m(X) − f(X))2 /K (3.37)
+The following example illustrates the use of this deformable registration method.
+
+=== page 766 ===
+3.14. Demons Deformable Registration 323
+3.14.2 Symmetrical Demons Deformable Registration
+The source code for this section can be found in the ﬁle
+DeformableRegistration3.cxx.
+This example demonstrates how to use a variant of the “demons” algorithm to deformably register
+two images. This variant uses a different formulation for computing the forces to be applied to
+the image in order to compute the deformation ﬁelds. The variant uses both the gradient of the
+ﬁxed image and the gradient of the deformed moving image in order to compute the forces. This
+mechanism for computing the forces introduces a symmetry with respect to the choice of the ﬁxed
+and moving images. This symmetry only holds during the computation of one iteration of the
+PDE updates. It is unlikely that total symmetry may be achieved by this mechanism for the entire
+registration process.
+The ﬁrst step for using this ﬁlter is to include the following header ﬁles.
+#include "itkSymmetricForcesDemonsRegistrationFilter.h"
+#include "itkHistogramMatchingImageFilter.h"
+#include "itkCastImageFilter.h"
+#include "itkDisplacementFieldTransform.h"
+#include "itkResampleImageFilter.h"
+Second, we declare the types of the images.
+constexpr unsigned int Dimension = 2;
+using PixelType = unsigned short;
+using FixedImageType = itk::Image<PixelType, Dimension>;
+using MovingImageType = itk::Image<PixelType, Dimension>;
+Image ﬁle readers are set up in a similar fashion to previous examples. To support the re-mapping
+of the moving image intensity, we declare an internal image type with a ﬂoating point pixel type and
+cast the input images to the internal image type.
+using InternalPixelType = float;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+using FixedImageCasterType =
+itk::CastImageFilter<FixedImageType, InternalImageType>;
+using MovingImageCasterType =
+itk::CastImageFilter<MovingImageType, InternalImageType>;
+auto fixedImageCaster = FixedImageCasterType::New();
+auto movingImageCaster = MovingImageCasterType::New();
+fixedImageCaster->SetInput(fixedImageReader->GetOutput());
+movingImageCaster->SetInput(movingImageReader->GetOutput());
+The demons algorithm relies on the assumption that pixels representing the same homologous point
+
+=== page 767 ===
+324 Chapter 3. Registration
+on an object have the same intensity on both the ﬁxed and moving images to be registered. In this
+example, we will preprocess the moving image to match the intensity between the images using the
+itk::HistogramMatchingImageFilter.
+The basic idea is to match the histograms of the two images at a user-speciﬁed number of quantile
+values. For robustness, the histograms are matched so that the background pixels are excluded from
+both histograms. For MR images, a simple procedure is to exclude all gray values that are smaller
+than the mean gray value of the image.
+using MatchingFilterType =
+itk::HistogramMatchingImageFilter<InternalImageType, InternalImageType>;
+auto matcher = MatchingFilterType::New();
+For this example, we set the moving image as the source or input image and the ﬁxed image as the
+reference image.
+matcher->SetInput(movingImageCaster->GetOutput());
+matcher->SetReferenceImage(fixedImageCaster->GetOutput());
+We then select the number of bins to represent the histograms and the number of points or quantile
+values where the histogram is to be matched.
+matcher->SetNumberOfHistogramLevels(1024);
+matcher->SetNumberOfMatchPoints(7);
+Simple background extraction is done by thresholding at the mean intensity.
+matcher->ThresholdAtMeanIntensityOn();
+In the itk::SymmetricForcesDemonsRegistrationFilter, the deformation ﬁeld is represented
+as an image whose pixels are ﬂoating point vectors.
+using VectorPixelType = itk::Vector<float, Dimension>;
+using DisplacementFieldType = itk::Image<VectorPixelType, Dimension>;
+using RegistrationFilterType =
+itk::SymmetricForcesDemonsRegistrationFilter<InternalImageType,
+InternalImageType,
+DisplacementFieldType>;
+auto filter = RegistrationFilterType::New();
+The input ﬁxed image is simply the output of the ﬁxed image casting ﬁlter. The input moving image
+is the output of the histogram matching ﬁlter.
+
+=== page 768 ===
+3.14. Demons Deformable Registration 325
+filter->SetFixedImage(fixedImageCaster->GetOutput());
+filter->SetMovingImage(matcher->GetOutput());
+The demons registration ﬁlter has two parameters: the number of iterations to be performed and the
+standard deviation of the Gaussian smoothing kernel to be applied to the deformation ﬁeld after each
+iteration.
+filter->SetNumberOfIterations(50);
+filter->SetStandardDeviations(1.0);
+The registration algorithm is triggered by updating the ﬁlter. The ﬁlter output is the computed
+deformation ﬁeld.
+filter->Update();
+The itk::ResampleImageFilter can be used to warp the moving image with the output defor-
+mation ﬁeld. The itk::ResampleImageFilter requires speciﬁcations for the input image to be
+resampled: an input image interpolator, a transform and the output image’s meta-data can be set
+from a reference image.
+using InterpolatorPrecisionType = double;
+using TransformPrecisionType = float;
+using WarperType = itk::ResampleImageFilter<MovingImageType,
+MovingImageType,
+InterpolatorPrecisionType,
+TransformPrecisionType>;
+using InterpolatorType =
+itk::LinearInterpolateImageFunction<MovingImageType,
+InterpolatorPrecisionType>;
+auto warper = WarperType::New();
+auto interpolator = InterpolatorType::New();
+FixedImageType::Pointer fixedImage = fixedImageReader->GetOutput();
+warper->SetInput(movingImageReader->GetOutput());
+warper->SetInterpolator(interpolator);
+warper->UseReferenceImageOn();
+warper->SetReferenceImage(fixedImage);
+The displacement ﬁeld is not an itk::Transform type. The ResampleImageFilter requires an
+itk::Transform as input, so a DisplacementFieldTransform needs to be constructed. The resulting
+warped or resampled image is written to ﬁle as per previous examples.
+using DisplacementFieldTransformType =
+itk::DisplacementFieldTransform<TransformPrecisionType, Dimension>;
+auto displacementTransform = DisplacementFieldTransformType::New();
+displacementTransform->SetDisplacementField(filter->GetOutput());
+warper->SetTransform(displacementTransform);
+
+=== page 769 ===
+326 Chapter 3. Registration
+Figure 3.49: Checkerboard comparisons before and after demons-based deformable registration.
+Let’s execute this example using the rat lung data from the previous example. The associated data
+ﬁles can be found in Examples/Data:
+• RatLungSlice1.mha
+• RatLungSlice2.mha
+The result of the demons-based deformable registration is presented in Figure 3.49. The checker-
+board comparison shows that the algorithm was able to recover the misalignment due to expiration.
+It may be also desirable to write the deformation ﬁeld as an image of vectors. This can be done with
+the following code.
+using FieldWriterType = itk::ImageFileWriter<DisplacementFieldType>;
+auto fieldWriter = FieldWriterType::New();
+fieldWriter->SetFileName(argv[4]);
+fieldWriter->SetInput(filter->GetOutput());
+fieldWriter->Update();
+Note that the ﬁle format used for writing the deformation ﬁeld must be capable of representing mul-
+tiple components per pixel. This is the case for the MetaImage and VTK ﬁle formats for example.

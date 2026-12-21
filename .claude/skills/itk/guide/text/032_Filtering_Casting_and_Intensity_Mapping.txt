@@ -1,0 +1,215 @@
+
+=== page 506 ===
+2.3. Casting and Intensity Mapping 63
+Finally, Update() is called on writer to trigger execution of the pipeline. As usual, the call is
+wrapped in a try/catch block.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cout << "ExceptionObject caught !" << std::endl;
+std::cout << err << std::endl;
+return EXIT_FAILURE;
+}
+2.3 Casting and Intensity Mapping
+The ﬁlters discussed in this section perform pixel-wise intensity mappings. Casting is used to convert
+one pixel type to another, while intensity mappings also take into account the different intensity
+ranges of the pixel types.
+2.3.1 Linear Mappings
+The source code for this section can be found in the ﬁle
+CastingImageFilters.cxx.
+Due to the use of Generic Programming in the toolkit, most types are resolved at compile-time. Few
+decisions regarding type conversion are left to run-time. It is up to the user to anticipate the pixel
+type-conversions required in the data pipeline. In medical imaging applications it is usually not
+desirable to use a general pixel type since this may result in the loss of valuable information.
+This section introduces the mechanisms for explicit casting of images that ﬂow through the
+pipeline. The following four ﬁlters are treated in this section: itk::CastImageFilter,
+itk::RescaleIntensityImageFilter, itk::ShiftScaleImageFilter and
+itk::NormalizeImageFilter. These ﬁlters are not directly related to each other except
+that they all modify pixel values. They are presented together here for the purpose of comparing
+their individual features.
+The CastImageFilter is a very simple ﬁlter that acts pixel-wise on an input image, casting every pixel
+to the type of the output image. Note that this ﬁlter does not perform any arithmetic operation on the
+intensities. Applying CastImageFilter is equivalent to performing a C-Style cast on every pixel.
+outputPixel = static cast<OutputPixelType>( inputPixel )
+The RescaleIntensityImageFilter linearly scales the pixel values in such a way that the minimum and
+
+=== page 507 ===
+64 Chapter 2. Filtering
+maximum values of the input are mapped to minimum and maximum values provided by the user.
+This is a typical process for forcing the dynamic range of the image to ﬁt within a particular scale
+and is common for image display. The linear transformation applied by this ﬁlter can be expressed
+as
+out putPixel = (inputPixel − inpMin) × (outMax − outMin) (inpMax − inpMin) + outMin
+.
+The ShiftScaleImageFilter also applies a linear transformation to the intensities of the input image,
+but the transformation is speciﬁed by the user in the form of a multiplying factor and a value to be
+added. This can be expressed as
+out putPixel = (inputPixel + Shi ft) × Scale
+.
+The parameters of the linear transformation applied by the NormalizeImageFilter are computed
+internally such that the statistical distribution of gray levels in the output image have zero mean and
+a variance of one. This intensity correction is particularly useful in registration applications as a
+preprocessing step to the evaluation of mutual information metrics. The linear transformation of
+NormalizeImageFilter is given as
+out putPixel = (inputPixel − mean)√ variance
+.
+As usual, the ﬁrst step required to use these ﬁlters is to include their header ﬁles.
+#include "itkCastImageFilter.h"
+#include "itkRescaleIntensityImageFilter.h"
+#include "itkNormalizeImageFilter.h"
+Let’s deﬁne pixel types for the input and output images.
+using InputPixelType = unsigned char;
+using OutputPixelType = float;
+Then, the input and output image types are deﬁned.
+using InputImageType = itk::Image<InputPixelType, 3>;
+using OutputImageType = itk::Image<OutputPixelType, 3>;
+The ﬁlters are instantiated using the deﬁned image types.
+
+=== page 508 ===
+2.3. Casting and Intensity Mapping 65
+using CastFilterType =
+itk::CastImageFilter<InputImageType, OutputImageType>;
+using RescaleFilterType =
+itk::RescaleIntensityImageFilter<InputImageType, OutputImageType>;
+using ShiftScaleFilterType =
+itk::ShiftScaleImageFilter<InputImageType, OutputImageType>;
+using NormalizeFilterType =
+itk::NormalizeImageFilter<InputImageType, OutputImageType>;
+Object ﬁlters are created by invoking the New() method and assigning the result to
+itk::SmartPointers.
+auto castFilter = CastFilterType::New();
+auto rescaleFilter = RescaleFilterType::New();
+auto shiftFilter = ShiftScaleFilterType::New();
+auto normalizeFilter = NormalizeFilterType::New();
+The output of a reader ﬁlter (whose creation is not shown here) is now connected as input to the
+various casting ﬁlters.
+castFilter->SetInput(reader->GetOutput());
+shiftFilter->SetInput(reader->GetOutput());
+rescaleFilter->SetInput(reader->GetOutput());
+normalizeFilter->SetInput(reader->GetOutput());
+Next we proceed to setup the parameters required by each ﬁlter. The CastImageFilter and the Nor-
+malizeImageFilter do not require any parameters. The RescaleIntensityImageFilter, on the other
+hand, requires the user to provide the desired minimum and maximum pixel values of the output
+image. This is done by using the SetOutputMinimum() and SetOutputMaximum() methods as
+illustrated below.
+rescaleFilter->SetOutputMinimum(10);
+rescaleFilter->SetOutputMaximum(250);
+The ShiftScaleImageFilter requires a multiplication factor (scale) and a post-scaling additive value
+(shift). The methods SetScale() and SetShift() are used, respectively, to set these values.
+shiftFilter->SetScale(1.2);
+shiftFilter->SetShift(25);
+Finally, the ﬁlters are executed by invoking the Update() method.
+
+=== page 509 ===
+66 Chapter 2. Filtering
+OutputMaximum
+OutputMinimum
+Alpha=−1
+0.6
+0.8
+1
+−10 −5 0 5 10
+0.2
+0
+Alpha=0.25
+Alpha=0.5
+Alpha=4
+Alpha=2
+Alpha=1
+0.4
+Beta = −4
+Beta =  0
+Beta = 2
+Beta = 4
+Beta = −2
+0
+−10 −5 0 5 10
+0.8
+0.6
+0.4
+0.2
+1
+Figure 2.6: Effects of the various parameters in the SigmoidImageFilter. The alpha parameter deﬁnes the width
+of the intensity window. The beta parameter deﬁnes the center of the intensity window.
+castFilter->Update();
+shiftFilter->Update();
+rescaleFilter->Update();
+normalizeFilter->Update();
+2.3.2 Non Linear Mappings
+The following ﬁlter can be seen as a variant of the casting ﬁlters. Its main difference is the use of a
+smooth and continuous transition function of non-linear form.
+The source code for this section can be found in the ﬁle
+SigmoidImageFilter.cxx.
+The itk::SigmoidImageFilter is commonly used as an intensity transform. It maps a speciﬁc
+range of intensity values into a new intensity range by making a very smooth and continuous tran-
+sition in the borders of the range. Sigmoids are widely used as a mechanism for focusing attention
+on a particular set of values and progressively attenuating the values outside that range. In order to
+extend the ﬂexibility of the Sigmoid ﬁlter, its implementation in ITK includes four parameters that
+can be tuned to select its input and output intensity ranges. The following equation represents the
+Sigmoid intensity transformation, applied pixel-wise.
+I′ = (Max − Min) · 1(
+1 + e−
+( I−β
+α
+)) + Min (2.1)
+In the equation above, I is the intensity of the input pixel, I′ the intensity of the output pixel,
+Min,Max are the minimum and maximum values of the output image, α deﬁnes the width of the
+input intensity range, and β deﬁnes the intensity around which the range is centered. Figure 2.6
+illustrates the signiﬁcance of each parameter.
+
+=== page 510 ===
+2.3. Casting and Intensity Mapping 67
+This ﬁlter will work on images of any dimension and will take advantage of multiple processors
+when available.
+The header ﬁle corresponding to this ﬁlter should be included ﬁrst.
+#include "itkSigmoidImageFilter.h"
+Then pixel and image types for the ﬁlter input and output must be deﬁned.
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned char;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+Using the image types, we instantiate the ﬁlter type and create the ﬁlter object.
+using SigmoidFilterType =
+itk::SigmoidImageFilter<InputImageType, OutputImageType>;
+auto sigmoidFilter = SigmoidFilterType::New();
+The minimum and maximum values desired in the output are deﬁned using the methods
+SetOutputMinimum() and SetOutputMaximum().
+sigmoidFilter->SetOutputMinimum(outputMinimum);
+sigmoidFilter->SetOutputMaximum(outputMaximum);
+The coefﬁcients α and β are set with the methods SetAlpha() and SetBeta(). Note that α is
+proportional to the width of the input intensity window. As rule of thumb, we may say that the
+window is the interval [−3α,3α]. The boundaries of the intensity window are not sharp. The α
+curve approaches its extrema smoothly, as shown in Figure 2.6. You may want to think about this
+in the same terms as when taking a range in a population of measures by deﬁning an interval of
+[−3σ,+3σ] around the population mean.
+sigmoidFilter->SetAlpha(alpha);
+sigmoidFilter->SetBeta(beta);
+The input to the SigmoidImageFilter can be taken from any other ﬁlter, such as an image ﬁle reader,
+for example. The output can be passed down the pipeline to other ﬁlters, like an image ﬁle writer.
+An Update() call on any downstream ﬁlter will trigger the execution of the Sigmoid ﬁlter.
+sigmoidFilter->SetInput(reader->GetOutput());
+writer->SetInput(sigmoidFilter->GetOutput());
+writer->Update();
+
+=== page 511 ===
+68 Chapter 2. Filtering
+Figure 2.7: Effect of the Sigmoid ﬁlter on a slice from a MRI proton density brain image.
+Figure 2.7 illustrates the effect of this ﬁlter on a slice of MRI brain image using the following
+parameters.
+• Minimum = 10
+• Maximum = 240
+• α = 10
+• β = 170
+As can be seen from the ﬁgure, the intensities of the white matter were expanded in their dynamic
+range, while intensity values lower than β−3α and higher than β+3α became progressively mapped
+to the minimum and maximum output values. This is the way in which a Sigmoid can be used for
+performing smooth intensity windowing.
+Note that both α and β can be positive and negative. A negative α will have the effect of negating
+the image. This is illustrated on the left side of Figure 2.6. An application of the Sigmoid ﬁlter as
+preprocessing for segmentation is presented in Section 4.3.1.
+Sigmoid curves are common in the natural world. They represent the plot of sensitivity to a stimulus.
+They are also the integral curve of the Gaussian and, therefore, appear naturally as the response to
+signals whose distribution is Gaussian.

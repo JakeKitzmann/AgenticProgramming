@@ -1,0 +1,86 @@
+
+=== page 635 ===
+192 Chapter 3. Registration
+required. For example, direct initialization of the output optimizable transform is shown in sec-
+tion 3.6.1. This method can simplify the registration process in many cases. Also, multi-resolution
+and multistage registration approaches are illustrated in sections 3.7 and 3.8. These examples illus-
+trate the ﬂexibility in the usage of ITKv4 registration method framework that can help to provide
+faster and more reliable registration processes.
+3.3 Features of the Registration Framework
+This section presents internals of the registration process in ITKv4. Understanding what actually
+happens is necessary to have a correct interpretation of the results of a registration ﬁlter. It also
+helps to understand the most common difﬁculties that users encounter when they start using the
+ITKv4 registration framework:
+• Registration is done in physical coordinates
+• The direction of the transform maps from the space of the virtual image to that of the moving
+image
+These two topics tend to create confusion because they are implemented in different ways in other
+systems, and community members tend to have different expectations regarding how registration
+should work in ITKv4. The situation is further complicated by the way most people describe image
+operations, as if they were manually performed on a continuous picture on a piece of paper.
+These concepts are discussed in this section through a general example shown in Figure 3.8.
+Recall that ITKv4 does the registration in “physical” space where ﬁxed, moving and virtual images
+are placed. Also, note that the term of virtual image is deceptive here since it does not refer to
+any actual image. In fact, the virtual image deﬁnes the origin, direction and the spacing of a space
+lattice that holds the output resampled image of the registration process. The virtual pixel lattice is
+illustrated in green at the top left side of Figure 3.8.
+As shown in this ﬁgure, generally there are two transforms involved in the registration process even
+though only one of them is being optimized. Tvm maps points from physical virtual space onto the
+physical space of the moving image, and in the same way Tv f ﬁnds homologous points between
+physical virtual space and the physical space of the ﬁxed image. Note that only Tvm is optimized
+during the registration process. Tv f cannot be optimized. The ﬁxed transform usually is an identity
+transform since the virtual image lattice is commonly deﬁned as the ﬁxed image lattice.
+When the registration starts, the algorithm goes through each grid point of the virtual lattice in a
+raster sweep. At each point the ﬁxed and moving transforms ﬁnd coordinates of the homologous
+points in the ﬁxed and moving image physical spaces, and interpolators are used to ﬁnd the pixel
+intensities if mapped points are in non-grid positions. These intensity values are passed to a cost
+function to ﬁnd the current metric value.
+
+=== page 636 ===
+3.3. Features of the Registration Framework 193
+Figure 3.8: Different coordinate systems involved in the image registration process. Note that the transform
+being optimized is the one mapping from the physical space of the virtual image into the physical space of the
+moving image.
+
+=== page 637 ===
+194 Chapter 3. Registration
+Note the direction of the mapping transforms here. For example, if you consider the Tvm transform,
+confusion often occurs since the transform shifts a virtual lattice point on the positive X direction.
+The visual effect of this mapping, once the moving image is resampled, is equivalent to manually
+shifting the moving image along the negative X direction. In the same way, when the Tvm transform
+applies a clock-wise rotation to the virtual space points, the visual effect of this mapping, once the
+moving image has been resampled, is equivalent to manually rotating the moving image counter-
+clock-wise. The same relationships also occur with the Tv f transform between the virtual space and
+the ﬁxed image space.
+This mapping direction is chosen because the moving image is resampled on the grid of the virtual
+image. In the resampling process, an algorithm iterates through every pixel of the output image and
+computes the intensity assigned to this pixel by mapping to its location in the moving image.
+Instead, if we were to use the transform mapping coordinates from the moving image physical space
+into the virtual image physical space, then the resampling process would not guarantee that every
+pixel in the grid of the virtual image would receive one and only one value. In other words, the
+resampling would result in an image with holes and redundant or overlapping pixel values.
+As seen in the previous examples, and as corroborated in the remaining examples in this chapter,
+the transform computed by the registration framework can be used directly in the resampling ﬁlter
+in order to map the moving image onto the discrete grid of the virtual image.
+There are exceptional cases in which the transform desired is actually the inverse transform of the
+one computed by the ITK registration framework. Only those cases may require invoking the
+GetInverse() method that most transforms offer. Before attempting this, read the examples on
+resampling illustrated in section 2.9 in order to familiarize yourself with the correct interpretation of
+the transforms.
+Now we come back to the situation illustrated in Figure 3.8. This ﬁgure shows the ﬂexibility of
+the ITKv4 registration framework. We can register two images with different scales, sizes and
+resolutions. Also, we can create the output warped image with any desired size and resolution.
+Nevertheless, note that the spatial transform computed during the registration process does not need
+to be concerned about a different number of pixels and different pixel sizes between ﬁxed, moving
+and output images because the conversion from index space to the physical space implicitly takes
+care of the required scaling factor between the involved images.
+One important consequence of this fact is that having the correct image origin, image pixel size, and
+image direction is fundamental for the success of the registration process in ITK, since we need this
+information to compute the exact location of each pixel lattice in the physical space; we must make
+sure that the correct values for the origin, spacing, and direction of all ﬁxed, moving and virtual
+images are provided.
+In this example, the spatial transform computed will physically map the brain from the moving
+image onto the virtual space and minimize its difference with the resampled brain from the ﬁxed
+image into the virtual space. Fortunately in practice there is no need to resample the ﬁxed image
+since the virtual image physical domain is often assumed to be the same as physical domain of the
+ﬁxed image.

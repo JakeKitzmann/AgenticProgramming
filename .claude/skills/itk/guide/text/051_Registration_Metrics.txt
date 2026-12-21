@@ -1,0 +1,337 @@
+
+=== page 724 ===
+3.11. Metrics 281
+3.11 Metrics
+In ITK, itk::ImageToImageMetricv4 ob-
+Sigma
+Gray levels
+Figure 3.43: In Parzen windowing, a continuous
+density function is constructed by superimposing
+kernel functions (Gaussian function in this case)
+centered on the intensity samples obtained from
+the image.
+jects quantitatively measure how well the
+transformed moving image ﬁts the ﬁxed im-
+age by comparing the gray-scale intensity of
+the images. These metrics are very ﬂexible
+and can work with any transform or interpo-
+lation method and do not require reduction of
+the gray-scale images to sparse extracted infor-
+mation such as edges.
+The metric component is perhaps the most
+critical element of the registration framework.
+The selection of which metric to use is highly
+dependent on the registration problem to be
+solved. For example, some metrics have a large
+capture range while others require initialization
+close to the optimal position. In addition, some
+metrics are only suitable for comparing im-
+ages obtained from the same imaging modality,
+while others can handle inter-modality com-
+parisons. Unfortunately, there are no clear-cut
+rules as to how to choose a metric.
+The matching Metric class controls most parts
+of the registration process since it handles ﬁxed, moving and virtual images as well as ﬁxed and
+moving transforms and interpolators. The method GetValue() can be used to evaluate the quanti-
+tative criterion at the transform parameters speciﬁed in the argument. Typically, the metric samples
+points within a deﬁned region of the virtual lattice. For each point, the corresponding ﬁxed and mov-
+ing image positions are computed using the ﬁxed initial transform and the moving transform with
+the speciﬁed parameters. Then, the ﬁxed and moving interpolators are used to compute the ﬁxed
+and moving image’s intensities at the mapped positions. Details on this mapping are illustrated in
+Figures 3.40 and 3.41 assuming that virtual lattice is the same as the ﬁxed image lattice, which is
+usually the case in practice.
+The metrics also support region-based evaluation. The SetFixedImageMask() and
+SetMovingImageMask() methods may be used to restrict evaluation of the metric within a spec-
+iﬁed region. The masks may be of any type derived from itk::SpatialObject.
+Besides the measure value, gradient-based optimization schemes also require derivatives of
+the measure with respect to each transform parameter. The methods GetDerivatives() and
+GetValueAndDerivatives() can be used to obtain the gradient information.
+The following is the list of metrics currently available in ITKv4 registration framework:
+
+=== page 725 ===
+282 Chapter 3. Registration
+• Mean squares
+itk::MeanSquaresImageToImageMetricv4
+• Correlation
+itk::CorrelationImageToImageMetricv4
+• Mutual information by Mattes
+itk::MattesMutualInformationImageToImageMetricv4
+• Joint histogram mutual information
+itk::JointHistogramMutualInformationHistogramImageToImageMetricv4
+• Demons metric
+itk::DemonsImageToImageMetricv4
+• ANTS neighborhood correlation metric
+itk::ANTSNeighborhoodCorrelationImageToImageMetricv4
+Also, in case you are interested in using the legacy ITK registration framework, the following is the
+list of metrics currently available in ITKv3:
+• Mean squares
+itk::MeanSquaresImageToImageMetric
+• Normalized correlation
+itk::NormalizedCorrelationImageToImageMetric
+• Mean reciprocal squared difference
+itk::MeanReciprocalSquareDifferenceImageToImageMetric
+• Mutual information by Viola and Wells
+itk::MutualInformationImageToImageMetric
+• Mutual information by Mattes
+itk::MattesMutualInformationImageToImageMetric
+• Kullback Liebler distance metric by Kullback and Liebler
+itk::KullbackLeiblerCompareHistogramImageToImageMetric
+• Normalized mutual information
+itk::NormalizedMutualInformationHistogramImageToImageMetric
+• Mean squares histogram
+itk::MeanSquaresHistogramImageToImageMetric
+• Correlation coefﬁcient histogram
+itk::CorrelationCoefficientHistogramImageToImageMetric
+
+=== page 726 ===
+3.11. Metrics 283
+• Cardinality Match metric
+itk::MatchCardinalityImageToImageMetric
+• Kappa Statistics metric
+itk::KappaStatisticImageToImageMetric
+• Gradient Difference metric
+itk::GradientDifferenceImageToImageMetric
+In the following sections, we describe the ITKv4 metric types in detail. You can check ITK descrip-
+tions in doxygen for details about ITKv3 metric classes.
+For ease of notation, we will refer to the ﬁxed image f (X) and transformed moving image (m◦T (X))
+as images A and B.
+3.11.1 Mean Squares Metric
+The itk::MeanSquaresImageToImageMetricv4 computes the mean squared pixel-wise differ-
+ence in intensity between image A and B over a user deﬁned region:
+MS(A,B) = 1 N N ∑ i=1 (Ai − Bi)2 (3.23)
+Ai is the i-th pixel of Image A
+Bi is the i-th pixel of Image B
+N is the number of pixels considered
+The optimal value of the metric is zero. Poor matches between images A and B result in large values
+of the metric. This metric is simple to compute and has a relatively large capture radius.
+This metric relies on the assumption that intensity representing the same homologous point must be
+the same in both images. Hence, its use is restricted to images of the same modality. Additionally,
+any linear changes in the intensity result in a poor match value.
+Exploring a Metric
+Getting familiar with the characteristics of the Metric as a cost function is fundamental in order to
+ﬁnd the best way of setting up an optimization process that will use this metric for solving a registra-
+tion problem. The following example illustrates a typical mechanism for studying the characteristics
+of a Metric. Although the example is using the Mean Squares metric, the same methodology can be
+applied to any of the other metrics available in the toolkit.
+The source code for this section can be found in the ﬁle
+MeanSquaresImageMetric1.cxx.
+
+=== page 727 ===
+284 Chapter 3. Registration
+This example illustrates how to explore the domain of an image metric. This is a useful exercise
+before starting a registration process, since familiarity with the characteristics of the metric is fun-
+damental for appropriate selection of the optimizer and its parameters used to drive the registration
+process. This process helps identify how noisy a metric may be in a given range of parameters, and
+it will also give an idea of the number of local minima or maxima in which an optimizer may get
+trapped while exploring the parametric space.
+We start by including the headers of the basic components: Metric, Transform and Interpolator.
+#include "itkMeanSquaresImageToImageMetricv4.h"
+#include "itkTranslationTransform.h"
+#include "itkNearestNeighborInterpolateImageFunction.h"
+We deﬁne the dimension and pixel type of the images to be used in the evaluation of the Metric.
+constexpr unsigned int Dimension = 2;
+using PixelType = float;
+using ImageType = itk::Image<PixelType, Dimension>;
+The type of the Metric is instantiated and one is constructed. In this case we decided to use the same
+image type for both the ﬁxed and the moving images.
+using MetricType =
+itk::MeanSquaresImageToImageMetricv4<ImageType, ImageType>;
+auto metric = MetricType::New();
+We also instantiate the transform and interpolator types, and create objects of each class.
+using TransformType = itk::TranslationTransform<double, Dimension>;
+auto transform = TransformType::New();
+using InterpolatorType =
+itk::NearestNeighborInterpolateImageFunction<ImageType, double>;
+auto interpolator = InterpolatorType::New();
+The classes required by the metric are connected to it. This includes the ﬁxed and moving images,
+the interpolator and the transform.
+metric->SetTransform(transform);
+metric->SetMovingInterpolator(interpolator);
+
+=== page 728 ===
+3.11. Metrics 285
+-60
+-40
+-20
+ 0
+ 20
+ 40
+ 60-60
+-40
+-20
+ 0
+ 20
+ 40
+ 60
+ 0
+ 2000
+ 4000
+ 6000
+ 8000
+ 10000
+ 12000
+Mean Squares Metric
+Translation in X (mm)
+Translation in Y (mm)
+Mean Squares Metric
+-60
+-40
+-20
+ 0
+ 20
+ 40
+ 60
+-60 -40 -20  0  20  40  60
+Figure 3.44: Plots of the Mean Squares Metric for an image compared to itself under multiple translations.
+metric->SetFixedImage(fixedImage);
+metric->SetMovingImage(movingImage);
+Note that the SetTransform() method is equivalent to the SetMovingTransform() function. In
+this example there is no need to use the SetFixedTransform(), since the virtual domain is assumed
+to be the same as the ﬁxed image domain set as following.
+metric->SetVirtualDomainFromImage(fixedImage);
+Finally we select a region of the parametric space to explore. In this case we are using a translation
+transform in 2D, so we simply select translations from a negative position to a positive position, in
+both x and y. For each one of those positions we invoke the GetValue() method of the Metric.
+MetricType::MovingTransformParametersType displacement(Dimension);
+constexpr int rangex = 50;
+constexpr int rangey = 50;
+for (int dx = -rangex; dx <= rangex; ++dx)
+{
+for (int dy = -rangey; dy <= rangey; ++dy)
+{
+displacement[0] = dx;
+displacement[1] = dy;
+metric->SetParameters(displacement);
+const double value = metric->GetValue();
+std::cout << dx << " " << dy << " " << value << std::endl;
+}
+}
+Running this code using the image BrainProtonDensitySlice.png as both the ﬁxed and the moving
+
+=== page 729 ===
+286 Chapter 3. Registration
+images results in the plot shown in Figure 3.44. From this ﬁgure, it can be seen that a gradient-based
+optimizer will be appropriate for ﬁnding the extrema of the Metric. It is also possible to estimate a
+good value for the step length of a gradient-descent optimizer.
+This exercise of plotting the Metric is probably the best thing to do when a registration process
+is not converging and when it is unclear how to ﬁne tune the different parameters involved in the
+registration. This includes the optimizer parameters, the metric parameters and even options such as
+preprocessing the image data with smoothing ﬁlters.
+The shell and Gnuplot8 scripts used for generating the graphics in Figure 3.44 are available in the
+directory
+ITKSoftwareGuide/SoftwareGuide/Art
+Of course, this plotting exercise becomes more challenging when the transform has more than three
+parameters, and when those parameters have very different value ranges. In those cases it is neces-
+sary to select only a key subset of parameters from the transform and to study the behavior of the
+metric when those parameters are varied.
+3.11.2 Normalized Correlation Metric
+The itk::CorrelationImageToImageMetricv4 computes pixel-wise cross-correlation and nor-
+malizes it by the square root of the autocorrelation of the images:
+NC(A,B) = −1 × ∑N i=1 (Ai · Bi)√
+∑N i=1 A2 i · ∑N i=1 B2 i
+(3.24)
+Ai is the i-th pixel of Image A
+Bi is the i-th pixel of Image B
+N is the number of pixels considered
+Note the −1 factor in the metric computation. This factor is used to make the metric be optimal when
+its minimum is reached. The optimal value of the metric is then minus one. Misalignment between
+the images results in small measure values. The use of this metric is limited to images obtained
+using the same imaging modality. The metric is insensitive to multiplicative factors between the two
+images. This metric produces a cost function with sharp peaks and well-deﬁned minima. On the
+other hand, it has a relatively small capture radius.
+3.11.3 Mutual Information Metric
+The itk::MattesMutualInformationImageToImageMetricv4 computes the mutual information
+between image A and image B. Mutual information (MI) measures how much information one
+8http://www.gnuplot.info
+
+=== page 730 ===
+3.11. Metrics 287
+random variable (image intensity in one image) tells about another random variable (image intensity
+in the other image). The major advantage of using MI is that the actual form of the dependency does
+not have to be speciﬁed. Therefore, complex mapping between two images can be modeled. This
+ﬂexibility makes MI well suited as a criterion of multi-modality registration [46].
+Mutual information is deﬁned in terms of entropy. Let
+H(A) = −
+∫
+pA(a)log pA(a)da (3.25)
+be the entropy of random variable A, H(B) the entropy of random variable B and
+H(A,B) =
+∫
+pAB(a,b)log pAB(a,b)dadb (3.26)
+be the joint entropy of A and B. If A and B are independent, then
+pAB(a,b) = pA(a)pB(b) (3.27)
+and
+H(A,B) = H(A) + H(B). (3.28)
+However, if there is any dependency, then
+H(A,B) < H(A) + H(B). (3.29)
+The difference is called Mutual Information : I(A,B)
+I(A,B) = H(A) + H(B) − H(A,B) (3.30)
+Parzen Windowing
+In a typical registration problem, direct access to the marginal and joint probability densities is not
+available and hence the densities must be estimated from the image data. Parzen windows (also
+known as kernel density estimators) can be used for this purpose. In this scheme, the densities are
+constructed by taking intensity samples S from the image and super-positioning kernel functions
+K(·) centered on the elements of S as illustrated in Figure 3.43:
+A variety of functions can be used as the smoothing kernel with the requirement that they are smooth,
+symmetric, have zero mean and integrate to one. For example, boxcar, Gaussian and B-spline func-
+tions are suitable candidates. A smoothing parameter is used to scale the kernel function. The larger
+the smoothing parameter, the wider the kernel function used and hence the smoother the density
+estimate. If the parameter is too large, features such as modes in the density will get smoothed out.
+On the other hand, if the smoothing parameter is too small, the resulting density may be too noisy.
+The estimation is given by the following equation.
+p(a) ≈ P∗(a) = 1 N ∑ s j∈S K (a − s j) (3.31)
+
+=== page 731 ===
+288 Chapter 3. Registration
+Choosing the optimal smoothing parameter is a difﬁcult research problem and beyond the scope of
+this software guide. Typically, the optimal value of the smoothing parameter will depend on the data
+and the number of samples used.
+Mattes et al. Implementation
+The implementation of mutual information metric available in ITKv4 follows
+the method speciﬁed by Mattes et al. in [39] and is implemented by the
+itk::MattesMutualInformationImageToImageMetricv4 class.
+In this implementation, only one set of intensity samples is drawn from the image. Using this set,
+the marginal and joint probability density function (PDF) is evaluated at discrete positions or bins
+uniformly spread within the dynamic range of the images. Entropy values are then computed by
+summing over the bins.
+The number of spatial samples used is a ratio of the total number of samples and is set us-
+ing the SetMetricSamplingPercentage() method directly from the registration framework
+itk::ImageRegistrationMethodv4. Also, The number of bins used to compute the entropy val-
+ues is set in the metric class via the SetNumberOfHistogramBins() method.
+Since the ﬁxed image PDF does not contribute to the metric derivatives, it does not need to be
+smooth. Hence, a zero-order (boxcar) B-spline kernel is used for computing the PDF. On the other
+hand, to ensure smoothness, a third-order B-spline kernel is used to compute the moving image
+intensity PDF. The advantage of using a B-spline kernel over a Gaussian kernel is that the B-spline
+kernel has a ﬁnite support region. This is computationally attractive, as each intensity sample only
+affects a small number of bins and hence does not require a N × N loop to compute the metric value.
+During the PDF calculations, the image intensity values are linearly scaled to have a minimum of
+zero and maximum of one. This rescaling means that a ﬁxed B-spline kernel bandwidth of one can
+be used to handle image data with arbitrary magnitude and dynamic range.
+3.11.4 Normalized Mutual Information Metric
+Given two images, A and B, the normalized mutual information may be computed as
+NMI(A,B) = 1 + I(A,B) H(A,B) = H(A) + H(B) H(A,B) (3.32)
+where the entropy of the images, H(A), H(B), the mutual information, I(A,B) and the joint entropy
+H(A,B) are computed as mentioned in 3.11.3. Details of the implementation may be found in [23].
+
+=== page 732 ===
+3.11. Metrics 289
+3.11.5 Demons metric
+The implementation of the itk::DemonsImageToImageMetricv4 metric is taken from
+itk::DemonsRegistrationFunction.
+The metric derivative can be calculated using image derivatives either from the ﬁxed or moving
+images. The default is to use ﬁxed-image gradients. See ObjectToObjectMetric::SetGradientSource
+to change this behavior.
+An intensity threshold is used, below which image pixels are considered equal for
+the purpose of derivative calculation. The threshold can be changed by calling
+SetIntensityDifferenceThreshold.
+Note that this metric supports only moving transforms with local support and with a number of
+local parameters that match the moving image dimension. In particular, it’s meant to be used with
+itk::DisplacementFieldTransform and derived classes.
+3.11.6 ANTS neighborhood correlation metric
+The itk::ANTSNeighborhoodCorrelationImageToImageMetricv4 metric computes normal-
+ized cross correlation using a small neighborhood for each voxel between two images, with speed
+optimizations for dense registration.
+Around each voxel, the neighborhood is deﬁned as a N-Dimensional rectangle centered at the voxel.
+The size of the rectangle is 2*radius+1. Normalized correlation between neighborhoods of the ﬁxed
+image and the moving image are averaged over the whole image as the ﬁnal metric. A radius less
+than 2 can be unstable. 2 is the default.

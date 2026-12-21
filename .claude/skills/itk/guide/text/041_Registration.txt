@@ -1,0 +1,65 @@
+
+=== page 622 ===
+CHAPTER
+THREE
+REGISTRATION
+This chapter introduces ITK’s capabili-
+Tp q
+Figure 3.1: Image registration is the task of ﬁnding a spa-
+tial transform mapping one image into another.
+ties for performing image registration.
+Image registration is the process of
+determining the spatial transform that
+maps points from one image to homol-
+ogous points on a object in the second
+image. This concept is schematically
+represented in Figure 3.1. In ITK, regis-
+tration is performed within a framework
+of pluggable components that can easily
+be interchanged. This ﬂexibility means that a combinatorial variety of registration methods can be
+created, allowing users to pick and choose the right tools for their speciﬁc application.
+3.1 Registration Framework
+Let’s begin with a simpliﬁed typical registration framework where its components and their inter-
+connections are shown in Figure 3.2. The basic input data to the registration process are two images:
+one is deﬁned as the ﬁxed image f (X) and the other as the moving image m(X), where X represents
+a position in N-dimensional space. Registration is treated as an optimization problem with the goal
+of ﬁnding the spatial mapping that will bring the moving image into alignment with the ﬁxed image.
+The transform component T (X) represents the spatial mapping of points from the ﬁxed image space
+to points in the moving image space. The interpolator is used to evaluate moving image intensities
+at non-grid positions. The metric component S( f ,m ◦ T ) provides a measure of how well the ﬁxed
+image is matched by the transformed moving image. This measure forms a quantitative criterion to
+be optimized by the optimizer over the search space deﬁned by the parameters of the transform.
+ITKv4 registration framework provides more ﬂexibility to the above traditional registration concept.
+In this new framework, the registration computations can happen on a physical grid completely
+different than the ﬁxed image domain having different sampling density. This “sampling domain” is
+
+=== page 623 ===
+180 Chapter 3. Registration
+parameters
+Optimizer
+Transform
+Interpolator
+Metric
+Moving Image
+Fixed Image
+fitness value
+points
+pixels
+pixels
+pixels
+Transform
+Figure 3.2: The basic components of a typical registration framework are two input images, a transform, a
+metric, an interpolator and an optimizer.
+Figure 3.3: The basic components of the ITKv4 registration framework.
+considered as a new component in the registration framework known as virtual image that can be
+an arbitrary set of physical points, not necessarily a uniform grid of points.
+Various ITKv4 registration components are illustrated in Figure 3.3. Boxes with dashed borders
+show data objects, while those with solid borders show process objects.
+The matching Metric class is a key component that controls most parts of the registration process
+since it handles ﬁxed, moving and virtual images as well as ﬁxed and moving transforms and inter-
+polators.
+Fixed and moving transforms and interpolators are used by the metric to evaluate the intensity values
+of the ﬁxed and moving images at each physical point of the virtual space. Those intensity values
+are then used by the metric cost function to evaluate the ﬁtness value and derivatives, which are
+passed to the optimizer that asks the moving transform to update its parameters based on the outputs
+of the cost function. Since the moving transform is shared between metric and optimizer, the above

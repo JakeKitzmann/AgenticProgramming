@@ -1,0 +1,1032 @@
+
+=== page 699 ===
+256 Chapter 3. Registration
+Point Vector
+Covariant
+Vectors
+Figure 3.39: Geometric representation objects in ITK.
+3.9 Transforms
+In the Insight Toolkit, itk::Transform objects encapsulate the mapping of points and vectors
+from an input space to an output space. If a transform is invertible, back transform methods are
+also provided. Currently, ITK provides a variety of transforms from simple translation, rotation and
+scaling to general afﬁne and kernel transforms. Note that, while in this section we discuss transforms
+in the context of registration, transforms are general and can be used for other applications. Some
+of the most commonly used transforms will be discussed in detail later. Let’s begin by introducing
+the objects used in ITK for representing basic spatial concepts.
+3.9.1 Geometrical Representation
+ITK implements a consistent geometric representation of space. The characteristics of classes in-
+volved in this representation are summarized in Table 3.1. In this regard, ITK takes full advantage
+of the capabilities of Object Oriented programming and resists the temptation of using simple arrays
+of float or double in order to represent geometrical objects. The use of basic arrays would have
+blurred the important distinction between the different geometrical concepts and would have allowed
+for the innumerable conceptual and programming errors that result from using a vector where a point
+is needed or vice versa.
+Additional uses of the itk::Point, itk::Vector and itk::CovariantVector classes have
+been discussed in the Data Representation chaper of Book 1. Each one of these classes behaves
+differently under spatial transformations. It is therefore quite important to keep their distinction
+clear. Figure 3.39 illustrates the differences between these concepts.
+Transform classes provide different methods for mapping each one of the basic space-
+representation objects. Points, vectors and covariant vectors are transformed using the methods
+TransformPoint(), TransformVector() and TransformCovariantVector() respectively.
+One of the classes that deserves further comments is the itk::Vector. This ITK class tends to
+be misinterpreted as a container of elements instead of a geometrical object. This is a common
+misconception originating from the colloquial use by computer scientists and software engineers of
+
+=== page 700 ===
+3.9. Transforms 257
+Class Geometrical concept
+itk::Point Position in space. In N-dimensional space it is represented
+by an array of N numbers associated with space coordinates.
+itk::Vector Relative position between two points. In N-dimensional
+space it is represented by an array of N numbers, each one
+associated with the distance along a coordinate axis. Vec-
+tors do not have a position in space. A vector is deﬁned as
+the subtraction of two points.
+itk::CovariantVector Orthogonal direction to a (N − 1)-dimensional manifold in
+space. For example, in 3D it corresponds to the vector or-
+thogonal to a surface. This is the appropriate class for rep-
+resenting gradients of functions. Covariant vectors do not
+have a position in space. Covariant vector should not be
+added to Points, nor to Vectors.
+Table 3.1: Summary of objects representing geometrical concepts in ITK.
+the term “Vector”. The actual word “Vector” is relatively young. It was coined by William Hamilton
+in his book “Elements of Quaternions” published in 1886 (post-mortem)[24]. In the same text
+Hamilton coined the terms: “Scalar”, “Versor” and “Tensor”. Although the modern term of “Tensor”
+is used in Calculus in a different sense of what Hamilton deﬁned in his book at the time [17].
+A “Vector” is, by deﬁnition, a mathematical object that embodies the concept of “direction in space”.
+Strictly speaking, a Vector describes the relationship between two Points in space, and captures both
+their relative distance and orientation.
+Computer scientists and software engineers misused the term vector in order to represent the concept
+of an “Indexed Set” [5]. Mechanical Engineers and Civil Engineers, who deal with the real world
+of physical objects will not commit this mistake and will keep the word “Vector” attached to a
+geometrical concept. Biologists, on the other hand, will associate “Vector” to a “vehicle” that allows
+them to direct something in a particular direction, for example, a virus that allows them to insert
+pieces of code into a DNA strand [35].
+Textbooks in programming do not help to clarify those concepts and loosely use the term “Vector”
+for the purpose of representing an “enumerated set of common elements”. STL follows this trend and
+continues using the word “Vector” in this manner [5, 1]. Linear algebra separates the “Vector” from
+its notion of geometric reality and makes it an abstract set of numbers with arithmetic operations
+associated.
+For those of you who are looking for the “Vector” in the Software Engineering sense, please look
+at the itk::Array and itk::FixedArray classes that actually provide such functionalities. Ad-
+ditionally, the itk::VectorContainer and itk::MapContainer classes may be of interest too.
+These container classes are intended for algorithms which require insertion and deletion of elements,
+and those which may have large numbers of elements.
+
+=== page 701 ===
+258 Chapter 3. Registration
+The Insight Toolkit deals with real objects that inhabit the physical space. This is particularly true
+in the context of the image registration framework. We chose to give the appropriate name to the
+mathematical objects that describe geometrical relationships in N-Dimensional space. It is for this
+reason that we explicitly make clear the distinction between Point, Vector and CovariantVector,
+despite the fact that most people would be happy with a simple use of double[3] for the three
+concepts and then will proceed to perform all sort of conceptually ﬂawed operations such as
+• Adding two Points
+• Dividing a Point by a Scalar
+• Adding a Covariant Vector to a Point
+• Adding a Covariant Vector to a Vector
+In order to enforce the correct use of the geometrical concepts in ITK we organized these classes
+in a hierarchy that supports reuse of code and compartmentalizes the behavior of the individual
+classes. The use of the itk::FixedArray as the base class of the itk::Point, the itk::Vector
+and the itk::CovariantVector was a design decision based on the decision to use the correct
+nomenclature.
+An itk::FixedArray is an enumerated collection with a ﬁxed number of elements. You can
+instantiate a ﬁxed array of letters, or a ﬁxed array of images, or a ﬁxed array of transforms, or a
+ﬁxed array of geometrical shapes. Therefore, the FixedArray only implements the functionality that
+is necessary to access those enumerated elements. No assumptions can be made at this point on
+any other operations required by the elements of the FixedArray, except that it will have a default
+constructor.
+The itk::Point is a type that represents the spatial coordinates of a spatial location. Based on
+geometrical concepts we deﬁned the valid operations of the Point class. In particular we made
+sure that no operator+() was deﬁned between Points, and that no operator*( scalar ) nor
+operator/( scalar ) were deﬁned for Points.
+In other words, you can perform ITK operations such as:
+• Vector = Point - Point
+• Point += Vector
+• Point -= Vector
+• Point = BarycentricCombination( Point, Point )
+and you cannot (because you should not) perform operations such as
+• Point = Point * Scalar
+
+=== page 702 ===
+3.9. Transforms 259
+• Point = Point + Point
+• Point = Point / Scalar
+The itk::Vector is, by Hamilton’s deﬁnition, the subtraction between two points. Therefore a
+Vector must satisfy the following basic operations:
+• Vector = Point - Point
+• Point = Point + Vector
+• Point = Point - Vector
+• Vector = Vector + Vector
+• Vector = Vector - Vector
+An itk::Vector object is intended to be instantiated over elements that support mathematical
+operation such as addition, subtraction and multiplication by scalars.
+3.9.2 Transform General Properties
+Each transform class typically has several methods for setting its parameters. For example,
+itk::Euler2DTransform provides methods for specifying the offset, angle, and the entire rota-
+tion matrix. However, for use in the registration framework, the parameters are represented by a
+ﬂat Array of doubles to facilitate communication with generic optimizers. In the case of the Eu-
+ler2DTransform, the transform is also deﬁned by three doubles: the ﬁrst representing the angle,
+and the last two the offset. The ﬂat array of parameters is deﬁned using SetParameters(). A
+description of the parameters and their ordering is documented in the sections that follow.
+In the context of registration, the transform parameters deﬁne the search space for optimizers. That
+is, the goal of the optimization is to ﬁnd the set of parameters deﬁning a transform that results in
+the best possible value of an image metric. The more parameters a transform has, the longer its
+computational time will be when used in a registration method since the dimension of the search
+space will be equal to the number of transform parameters.
+Another requirement that the registration framework imposes on the transform classes is the com-
+putation of their Jacobians. In general, metrics require the knowledge of the Jacobian in order to
+compute Metric derivatives. The Jacobian is a matrix whose elements are the partial derivatives of
+the output point with respect to the array of parameters that deﬁnes the transform:7
+7Note that the term Jacobian is also commonly used for the matrix representing the derivatives of output point coordinates
+with respect to input point coordinates. Sometimes the term is loosely used to refer to the determinant of such a matrix. [17]
+
+=== page 703 ===
+260 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Maps every point to
+itself, every vector to
+itself and every co-
+variant vector to it-
+self.
+0 NA Only deﬁned when the in-
+put and output space has the
+same number of dimensions.
+Table 3.2: Characteristics of the identity transform.
+J =
+
+
+∂x1
+∂p1
+∂x1
+∂p2 ··· ∂x1 ∂pm
+∂x2
+∂p1
+∂x2
+∂p2 ··· ∂x2 ∂pm
+... ... ... ...
+∂xn
+∂p1
+∂xn
+∂p2 ··· ∂xn ∂pm
+
+ (3.8)
+where {pi} are the transform parameters and {xi} are the coordinates of the output point. Within
+this framework, the Jacobian is represented by an itk::Array2D of doubles and is obtained from
+the transform by method GetJacobian(). The Jacobian can be interpreted as a matrix that indicates
+for a point in the input space how much its mapping on the output space will change as a response
+to a small variation in one of the transform parameters. Note that the values of the Jacobian matrix
+depend on the point in the input space. So actually the Jacobian can be noted as J(X), where
+X = {xi}. The use of transform Jacobians enables the efﬁcient computation of metric derivatives.
+When Jacobians are not available, metrics derivatives have to be computed using ﬁnite differences
+at a price of 2M evaluations of the metric value, where M is the number of transform parameters.
+The following sections describe the main characteristics of the transform classes available in ITK.
+3.9.3 Identity Transform
+The identity transform itk::IdentityTransform is mainly used for debugging purposes. It is
+provided to methods that require a transform and in cases where we want to have the certainty that
+the transform will have no effect whatsoever in the outcome of the process. The main characteristics
+of the identity transform are summarized in Table 3.2
+3.9.4 Translation Transform
+The itk::TranslationTransform is probably the simplest yet one of the most useful transforma-
+tions. It maps all Points by adding a Vector to them. Vector and covariant vectors remain unchanged
+
+=== page 704 ===
+3.9. Transforms 261
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a simple
+translation of points
+in the input space and
+has no effect on vec-
+tors or covariant vec-
+tors.
+Same as the
+input space
+dimension.
+The i-th parame-
+ter represents the
+translation in the
+i-th dimension.
+Only deﬁned when the input
+and output space have the
+same number of dimensions.
+Table 3.3: Characteristics of the TranslationTransform class.
+under this transformation since they are not associated with a particular position in space. Trans-
+lation is the best transform to use when starting a registration method. Before attempting to solve
+for rotations or scaling it is important to overlap the anatomical objects in both images as much as
+possible. This is done by resolving the translational misalignment between the images. Translations
+also have the advantage of being fast to compute and having parameters that are easy to interpret.
+The main characteristics of the translation transform are presented in Table 3.3.
+3.9.5 Scale Transform
+The itk::ScaleTransform represents a simple scaling of the vector space. Different scaling
+factors can be applied along each dimension. Points are transformed by multiplying each one of their
+coordinates by the corresponding scale factor for the dimension. Vectors are transformed in the same
+way as points. Covariant vectors, on the other hand, are transformed differently since anisotropic
+scaling does not preserve angles. Covariant vectors are transformed by dividing their components
+by the scale factor of the corresponding dimension. In this way, if a covariant vector was orthogonal
+to a vector, this orthogonality will be preserved after the transformation. The following equations
+summarize the effect of the transform on the basic geometric objects.
+Point P′ = T (P) : P′i = Pi · Si
+Vector V′ = T (V) : V′i = Vi · Si
+CovariantVector C′ = T (C) : C′i = Ci/Si
+(3.9)
+where Pi, Vi and Ci are the point, vector and covariant vector i-th components while Si is the scaling
+factor along dimension i − th. The following equation illustrates the effect of the scaling transform
+on a 3D point.
+
+
+x′
+y′
+z′
+
+ =
+
+
+S1 0 0
+0 S2 0
+0 0 S3
+
+·
+
+
+x
+y
+z
+
+ (3.10)
+
+=== page 705 ===
+262 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Points are trans-
+formed by multi-
+plying each one of
+their coordinates by
+the corresponding
+scale factor for the
+dimension. Vectors
+are transformed as
+points. Covariant
+vectors are trans-
+formed by dividing
+their components by
+the scale factor in
+the corresponding
+dimension.
+Same as the
+input space
+dimension.
+The i-th parame-
+ter represents the
+scaling in the i-th
+dimension.
+Only deﬁned when the input
+and output space have the
+same number of dimensions.
+Table 3.4: Characteristics of the ScaleTransform class.
+Scaling appears to be a simple transformation but there are actually a number of issues to keep
+in mind when using different scale factors along every dimension. There are subtle effects—for
+example, when computing image derivatives. Since derivatives are represented by covariant vectors,
+their values are not intuitively modiﬁed by scaling transforms.
+One of the difﬁculties with managing scaling transforms in a registration process is that typical opti-
+mizers manage the parameter space as a vector space where addition is the basic operation. Scaling
+is better treated in the frame of a logarithmic space where additions result in regular multiplicative
+increments of the scale. Gradient descent optimizers have trouble updating step length, since the
+effect of an additive increment on a scale factor diminishes as the factor grows. In other words, a
+scale factor variation of (1.0 + ε) is quite different from a scale variation of (5.0 + ε).
+Registrations involving scale transforms require careful monitoring of the optimizer parameters in
+order to keep it progressing at a stable pace. Note that some of the transforms discussed in following
+sections, for example, the AfﬁneTransform, have hidden scaling parameters and are therefore subject
+to the same vulnerabilities of the ScaleTransform.
+In cases involving misalignments with simultaneous translation, rotation and scaling components it
+may be desirable to solve for these components independently. The main characteristics of the scale
+transform are presented in Table 3.4.
+
+=== page 706 ===
+3.9. Transforms 263
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Points are trans-
+formed by multi-
+plying each one of
+their coordinates by
+the corresponding
+scale factor for the
+dimension. Vectors
+are transformed as
+points. Covariant
+vectors are trans-
+formed by dividing
+their components by
+the scale factor in
+the corresponding
+dimension.
+Same as the
+input space
+dimension.
+The i-th parame-
+ter represents the
+scaling in the i-th
+dimension.
+Only deﬁned when the in-
+put and output space have
+the same number of dimen-
+sions. The difference be-
+tween this transform and
+the ScaleTransform is that
+here the scaling factors are
+passed as logarithms, in this
+way their behavior is closer
+to the one of a Vector space.
+Table 3.5: Characteristics of the ScaleLogarithmicTransform class.
+3.9.6 Scale Logarithmic Transform
+The itk::ScaleLogarithmicTransform is a simple variation of the itk::ScaleTransform. It
+is intended to improve the behavior of the scaling parameters when they are modiﬁed by optimiz-
+ers. The difference between this transform and the ScaleTransform is that the parameter factors
+are passed here as logarithms. In this way, multiplicative variations in the scale become additive
+variations in the logarithm of the scaling factors.
+3.9.7 Euler2DTransform
+itk::Euler2DTransform implements a rigid transformation in 2D. It is composed of a plane
+rotation and a two-dimensional translation. The rotation is applied ﬁrst, followed by the translation.
+The following equation illustrates the effect of this transform on a 2D point,
+[
+x′
+y′
+]
+=
+[
+cosθ −sinθ
+sinθ cosθ
+]
+·
+[
+x
+y
+]
++
+[
+Tx
+Ty
+]
+(3.11)
+where θ is the rotation angle and (Tx,Ty) are the components of the translation.
+A challenging aspect of this transformation is the fact that translations and rotations do not form a
+vector space and cannot be managed as linearly independent parameters. Typical optimizers make
+
+=== page 707 ===
+264 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 2D rota-
+tion and a 2D trans-
+lation. Note that
+the translation com-
+ponent has no effect
+on the transformation
+of vectors and covari-
+ant vectors.
+3 The ﬁrst param-
+eter is the angle
+in radians and the
+last two parame-
+ters are the trans-
+lation in each di-
+mension.
+Only deﬁned for two-
+dimensional input and
+output spaces.
+Table 3.6: Characteristics of the Euler2DTransform class.
+the loose assumption that parameters exist in a vector space and rely on the step length to be small
+enough for this assumption to hold approximately.
+In addition to the non-linearity of the parameter space, the most common difﬁculty found when using
+this transform is the difference in units used for rotations and translations. Rotations are measured
+in radians; hence, their values are in the range [−π,π]. Translations are measured in millimeters and
+their actual values vary depending on the image modality being considered. In practice, translations
+have values on the order of 10 to 100. This scale difference between the rotation and translation
+parameters is undesirable for gradient descent optimizers because they deviate from the trajectories
+of descent and make optimization slower and more unstable. In order to compensate for these
+differences, ITK optimizers accept an array of scale values that are used to normalize the parameter
+space.
+Registrations involving angles and translations should take advantage of the scale normalization
+functionality in order to obtain the best performance out of the optimizers. The main characteristics
+of the Euler2DTransform class are presented in Table 3.6.
+3.9.8 CenteredRigid2DTransform
+itk::CenteredRigid2DTransform implements a rigid transformation in 2D. The main difference
+between this transform and the itk::Euler2DTransform is that here we can specify an arbitrary
+center of rotation, while the Euler2DTransform always uses the origin of the coordinate system as
+the center of rotation. This distinction is quite important in image registration since ITK images usu-
+ally have their origin in the corner of the image rather than the middle. Rotational mis-registrations
+usually exist, however, as rotations around the center of the image, or at least as rotations around a
+point in the middle of the anatomical structure captured by the image. Using gradient descent opti-
+mizers, it is almost impossible to solve non-origin rotations using a transform with origin rotations
+since the deep basin of the real solution is usually located across a high ridge in the topography of
+the cost function.
+
+=== page 708 ===
+3.9. Transforms 265
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 2D ro-
+tation around a user-
+provided center fol-
+lowed by a 2D trans-
+lation.
+5 The ﬁrst parame-
+ter is the angle in
+radians. Second
+and third are the
+center of rota-
+tion coordinates
+and the last two
+parameters are
+the translation in
+each dimension.
+Only deﬁned for two-
+dimensional input and
+output spaces.
+Table 3.7: Characteristics of the CenteredRigid2DTransform class.
+In practice, the user must supply the center of rotation in the input space, the angle of rotation
+and a translation to be applied after the rotation. With these parameters, the transform initializes a
+rotation matrix and a translation vector that together perform the equivalent of translating the center
+of rotation to the origin of coordinates, rotating by the speciﬁed angle, translating back to the center
+of rotation and ﬁnally translating by the user-speciﬁed vector.
+As with the Euler2DTransform, this transform suffers from the difference in units used for rotations
+and translations. Rotations are measured in radians; hence, their values are in the range [−π,π].
+The center of rotation and the translations are measured in millimeters, and their actual values vary
+depending on the image modality being considered. Registrations involving angles and translations
+should take advantage of the scale normalization functionality of the optimizers in order to get the
+best performance out of them.
+The following equation illustrates the effect of the transform on an input point (x,y) that maps to the
+output point (x′,y′),
+[ x′
+y′
+]
+=
+[ cosθ −sinθ
+sinθ cosθ
+]
+·
+[ x −Cx
+y −Cy
+]
++
+[ Tx +Cx
+Ty +Cy
+]
+(3.12)
+where θ is the rotation angle, (Cx,Cy) are the coordinates of the rotation center and (Tx,Ty) are the
+components of the translation. Note that the center coordinates are subtracted before the rotation and
+added back after the rotation. The main features of the CenteredRigid2DTransform are presented in
+Table 3.7.
+
+=== page 709 ===
+266 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 2D ro-
+tation, homogeneous
+scaling and a 2D
+translation. Note that
+the translation com-
+ponent has no effect
+on the transformation
+of vectors and covari-
+ant vectors.
+4 The ﬁrst pa-
+rameter is the
+scaling factor for
+all dimensions,
+the second is the
+angle in radians,
+and the last two
+parameters are
+the translations
+in (x,y) respec-
+tively.
+Only deﬁned for two-
+dimensional input and
+output spaces.
+Table 3.8: Characteristics of the Similarity2DTransform class.
+3.9.9 Similarity2DTransform
+The itk::Similarity2DTransform can be seen as a rigid transform combined with an isotropic
+scaling factor. This transform preserves angles between lines. In its 2D implementation, the four
+parameters of this transformation combine the characteristics of the itk::ScaleTransform and
+itk::Euler2DTransform. In particular, those relating to the non-linearity of the parameter space
+and the non-uniformity of the measurement units. Gradient descent optimizers should be used with
+caution on such parameter spaces since the notions of gradient direction and step length are ill-
+deﬁned.
+The following equation illustrates the effect of the transform on an input point (x,y) that maps to the
+output point (x′,y′),
+[ x′
+y′
+]
+=
+[ λ 0
+0 λ
+]
+·
+[ cosθ −sinθ
+sinθ cosθ
+]
+·
+[ x −Cx
+y −Cy
+]
++
+[ Tx +Cx
+Ty +Cy
+]
+(3.13)
+where λ is the scale factor, θ is the rotation angle, (Cx,Cy) are the coordinates of the rotation center
+and (Tx,Ty) are the components of the translation. Note that the center coordinates are subtracted
+before the rotation and scaling, and they are added back afterwards. The main features of the Simi-
+larity2DTransform are presented in Table 3.8.
+A possible approach for controlling optimization in the parameter space of this transform is to dy-
+namically modify the array of scales passed to the optimizer. The effect produced by the parameter
+scaling can be used to steer the walk in the parameter space (by giving preference to some of the
+parameters over others). For example, perform some iterations updating only the rotation angle, then
+balance the array of scale factors in the optimizer and perform another set of iterations updating only
+the translations.
+
+=== page 710 ===
+3.9. Transforms 267
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 3D rotation and
+a 3D translation. The rota-
+tion is speciﬁed as a quater-
+nion, deﬁned by a set of four
+numbers q. The relationship
+between quaternion and ro-
+tation about vector n by an-
+gle θ is as follows:
+q = (nsin(θ/2),cos(θ/2))
+Note that if the quaternion
+is not of unit length, scaling
+will also result.
+7 The ﬁrst four pa-
+rameters deﬁnes
+the quaternion
+and the last three
+parameters the
+translation in
+each dimension.
+Only deﬁned for
+three-dimensional
+input and output
+spaces.
+Table 3.9: Characteristics of the QuaternionRigidTransform class.
+3.9.10 QuaternionRigidTransform
+The itk::QuaternionRigidTransform class implements a rigid transformation in 3D space. The
+rotational part of the transform is represented using a quaternion while the translation is represented
+with a vector. Quaternions components do not form a vector space and hence raise the same concerns
+as the itk::Similarity2DTransform when used with gradient descent optimizers.
+The itk::QuaternionRigidTransformGradientDescentOptimizer was introduced into the
+toolkit to address these concerns. This specialized optimizer implements a variation of a gradi-
+ent descent algorithm adapted for a quaternion space. This class ensures that after advancing in
+any direction on the parameter space, the resulting set of transform parameters is mapped back into
+the permissible set of parameters. In practice, this comes down to normalizing the newly-computed
+quaternion to make sure that the transformation remains rigid and no scaling is applied. The main
+characteristics of the QuaternionRigidTransform are presented in Table 3.9.
+The Quaternion rigid transform also accepts a user-deﬁned center of rotation. In this way, the trans-
+form can easily be used for registering images where the rotation is mostly relative to the center of
+the image instead of one of the corners. The coordinates of this rotation center are not subject to
+optimization. They only participate in the computation of the mappings for Points and in the com-
+putation of the Jacobian. The transformations for Vectors and CovariantVector are not affected by
+the selection of the rotation center.
+
+=== page 711 ===
+268 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 3D ro-
+tation. The rotation
+is speciﬁed by a ver-
+sor or unit quater-
+nion. The rotation
+is performed around
+a user-speciﬁed cen-
+ter of rotation.
+3 The three param-
+eters deﬁne the
+versor.
+Only deﬁned for three-
+dimensional input and
+output spaces.
+Table 3.10: Characteristics of the Versor Transform
+3.9.11 VersorTransform
+By deﬁnition, a Versor is the rotational part of a Quaternion. It can also be deﬁned as a unit-
+quaternion [24, 27]. Versors only have three independent components, since they are restricted to
+reside in the space of unit-quaternions. The implementation of versors in the toolkit uses a set of
+three numbers. These three numbers correspond to the ﬁrst three components of a quaternion. The
+fourth component of the quaternion is computed internally such that the quaternion is of unit length.
+The main characteristics of the itk::VersorTransform are presented in Table 3.10.
+This transform exclusively represents rotations in 3D. It is intended to rapidly solve the rotational
+component of a more general misalignment. The efﬁciency of this transform comes from using a
+parameter space of reduced dimensionality. Versors are the best possible representation for rotations
+in 3D space. Sequences of versors allow the creation of smooth rotational trajectories; for this
+reason, they behave stably under optimization methods.
+The space formed by versor parameters is not a vector space. Standard gradient descent algorithms
+are not appropriate for exploring this parameter space. An optimizer specialized for the versor space
+is available in the toolkit under the name of itk::VersorTransformOptimizer. This optimizer
+implements versor derivatives as originally deﬁned by Hamilton [24].
+The center of rotation can be speciﬁed by the user with the SetCenter() method. The center is not
+part of the parameters to be optimized, therefore it remains the same during an optimization process.
+Its value is used during the computations for transforming Points and when computing the Jacobian.
+3.9.12 VersorRigid3DTransform
+The itk::VersorRigid3DTransform implements a rigid transformation in 3D space. It is a vari-
+ant of the itk::QuaternionRigidTransform and the itk::VersorTransform. It can be seen as
+a itk::VersorTransform plus a translation deﬁned by a vector. The advantage of this class with
+
+=== page 712 ===
+3.9. Transforms 269
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 3D rota-
+tion and a 3D trans-
+lation. The rotation
+is speciﬁed by a ver-
+sor or unit quater-
+nion, while the trans-
+lation is represented
+by a vector. Users
+can specify the coor-
+dinates of the center
+of rotation.
+6 The ﬁrst three
+parameters deﬁne
+the versor and
+the last three
+parameters the
+translation in
+each dimension.
+Only deﬁned for three-
+dimensional input and
+output spaces.
+Table 3.11: Characteristics of the VersorRigid3DTransform class.
+respect to the QuaternionRigidTransform is that it exposes only six parameters, three for the versor
+components and three for the translational components. This reduces the search space for the op-
+timizer to six dimensions instead of the seven dimensional used by the QuaternionRigidTransform.
+This transform also allows the users to set a speciﬁc center of rotation. The center coordinates are
+not modiﬁed during the optimization performed in a registration process. The main features of this
+transform are summarized in Table 3.11. This transform is probably the best option to use when
+dealing with rigid transformations in 3D.
+Given that the space of Versors is not a Vector space, typical gradient descent opti-
+mizers are not well suited for exploring the parametric space of this transform. The
+itk::VersorRigid3DTranformOptimizer has been introduced in the ITK toolkit with the pur-
+pose of providing an optimizer that is aware of the Versor space properties on the rotational part of
+this transform, as well as the Vector space properties on the translational part of the transform.
+3.9.13 Euler3DTransform
+The itk::Euler3DTransform implements a rigid transformation in 3D space. It can be seen as
+a rotation followed by a translation. This class exposes six parameters, three for the Euler angles
+that represent the rotation and three for the translational components. This transform also allows the
+users to set a speciﬁc center of rotation. The center coordinates are not modiﬁed during the opti-
+mization performed in a registration process. The main features of this transform are summarized in
+Table 3.12.
+Three rotational parameters are non-linear and do not behave like Vector spaces. This must be taken
+into account when selecting an optimizer to work with this transform and when ﬁne tuning the
+parameters of the optimizer. It is strongly recommended to use this transform by introducing very
+
+=== page 713 ===
+270 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a rigid ro-
+tation in 3D space.
+That is, a rotation fol-
+lowed by a 3D trans-
+lation. The rotation is
+speciﬁed by three an-
+gles representing ro-
+tations to be applied
+around the X, Y and
+Z axes one after an-
+other. The translation
+part is represented by
+a Vector. Users can
+also specify the coor-
+dinates of the center
+of rotation.
+6 The ﬁrst three
+parameters are
+the rotation an-
+gles around X, Y
+and Z axes, and
+the last three pa-
+rameters are the
+translations along
+each dimension.
+Only deﬁned for three-
+dimensional input and
+output spaces.
+Table 3.12: Characteristics of the Euler3DTransform class.
+small variations on the rotational components. A small rotation will be in the range of 1 degree,
+which in radians is approximately 0.01745.
+You should not expect this transform to be able to compensate for large rotations just by being driven
+with the optimizer. In practice you must provide a reasonable initialization of the transform angles
+and only need to correct for residual rotations in the order of 10 or 20 degrees.
+3.9.14 Similarity3DTransform
+The itk::Similarity3DTransform implements a similarity transformation in 3D space. It can
+be seen as an homogeneous scaling followed by a itk::VersorRigid3DTransform. This class
+exposes seven parameters: one for the scaling factor, three for the versor components and three for
+the translational components. This transform also allows the user to set a speciﬁc center of rotation.
+The center coordinates are not modiﬁed during the optimization performed in a registration process.
+Both the rotation and scaling operations are performed with respect to the center of rotation. The
+main features of this transform are summarized in Table 3.13.
+The scaling and rotational spaces are non-linear and do not behave like Vector spaces. This must be
+taken into account when selecting an optimizer to work with this transform and when ﬁne tuning the
+parameters of the optimizer.
+
+=== page 714 ===
+3.9. Transforms 271
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a 3D ro-
+tation, a 3D trans-
+lation and homoge-
+neous scaling. The
+scaling factor is spec-
+iﬁed by a scalar, the
+rotation is speciﬁed
+by a versor, and the
+translation is repre-
+sented by a vector.
+Users can also spec-
+ify the coordinates of
+the center of rotation,
+which is the same
+center used for scal-
+ing.
+7 The ﬁrst three
+parameters de-
+ﬁne the Versor,
+the next three
+parameters the
+translation in
+each dimension,
+and the last pa-
+rameter is the
+isotropic scaling
+factor.
+Only deﬁned for three-
+dimensional input and
+output spaces.
+Table 3.13: Characteristics of the Similarity3DTransform class.
+3.9.15 Rigid3DPerspectiveTransform
+The itk::Rigid3DPerspectiveTransform implements a rigid transformation in 3D space fol-
+lowed by a perspective projection. This transform is intended to be used in 3D/2D registration
+problems where a 3D object is projected onto a 2D plane. This is the case in Fluoroscopic images
+used for image-guided intervention, and it is also the case for classical radiography. Users must
+provide a value for the focal distance to be used during the computation of the perspective trans-
+form. This transform also allows users to set a speciﬁc center of rotation. The center coordinates
+are not modiﬁed during the optimization performed in a registration process. The main features of
+this transform are summarized in Table 3.14. This transform is also used when creating Digitally
+Reconstructed Radiographs (DRRs).
+The strategies for optimizing the parameters of this transform are the same ones used for optimiz-
+ing the VersorRigid3DTransform. In particular, you can use the same VersorRigid3DTranform-
+Optimizer in order to optimize the parameters of this class.
+3.9.16 AfﬁneTransform
+The itk::AffineTransform is one of the most popular transformations used for image registra-
+tion. Its main advantage comes from its representation as a linear transformation. The main features
+
+=== page 715 ===
+272 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a rigid
+3D transformation
+followed by a per-
+spective projection.
+The rotation is spec-
+iﬁed by a Versor,
+while the translation
+is represented by a
+Vector. Users can
+specify the coordi-
+nates of the center
+of rotation. They
+must specify a focal
+distance to be used
+for the perspective
+projection. The
+rotation center and
+the focal distance
+parameters are not
+modiﬁed during the
+optimization process.
+6 The ﬁrst three
+parameters deﬁne
+the Versor and
+the last three
+parameters the
+Translation in
+each dimension.
+Only deﬁned for three-
+dimensional input and
+two-dimensional output
+spaces. This is one of the
+few transforms where the
+input space has a different
+dimension from the output
+space.
+Table 3.14: Characteristics of the Rigid3DPerspectiveTransform class.
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents an afﬁne
+transform composed
+of rotation, scaling,
+shearing and transla-
+tion. The transform
+is speciﬁed by a N ×
+N matrix and a N × 1
+vector where N is the
+space dimension.
+(N + 1) × N The ﬁrst N × N
+parameters deﬁne
+the matrix in
+column-major
+order (where
+the column in-
+dex varies the
+fastest). The last
+N parameters
+deﬁne the trans-
+lations for each
+dimension.
+Only deﬁned when the input
+and output space have the
+same dimension.
+Table 3.15: Characteristics of the AfﬁneTransform class.
+
+=== page 716 ===
+3.9. Transforms 273
+of this transform are presented in Table 3.15.
+The set of AfﬁneTransform coefﬁcients can actually be represented in a vector space of dimension
+(N + 1) × N. This makes it possible for optimizers to be used appropriately on this search space.
+However, the high dimensionality of the search space also implies a high computational complexity
+of cost-function derivatives. The best compromise in the reduction of this computational time is to
+use the transform’s Jacobian in combination with the image gradient for computing the cost-function
+derivatives.
+The coefﬁcients of the N ×N matrix can represent rotations, anisotropic scaling and shearing. These
+coefﬁcients are usually of a very different dynamic range compared to the translation coefﬁcients.
+Coefﬁcients in the matrix tend to be in the range [−1 : 1], but are not restricted to this interval.
+Translation coefﬁcients, on the other hand, can be on the order of 10 to 100, and are basically
+related to the image size and pixel spacing.
+This difference in scale makes it necessary to take advantage of the functionality offered by the
+optimizers for rescaling the parameter space. This is particularly relevant for optimizers based on
+gradient descent approaches. This transform lets the user set an arbitrary center of rotation. The
+coordinates of the rotation center do not make part of the parameters array passed to the optimizer.
+Equation 3.14 illustrates the effect of applying the AfﬁneTransform to a point in 3D space.
+
+
+x′
+y′
+z′
+
+ =
+
+
+M00 M01 M02
+M10 M11 M12
+M20 M21 M22
+
+·
+
+
+x −Cx
+y −Cy
+z −Cz
+
+ +
+
+
+Tx +Cx
+Ty +Cy
+Tz +Cz
+
+ (3.14)
+A registration based on the afﬁne transform may be more effective when applied after simpler trans-
+formations have been used to remove the major components of misalignment. Otherwise it will
+incur an overwhelming computational cost. For example, using an afﬁne transform, the ﬁrst set of
+optimization iterations would typically focus on removing large translations. This task could instead
+be accomplished by a translation transform in a parameter space of size N instead of the (N +1)×N
+associated with the afﬁne transform.
+Tracking the evolution of a registration process that uses AfﬁneTransforms can be challenging, since
+it is difﬁcult to represent the coefﬁcients in a meaningful way. A simple printout of the transform
+coefﬁcients generally does not offer a clear picture of the current behavior and trend of the optimiza-
+tion. A better implementation uses the afﬁne transform to deform a wire-frame cube which is shown
+in a 3D visualization display.
+3.9.17 BSplineDeformableTransform
+The itk::BSplineDeformableTransform is designed to be used for solving deformable registra-
+tion problems. This transform is equivalent to generating a deformation ﬁeld where a deformation
+vector is assigned to every point in space. The deformation vectors are computed using BSpline in-
+terpolation from the deformation values of points located in a coarse grid, which is usually referred
+to as the BSpline grid.
+
+=== page 717 ===
+274 Chapter 3. Registration
+Behavior Number of
+Parameters
+Parameter Or-
+dering
+Restrictions
+Represents a free-
+form deformation
+by providing a de-
+formation ﬁeld from
+the interpolation of
+deformations in a
+coarse grid.
+M × N Where M is the
+number of nodes
+in the BSpline
+grid and N is the
+dimension of the
+space.
+Only deﬁned when the in-
+put and output space have
+the same dimension. This
+transform has the advantage
+of being able to compute de-
+formable registration. It also
+has the disadvantage of a
+very high-dimensional para-
+metric space, and therefore
+requiring long computation
+times.
+Table 3.16: Characteristics of the BSplineDeformableTransform class.
+The BSplineDeformableTransform is not ﬂexible enough to account for large rotations or shearing,
+or scaling differences. In order to compensate for this limitation, it provides the functionality of
+being composed with an arbitrary transform. This transform is known as the Bulk transform and it
+applied to points before they are mapped with the displacement ﬁeld.
+This transform does not provide functionality for mapping Vectors nor CovariantVectors—only
+Points can be mapped. This is because the variations of a vector under a deformable transform
+actually depend on the location of the vector in space. In other words, Vectors only make sense as
+the relative position between two points.
+The BSplineDeformableTransform has a very large number of parameters and therefore is well
+suited for the itk::LBFGSOptimizer and itk::LBFGSBOptimizer. The use of this transform
+was proposed in the following papers [52, 39, 40].
+3.9.18 KernelTransforms
+Kernel Transforms are a set of Transforms that are also suitable for performing deformable registra-
+tion. These transforms compute on-the-ﬂy the displacements corresponding to a deformation ﬁeld.
+The displacement values corresponding to every point in space are computed by interpolation from
+the vectors deﬁned by a set of Source Landmarks and a set of Target Landmarks.
+Several variations of these transforms are available in the toolkit. They differ in the type of interpo-
+lation kernel that is used when computing the deformation in a particular point of space. Note that
+these transforms are computationally expensive and that their numerical complexity is proportional
+to the number of landmarks and the space dimension.
+The following is the list of Transforms based on the KernelTransform.
+
+=== page 718 ===
+3.9. Transforms 275
+• itk::ElasticBodySplineKernelTransform
+• itk::ElasticBodyReciprocalSplineKernelTransform
+• itk::ThinPlateSplineKernelTransform
+• itk::ThinPlateR2LogRSplineKernelTransform
+• itk::VolumeSplineKernelTransform
+Details about the mathematical background of these transform can be found in the paper by Davis
+et. al [14] and the papers by Rohr et. al [50, 51].

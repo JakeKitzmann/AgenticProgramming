@@ -1,0 +1,919 @@
+
+=== page 650 ===
+3.6. Center Initialization 207
+them in order to verify the results presented here, and to eventually modify them for proﬁling your
+own registrations.
+Open Science is not just an abstract concept. Open Science is something to be practiced every day
+with the simple gesture of sharing information with your peers, and by providing all the tools that
+they need for replicating the results that you are reporting. In Open Science, the only bad results are
+those that can not be replicated5. Science is dead when people blindly trust authorities 6 instead of
+verifying their statements by performing their own experiments [47, 48].
+3.6 Center Initialization
+The ITK image coordinate origin is typically located in one of the image corners (see the Deﬁn-
+ing Origin and Spacing section of Book 1 for details). This results in counter-intuitive transform
+behavior when rotations and scaling are involved. Users tend to assume that rotations and scaling
+are performed around a ﬁxed point at the center of the image. In order to compensate for this dif-
+ference in expected interpretation, the concept of center of transform has been introduced into the
+toolkit. This parameter is generally a ﬁxed parameter that is not optimized during registration, so
+initialization is crucial to get efﬁcient and accurate results. The following sections describe the main
+characteristics and effects of initializing the center of a transform.
+3.6.1 Rigid Registration in 2D
+The source code for this section can be found in the ﬁle
+ImageRegistration5.cxx.
+This example illustrates the use of the itk::Euler2DTransform for performing rigid registration
+in 2D. The example code is for the most part identical to that presented in Section 3.2. The main
+difference is the use of the Euler2DTransform here instead of the itk::TranslationTransform.
+In addition to the headers included in previous examples, the following header must also be included.
+#include "itkEuler2DTransform.h"
+The transform type is instantiated using the code below. The only template parameter for this class
+is the representation type of the space coordinates.
+using TransformType = itk::Euler2DTransform<double>;
+In the Hello World! example, we used Fixed/Moving initial transforms to initialize the registration
+conﬁguration. That approach was good to get an intuition of the registration method, speciﬁcally
+5http://science.creativecommons.org/
+6For example: Reviewers of Scientiﬁc Journals.
+
+=== page 651 ===
+208 Chapter 3. Registration
+when we aim to run a multistage registration process, from which the output of each stage can be
+used to initialize the next registration stage.
+To get a better understanding of the registration process in such situations, consider an example of 3
+stages registration process that is started using an initial moving transform (Γmi). Multiple stages are
+handled by linking multiple instantiations of the itk::ImageRegistrationMethodv4 class. Inside
+the registration ﬁlter of the ﬁrst stage, the initial moving transform is added to an internal composite
+transform along with an updatable identity transform (Γu). Although the whole composite transform
+is used for metric evaluation, only the Γu is set to be updated by the optimizer at each iteration. The
+Γu will be considered as the output transform of the current stage when the optimization process is
+converged. This implies that the output of this stage does not include the initialization parameters,
+so we need to concatenate the output and the initialization transform into a composite transform to
+be considered as the ﬁnal transform of the ﬁrst registration stage.
+T1(x) = Γmi(Γstage1 (x))
+Consider that, as explained in section 3.3, the above transform is a mapping from the virtual domain
+(i.e. ﬁxed image space, when no ﬁxed initial transform) to the moving image space.
+Then, the result transform of the ﬁrst stage will be used as the initial moving transform for the second
+stage of the registration process, and this approach goes on until the last stage of the registration
+process.
+At the end of the registration process, the Γmi and the outputs of each stage can be concatenated into
+a ﬁnal composite transform that is considered to be the ﬁnal output of the whole registration process.
+I′ m(x) = Im(Γmi(Γstage1 (Γstage2(Γstage3 (x)))))
+The above approach is especially useful if individual stages are characterized by different types of
+transforms, e.g. when we run a rigid registration process that is proceeded by an afﬁne registration
+which is completed by a BSpline registration at the end.
+In addition to the above method, there is also a direct initialization method in which the initial
+transform will be optimized directly. In this way the initial transform will be modiﬁed during the
+registration process, so it can be used as the ﬁnal transform when the registration process is com-
+pleted. This direct approach is conceptually close to what was happening in ITKv3 registration.
+Using this method is very simple and efﬁcient when we have only one level of registration, which is
+the case in this example. Also, a good application of this initialization method in a multi-stage sce-
+nario is when two consequent stages have the same transform types, or at least the initial parameters
+can easily be inferred from the result of the previous stage, such as when a translation transform is
+followed by a rigid transform.
+The direct initialization approach is shown by the current example in which we try to initialize the
+parameters of the optimizable transform (Γu) directly.
+For this purpose, ﬁrst, the initial transform object is constructed below. This transform will be
+initialized, and its initial parameters will be used when the registration process starts.
+
+=== page 652 ===
+3.6. Center Initialization 209
+auto initialTransform = TransformType::New();
+In this example, the input images are taken from readers. The code below updates the readers in
+order to ensure that the image parameters (size, origin and spacing) are valid when used to initialize
+the transform. We intend to use the center of the ﬁxed image as the rotation center and then use the
+vector between the ﬁxed image center and the moving image center as the initial translation to be
+applied after the rotation.
+fixedImageReader->Update();
+movingImageReader->Update();
+The center of rotation is computed using the origin, size and spacing of the ﬁxed image.
+FixedImageType::Pointer fixedImage = fixedImageReader->GetOutput();
+const SpacingType fixedSpacing = fixedImage->GetSpacing();
+const OriginType fixedOrigin = fixedImage->GetOrigin();
+const RegionType fixedRegion = fixedImage->GetLargestPossibleRegion();
+const SizeType fixedSize = fixedRegion.GetSize();
+TransformType::InputPointType centerFixed;
+centerFixed[0] = fixedOrigin[0] + fixedSpacing[0] * fixedSize[0] / 2.0;
+centerFixed[1] = fixedOrigin[1] + fixedSpacing[1] * fixedSize[1] / 2.0;
+The center of the moving image is computed in a similar way.
+MovingImageType::Pointer movingImage = movingImageReader->GetOutput();
+const SpacingType movingSpacing = movingImage->GetSpacing();
+const OriginType movingOrigin = movingImage->GetOrigin();
+const RegionType movingRegion = movingImage->GetLargestPossibleRegion();
+const SizeType movingSize = movingRegion.GetSize();
+TransformType::InputPointType centerMoving;
+centerMoving[0] = movingOrigin[0] + movingSpacing[0] * movingSize[0] / 2.0;
+centerMoving[1] = movingOrigin[1] + movingSpacing[1] * movingSize[1] / 2.0;
+Then, we initialize the transform by passing the center of the ﬁxed image as the rotation center
+with the SetCenter() method. Also, the translation is set as the vector relating the center of
+the moving image to the center of the ﬁxed image. This last vector is passed with the method
+SetTranslation().
+
+=== page 653 ===
+210 Chapter 3. Registration
+initialTransform->SetCenter(centerFixed);
+initialTransform->SetTranslation(centerMoving - centerFixed);
+Let’s ﬁnally initialize the rotation with a zero angle.
+initialTransform->SetAngle(0.0);
+Now the current parameters of the initial transform will be set to a registration method, so they can
+be assigned to the Γu directly. Note that you should not confuse the following function with the
+SetMoving(Fixed)InitialTransform() methods that were used in Hello World! example.
+registration->SetInitialTransform(initialTransform);
+Keep in mind that the scale of units in rotation and translation is quite different. For example, here
+we know that the ﬁrst element of the parameters array corresponds to the angle that is measured in
+radians, while the other parameters correspond to the translations that are measured in millimeters,
+so a naive application of gradient descent optimizer will not produce a smooth change of parameters,
+because a similar change of δ to each parameter will produce a different magnitude of impact on
+the transform. As the result, we need “parameter scales” to customize the learning rate for each
+parameter. We can take advantage of the scaling functionality provided by the optimizers.
+In this example we use small factors in the scales associated with translations. However, for the
+transforms with larger parameters sets, it is not intuitive for a user to set the scales. Fortunately, a
+framework for automated estimation of parameter scales is provided by ITKv4 that will be discussed
+later in the example of section 3.8.
+using OptimizerScalesType = OptimizerType::ScalesType;
+OptimizerScalesType optimizerScales(
+initialTransform->GetNumberOfParameters());
+const double translationScale = 1.0 / 1000.0;
+optimizerScales[0] = 1.0;
+optimizerScales[1] = translationScale;
+optimizerScales[2] = translationScale;
+optimizer->SetScales(optimizerScales);
+Next we set the normal parameters of the optimization method. In this case we are using an
+itk::RegularStepGradientDescentOptimizerv4. Below, we deﬁne the optimization param-
+eters like the relaxation factor, learning rate (initial step length), minimal step length and number of
+iterations. These last two act as stopping criteria for the optimization.
+
+=== page 654 ===
+3.6. Center Initialization 211
+double initialStepLength = 0.1;
+optimizer->SetRelaxationFactor(0.6);
+optimizer->SetLearningRate(initialStepLength);
+optimizer->SetMinimumStepLength(0.001);
+optimizer->SetNumberOfIterations(200);
+Let’s execute this example over two of the images provided in Examples/Data:
+• BrainProtonDensitySliceBorder20.png
+• BrainProtonDensitySliceRotated10.png
+The second image is the result of intentionally rotating the ﬁrst image by 10 degrees around the
+geometrical center of the image. Both images have unit-spacing and are shown in Figure 3.14. The
+registration takes 17 iterations and produces the results:
+[0.177612, 0.00681015, 0.00396471]
+These results are interpreted as
+• Angle = 0.177612 radians
+• Translation = (0.00681015,0.00396471) millimeters
+As expected, these values match the misalignment intentionally introduced into the moving image
+quite well, since 10 degrees is about 0.174532 radians.
+Figure 3.15 shows from left to right the resampled moving image after registration, the difference
+between the ﬁxed and moving images before registration, and the difference between the ﬁxed and
+resampled moving image after registration. It can be seen from the last difference image that the
+rotational component has been solved but that a small centering misalignment persists.
+Figure 3.16 shows plots of the main output parameters produced from the registration process. This
+includes the metric values at every iteration, the angle values at every iteration, and the translation
+components of the transform as the registration progresses.
+Let’s now consider the case in which rotations and translations are present in the initial registration,
+as in the following pair of images:
+• BrainProtonDensitySliceBorder20.png
+
+=== page 655 ===
+212 Chapter 3. Registration
+Figure 3.14: Fixed and moving images are provided as input to the registration method using the Centered-
+Rigid2D transform.
+Figure 3.15: Resampled moving image (left). Differences between the ﬁxed and moving images, before (cen-
+ter) and after (right) registration using the Euler2D transform.
+
+=== page 656 ===
+3.6. Center Initialization 213
+ 0
+ 500
+ 1000
+ 1500
+ 2000
+ 2500
+ 0  2  4  6  8  10  12  14  16  18
+Square Differences Metric
+Iteration No.
+ 0.02
+ 0.04
+ 0.06
+ 0.08
+ 0.1
+ 0.12
+ 0.14
+ 0.16
+ 0.18
+ 0  2  4  6  8  10  12  14  16  18
+Rotation Angle (radians)
+Iteration No.
+-0.07
+-0.06
+-0.05
+-0.04
+-0.03
+-0.02
+-0.01
+ 0
+ 0.01
+ 0.02
+-0.05  0  0.05  0.1  0.15  0.2
+Y Translations (mm)
+X Translations (mm)
+Figure 3.16: Metric values, rotation angle and translations during registration with the Euler2D transform.
+• BrainProtonDensitySliceR10X13Y17.png
+The second image is the result of intentionally rotating the ﬁrst image by 10 degrees and then trans-
+lating it 13mm in X and 17mm in Y . Both images have unit-spacing and are shown in Figure 3.17.
+In order to accelerate convergence it is convenient to use a larger step length as shown here.
+optimizer->SetMaximumStepLength( 1.3 );
+The registration now takes 37 iterations and produces the following results:
+[0.174582, 13.0002, 16.0007]
+These parameters are interpreted as
+• Angle = 0.174582 radians
+• Translation = (13.0002,16.0007) millimeters
+These values approximately match the initial misalignment intentionally introduced into the moving
+image, since 10 degrees is about 0.174532 radians. The horizontal translation is well resolved while
+the vertical translation ends up being off by about one millimeter.
+Figure 3.18 shows the output of the registration. The rightmost image of this ﬁgure shows the
+difference between the ﬁxed image and the resampled moving image after registration.
+Figure 3.19 shows plots of the main output registration parameters when the rotation and translations
+are combined. These results include the metric values at every iteration, the angle values at every
+iteration, and the translation components of the registration as the registration converges. It can be
+seen from the smoothness of these plots that a larger step length could have been supported easily
+by the optimizer. You may want to modify this value in order to get a better idea of how to tune the
+parameters.
+
+=== page 657 ===
+214 Chapter 3. Registration
+Figure 3.17: Fixed and moving images provided as input to the registration method using the CenteredRigid2D
+transform.
+Figure 3.18: Resampled moving image (left). Differences between the ﬁxed and moving images, before (cen-
+ter) and after (right) registration with the CenteredRigid2D transform.
+
+=== page 658 ===
+3.6. Center Initialization 215
+ 0
+ 500
+ 1000
+ 1500
+ 2000
+ 2500
+ 3000
+ 3500
+ 4000
+ 4500
+ 0  5  10  15  20  25  30  35
+Square Differences Metric
+Iteration No.
+ 0
+ 0.05
+ 0.1
+ 0.15
+ 0.2
+ 0.25
+ 0.3
+ 0.35
+ 0.4
+ 0.45
+ 0.5
+ 0  5  10  15  20  25  30  35
+Rotation Angle (radians)
+Iteration No.
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+ 18
+ 0  2  4  6  8  10  12  14
+Y Translations (mm)
+X Translations (mm)
+Figure 3.19: Metric values, rotation angle and translations during the registration using the Euler2D transform
+on an image with rotation and translation mis-registration.
+3.6.2 Initializing with Image Moments
+The source code for this section can be found in the ﬁle
+ImageRegistration6.cxx.
+This example illustrates the use of the itk::Euler2DTransform for performing registration. The
+example code is for the most part identical to the one presented in Section 3.6.1. Even though
+this current example is done in 2D, the class itk::CenteredTransformInitializer is quite
+generic and could be used in other dimensions. The objective of the initializer class is to simplify
+the computation of the center of rotation and the translation required to initialize certain transforms
+such as the Euler2DTransform. The initializer accepts two images and a transform as inputs. The
+images are considered to be the ﬁxed and moving images of the registration problem, while the
+transform is the one used to register the images.
+The CenteredTransformInitializer supports two modes of operation. In the ﬁrst mode, the centers
+of the images are computed as space coordinates using the image origin, size and spacing. The
+center of the ﬁxed image is assigned as the rotational center of the transform while the vector going
+from the ﬁxed image center to the moving image center is passed as the initial translation of the
+transform. In the second mode, the image centers are not computed geometrically but by using
+the moments of the intensity gray levels. The center of mass of each image is computed using the
+helper class itk::ImageMomentsCalculator. The center of mass of the ﬁxed image is passed as
+the rotational center of the transform while the vector going from the ﬁxed image center of mass to
+the moving image center of mass is passed as the initial translation of the transform. This second
+mode of operation is quite convenient when the anatomical structures of interest are not centered
+in the image. In such cases the alignment of the centers of mass provides a better rough initial
+registration than the simple use of the geometrical centers. The validity of the initial registration
+should be questioned when the two images are acquired in different imaging modalities. In those
+cases, the center of mass of intensities in one modality does not necessarily match the center of mass
+of intensities in the other imaging modality.
+
+=== page 659 ===
+216 Chapter 3. Registration
+The following are the most relevant headers in this example.
+#include "itkEuler2DTransform.h"
+#include "itkCenteredTransformInitializer.h"
+The transform type is instantiated using the code below. The only template parameter of this class
+is the representation type of the space coordinates.
+using TransformType = itk::Euler2DTransform<double>;
+Like the previous section, a direct initialization method is used here. The transform object is con-
+structed below. This transform will be initialized, and its initial parameters will be considered as the
+parameters to be used when the registration process begins.
+auto transform = TransformType::New();
+The input images are taken from readers. It is not necessary to explicitly call Update() on the
+readers since the CenteredTransformInitializer class will do it as part of its initialization. The fol-
+lowing code instantiates the initializer. This class is templated over the ﬁxed and moving images
+type as well as the transform type. An initializer is then constructed by calling the New() method
+and assigning the result to a itk::SmartPointer.
+using TransformInitializerType =
+itk::CenteredTransformInitializer<TransformType,
+FixedImageType,
+MovingImageType>;
+auto initializer = TransformInitializerType::New();
+The initializer is now connected to the transform and to the ﬁxed and moving images.
+initializer->SetTransform(transform);
+initializer->SetFixedImage(fixedImageReader->GetOutput());
+initializer->SetMovingImage(movingImageReader->GetOutput());
+The use of the geometrical centers is selected by calling GeometryOn() while the use of center of
+mass is selected by calling MomentsOn(). Below we select the center of mass mode.
+initializer->MomentsOn();
+Finally, the computation of the center and translation is triggered by the InitializeTransform()
+method. The resulting values will be passed directly to the transform.
+
+=== page 660 ===
+3.6. Center Initialization 217
+initializer->InitializeTransform();
+The remaining parameters of the transform are initialized as before.
+transform->SetAngle(0.0);
+Now the initialized transform object will be set to the registration method, and the starting point of
+the registration is deﬁned by its initial parameters.
+If the InPlaceOn() method is called, this initialized transform will be the output transform object
+or “grafted” to the output. Otherwise, this “InitialTransform” will be deep-copied or “cloned” to the
+output.
+registration->SetInitialTransform(transform);
+registration->InPlaceOn();
+Since the registration ﬁlter has InPlace set, the transform object is grafted to the output and is
+updated by the registration method.
+Let’s execute this example over some of the images provided in Examples/Data, for example:
+• BrainProtonDensitySliceBorder20.png
+• BrainProtonDensitySliceR10X13Y17.png
+The second image is the result of intentionally rotating the ﬁrst image by 10 degrees around the
+geometric center and shifting it 13mm in X and 17mm in Y . Both images have unit-spacing and are
+shown in Figure 3.14. The registration takes 21 iterations and produces:
+[ 0.174527, 12.4528, 16.0766]
+These parameters are interpreted as
+• Angle = 0.174527 radians
+• Translation = (12.4528,16.0766) millimeters
+Note that the reported translation is not the translation of (13,17) that might be expected. The
+reason is that we used the center of mass (111.204,131.591) for the ﬁxed center, while the input
+was rotated about the geometric center (110.5,128.5). It is more illustrative in this case to take a
+look at the actual rotation matrix and offset resulting from the ﬁve parameters.
+
+=== page 661 ===
+218 Chapter 3. Registration
+TransformType::MatrixType matrix = transform->GetMatrix();
+TransformType::OffsetType offset = transform->GetOffset();
+std::cout << "Matrix = " << std::endl << matrix << std::endl;
+std::cout << "Offset = " << std::endl << offset << std::endl;
+Which produces the following output.
+Matrix =
+0.984809 -0.173642
+0.173642 0.984809
+Offset =
+[36.9919, -1.23402]
+This output illustrates how counter-intuitive the mix of center of rotation and translations can be.
+Figure 3.20 will clarify this situation. The ﬁgure shows the original image on the left. A rotation of
+10◦ around the center of the image is shown in the middle. The same rotation performed around the
+origin of coordinates is shown on the right. It can be seen here that changing the center of rotation
+introduces additional translations.
+Let’s analyze what happens to the center of the image that we just registered. Under the point of view
+of rotating 10◦ around the center and then applying a translation of (13mm,17mm). The image has
+a size of (221×257) pixels and unit spacing. Hence its center has coordinates (110.5,128.5). Since
+the rotation is done around this point, the center behaves as the ﬁxed point of the transformation and
+remains unchanged. Then with the (13mm,17mm) translation it is mapped to (123.5,145.5) which
+becomes its ﬁnal position.
+The matrix and offset that we obtained at the end of the registration indicate that this should be
+equivalent to a rotation of 10◦ around the origin, followed by a translation of (36.99,−1.23). Let’s
+compute this in detail. First the rotation of the image center by 10◦ around the origin will move
+the point (110.5,128.5) to (86.51,145.74). Now, applying a translation of (36.99,−1.23) maps this
+point to (123.50,144.50), which is very close to the result of our previous computation.
+It is unlikely that we could have chosen these translations as the initial guess, since we tend to think
+about images in a coordinate system whose origin is in the center of the image.
+This underscores the importance of using good initialization for the center for a transform ﬁxed
+parameter. By using either the center of geometry or center of mass for initialization the rotation
+and translation parameters may have a more intuitive interpretation than if only the optimization
+parameters of translation and rotation are initialized.
+Figure 3.22 shows the output of the registration. The image on the right of this ﬁgure shows the
+differences between the ﬁxed image and the resampled moving image after registration.
+Figure 3.23 plots the output parameters of the registration process. It includes the metric values at
+every iteration, the angle values at every iteration, and the values of the translation components as
+
+=== page 662 ===
+3.6. Center Initialization 219
+Original Image
+10
+20
+30
+40
+50
+60
+0
+0 10 20 30 40 50 0 10 20 30 40 50
+10
+20
+30
+40
+50
+60
+0
+0 10 20 30 40 50
+10
+20
+30
+40
+50
+60
+0
+10
+10
+Rotation around image center Rotation around origin
+Figure 3.20: Effect of changing the center of rotation.
+Figure 3.21: Fixed and moving images provided as input to the registration method using CenteredTrans-
+formInitializer.
+
+=== page 663 ===
+220 Chapter 3. Registration
+Figure 3.22: Resampled moving image (left). Differences between ﬁxed and moving images, before registration
+(center) and after registration (right) with the CenteredTransformInitializer.
+ 0
+ 200
+ 400
+ 600
+ 800
+ 1000
+ 1200
+ 1400
+ 1600
+ 0  5  10  15  20  25
+Square Differences Metric
+Iteration No.
+ 0
+ 0.02
+ 0.04
+ 0.06
+ 0.08
+ 0.1
+ 0.12
+ 0.14
+ 0.16
+ 0.18
+ 0  5  10  15  20  25
+Rotation Angle (radians)
+Iteration No.
+ 15.8
+ 15.85
+ 15.9
+ 15.95
+ 16
+ 16.05
+ 16.1
+ 12.3  12.35  12.4  12.45  12.5  12.55  12.6  12.65  12.7  12.75  12.8  12.85
+Y Translations (mm)
+X Translations (mm)
+Figure 3.23: Plots of the Metric, rotation angle, center of rotation and translations during the registration using
+CenteredTransformInitializer.
+
+=== page 664 ===
+3.6. Center Initialization 221
+the registration progresses. Note that this is the complementary translation as used in the transform,
+not the actual total translation that is used in the transform offset. We could modify the observer to
+print the total offset instead of printing the array of parameters. Let’s call that an exercise for the
+reader!
+3.6.3 Similarity Transform in 2D
+The source code for this section can be found in the ﬁle
+ImageRegistration7.cxx.
+This example illustrates the use of the itk::Similarity2DTransform class for performing reg-
+istration in 2D. The example code is for the most part identical to the code presented in Sec-
+tion 3.6.2. The main difference is the use of itk::Similarity2DTransform here rather than the
+itk::Euler2DTransform class.
+A similarity transform can be seen as a composition of rotations, translations and uniform (isotropic)
+scaling. It preserves angles and maps lines into lines. This transform is implemented in the toolkit
+as deriving from a rigid 2D transform and with a scale parameter added.
+When using this transform, attention should be paid to the fact that scaling and translations are not
+independent. In the same way that rotations can locally be seen as translations, scaling also results
+in local displacements. Scaling is performed in general with respect to the origin of coordinates.
+However, we already saw how ambiguous that could be in the case of rotations. For this reason,
+this transform also allows users to setup a speciﬁc center. This center is used both for rotation and
+scaling.
+In addition to the headers included in previous examples, here the following header must be included.
+#include "itkSimilarity2DTransform.h"
+The Transform class is instantiated using the code below. The only template parameter of this class
+is the representation type of the space coordinates.
+using TransformType = itk::Similarity2DTransform<double>;
+As before, the transform object is constructed and initialized before it is passed to the registration
+ﬁlter.
+auto transform = TransformType::New();
+In this example, we again use the helper class itk::CenteredTransformInitializer to compute
+a reasonable value for the initial center of rotation and scaling along with an initial translation.
+
+=== page 665 ===
+222 Chapter 3. Registration
+using TransformInitializerType =
+itk::CenteredTransformInitializer<TransformType,
+FixedImageType,
+MovingImageType>;
+auto initializer = TransformInitializerType::New();
+initializer->SetTransform(transform);
+initializer->SetFixedImage(fixedImageReader->GetOutput());
+initializer->SetMovingImage(movingImageReader->GetOutput());
+initializer->MomentsOn();
+initializer->InitializeTransform();
+The remaining parameters of the transform are initialized below.
+transform->SetScale(initialScale);
+transform->SetAngle(initialAngle);
+Now the initialized transform object will be set to the registration method, and its initial parameters
+are used to initialize the registration process.
+Also, by calling the InPlaceOn() method, this initialized transform will be the output transform
+object or “grafted” to the output of the registration process.
+registration->SetInitialTransform(transform);
+registration->InPlaceOn();
+Keeping in mind that the scale of units in scaling, rotation and translation are quite different, we take
+advantage of the scaling functionality provided by the optimizers. We know that the ﬁrst element of
+the parameters array corresponds to the scale factor, the second corresponds to the angle, third and
+fourth are the remaining translation. We use henceforth small factors in the scales associated with
+translations.
+using OptimizerScalesType = OptimizerType::ScalesType;
+OptimizerScalesType optimizerScales(transform->GetNumberOfParameters());
+const double translationScale = 1.0 / 100.0;
+optimizerScales[0] = 10.0;
+optimizerScales[1] = 1.0;
+optimizerScales[2] = translationScale;
+optimizerScales[3] = translationScale;
+optimizer->SetScales(optimizerScales);
+We also set the ordinary parameters of the optimization method. In this case we are using a
+
+=== page 666 ===
+3.6. Center Initialization 223
+itk::RegularStepGradientDescentOptimizerv4. Below we deﬁne the optimization parame-
+ters, i.e. initial learning rate (step length), minimal step length and number of iterations. The last
+two act as stopping criteria for the optimization.
+optimizer->SetLearningRate(steplength);
+optimizer->SetMinimumStepLength(0.0001);
+optimizer->SetNumberOfIterations(500);
+Let’s execute this example over some of the images provided in Examples/Data, for example:
+• BrainProtonDensitySliceBorder20.png
+• BrainProtonDensitySliceR10X13Y17S12.png
+The second image is the result of intentionally rotating the ﬁrst image by 10 degrees, scaling by
+1/1.2 and then translating by (−13,−17). Both images have unit-spacing and are shown in Figure
+3.24. The registration takes 53 iterations and produces:
+[0.833237, -0.174511, -12.8065, -12.7244 ]
+That are interpreted as
+• Scale factor = 0.833237
+• Angle = −0.174511 radians
+• Translation = (−12.8065,−12.7244) millimeters
+These values approximate the misalignment intentionally introduced into the moving image. Since
+10 degrees is about 0.174532 radians.
+Figure 3.25 shows the output of the registration. The right image shows the squared magnitude of
+pixel differences between the ﬁxed image and the resampled moving image.
+Figure 3.26 shows the plots of the main output parameters of the registration process. The metric
+values at every iteration are shown on the left. The rotation angle and scale factor values are shown
+in the two center plots while the translation components of the registration are presented in the plot
+on the right.
+3.6.4 Rigid Transform in 3D
+The source code for this section can be found in the ﬁle
+ImageRegistration8.cxx.
+
+=== page 667 ===
+224 Chapter 3. Registration
+Figure 3.24: Fixed and Moving image provided as input to the registration method using the Similarity2D
+transform.
+Figure 3.25: Resampled moving image (left). Differences between ﬁxed and moving images, before (center)
+and after (right) registration with the Similarity2D transform.
+
+=== page 668 ===
+3.6. Center Initialization 225
+ 0
+ 2000
+ 4000
+ 6000
+ 8000
+ 10000
+ 12000
+ 14000
+ 16000
+ 0  10  20  30  40  50  60
+Square Differences Metric
+Iteration No.
+-0.55
+-0.5
+-0.45
+-0.4
+-0.35
+-0.3
+-0.25
+-0.2
+-0.15
+-0.1
+ 0  10  20  30  40  50  60
+Rotation Angle (radians)
+Iteration No.
+ 0.5
+ 0.6
+ 0.7
+ 0.8
+ 0.9
+ 1
+ 1.1
+ 1.2
+ 0  10  20  30  40  50  60
+Scale Factor
+Iteration No.
+-14
+-13.8
+-13.6
+-13.4
+-13.2
+-13
+-12.8
+-12.6
+-13.1 -13 -12.9 -12.8 -12.7 -12.6 -12.5 -12.4 -12.3 -12.2 -12.1
+Y Translations (mm)
+X Translations (mm)
+Figure 3.26: Plots of the Metric, rotation angle, scale factor, and translations during the registration using
+Similarity2D transform.
+This example illustrates the use of the itk::VersorRigid3DTransform class for performing reg-
+istration of two 3D images. The class itk::CenteredTransformInitializer is used to initialize
+the center and translation of the transform. The case of rigid registration of 3D images is probably
+one of the most common uses of image registration.
+The following are the most relevant headers of this example.
+#include "itkVersorRigid3DTransform.h"
+#include "itkCenteredTransformInitializer.h"
+The parameter space of the VersorRigid3DTransform is not a vector space, because addition is
+not a closed operation in the space of versor components. Hence, we need to use Versor composi-
+tion operation to update the ﬁrst three components of the parameter array (rotation parameters), and
+Vector addition for updating the last three components of the parameters array (translation parame-
+ters) [24, 27].
+In the previous version of ITK, a special optimizer, itk::VersorRigid3DTransformOptimizer
+was needed for registration to deal with versor computations. Fortunately in ITKv4, the
+itk::RegularStepGradientDescentOptimizerv4 can be used for both vector and versor trans-
+form optimizations because, in the new registration framework, the task of updating parameters
+is delegated to the moving transform itself. The UpdateTransformParameters method is imple-
+mented in the itk::Transform class as a virtual function, and all the derived transform classes
+can have their own implementations of this function. Due to this fact, the updating function is re-
+implemented for versor transforms so it can handle versor composition of the rotation parameters.
+#include "itkRegularStepGradientDescentOptimizerv4.h"
+The Transform class is instantiated using the code below. The only template parameter to this class
+is the representation type of the space coordinates.
+
+=== page 669 ===
+226 Chapter 3. Registration
+using TransformType = itk::VersorRigid3DTransform<double>;
+The initial transform object is constructed below. This transform will be initialized, and its initial
+parameters will be used when the registration process starts.
+auto initialTransform = TransformType::New();
+The input images are taken from readers. It is not necessary here to explicitly call Update() on the
+readers since the itk::CenteredTransformInitializer will do it as part of its computations.
+The following code instantiates the type of the initializer. This class is templated over the ﬁxed and
+moving image types as well as the transform type. An initializer is then constructed by calling the
+New() method and assigning the result to a smart pointer.
+using TransformInitializerType =
+itk::CenteredTransformInitializer<TransformType,
+FixedImageType,
+MovingImageType>;
+auto initializer = TransformInitializerType::New();
+The initializer is now connected to the transform and to the ﬁxed and moving images.
+initializer->SetTransform(initialTransform);
+initializer->SetFixedImage(fixedImageReader->GetOutput());
+initializer->SetMovingImage(movingImageReader->GetOutput());
+The use of the geometrical centers is selected by calling GeometryOn() while the use of center of
+mass is selected by calling MomentsOn(). Below we select the center of mass mode.
+initializer->MomentsOn();
+Finally, the computation of the center and translation is triggered by the InitializeTransform()
+method. The resulting values will be passed directly to the transform.
+initializer->InitializeTransform();
+The rotation part of the transform is initialized using a itk::Versor which is simply a unit quater-
+nion. The VersorType can be obtained from the transform traits. The versor itself deﬁnes the type
+of the vector used to indicate the rotation axis. This trait can be extracted as VectorType. The
+following lines create a versor object and initialize its parameters by passing a rotation axis and an
+angle.
+
+=== page 670 ===
+3.6. Center Initialization 227
+using VersorType = TransformType::VersorType;
+using VectorType = VersorType::VectorType;
+VersorType rotation;
+VectorType axis;
+axis[0] = 0.0;
+axis[1] = 0.0;
+axis[2] = 1.0;
+constexpr double angle = 0;
+rotation.Set(axis, angle);
+initialTransform->SetRotation(rotation);
+Now the current initialized transform will be set to the registration method, so its initial parameters
+can be used to initialize the registration process.
+registration->SetInitialTransform(initialTransform);
+Let’s execute this example over some of the images available in the following website
+https://data.Kitware.com/#collection/57b5c9e58d777f126827f5a1/folder/57b769c08d777f10f269af3a
+Note that the images in this website are compressed in .tgz ﬁles. You should download these ﬁles
+and decompress them in your local system. After decompressing and extracting the ﬁles you could
+take a pair of volumes, for example the pair:
+• brainweb1e1a10f20.mha
+• brainweb1e1a10f20Rot10Tx15.mha
+The second image is the result of intentionally rotating the ﬁrst image by 10 degrees around the
+origin and shifting it 15mm in X.
+Also, instead of doing the above steps manually, you can turn on the following ﬂag in your build
+environment:
+ITK USE BRAINWEB DATA
+Then, the above data will be loaded to your local ITK build directory.
+The registration takes 21 iterations and produces:
+[7.2295e-05, -7.20626e-05, -0.0872168, 2.64765, -17.4626, -0.00147153]
+That are interpreted as
+• Versor = (7.2295e − 05,−7.20626e − 05,−0.0872168)
+• Translation = (2.64765,−17.4626,−0.00147153) millimeters
+
+=== page 671 ===
+228 Chapter 3. Registration
+This Versor is equivalent to a rotation of 9.98 degrees around the Z axis.
+Note that the reported translation is not the translation of (15.0,0.0,0.0) that we may be naively ex-
+pecting. The reason is that the VersorRigid3DTransform is applying the rotation around the cen-
+ter found by the CenteredTransformInitializer and then adding the translation vector shown
+above.
+It is more illustrative in this case to take a look at the actual rotation matrix and offset resulting from
+the 6 parameters.
+TransformType::MatrixType matrix = finalTransform->GetMatrix();
+TransformType::OffsetType offset = finalTransform->GetOffset();
+std::cout << "Matrix = " << std::endl << matrix << std::endl;
+std::cout << "Offset = " << std::endl << offset << std::endl;
+The output of this print statements is
+Matrix =
+0.984786 0.173769 -0.000156187
+-0.173769 0.984786 -0.000131469
+0.000130965 0.000156609 1
+Offset =
+[-15, 0.0189186, -0.0305439]
+From the rotation matrix it is possible to deduce that the rotation is happening in the X,Y plane and
+that the angle is on the order of arcsin(0.173769) which is very close to 10 degrees, as we expected.
+Figure 3.28 shows the output of the registration. The center image in this ﬁgure shows the differences
+between the ﬁxed image and the resampled moving image before the registration. The image on the
+right side presents the difference between the ﬁxed image and the resampled moving image after
+the registration has been performed. Note that these images are individual slices extracted from the
+actual volumes. For details, look at the source code of this example, where the ExtractImageFilter
+is used to extract a slice from the the center of each one of the volumes. One of the main purposes
+of this example is to illustrate that the toolkit can perform registration on images of any dimension.
+The only limitations are, as usual, the amount of memory available for the images and the amount
+of computation time that it will take to complete the optimization process.
+Figure 3.29 shows the plots of the main output parameters of the registration process. The Z com-
+ponent of the versor is plotted as an indication of how the rotation progresses. The X,Y translation
+components of the registration are plotted at every iteration too.
+Shell and Gnuplot scripts for generating the diagrams in Figure 3.29 are available in the
+ITKSoftwareGuide Git repository under the directory
+ITKSoftwareGuide/SoftwareGuide/Art.
+
+=== page 672 ===
+3.6. Center Initialization 229
+Figure 3.27: Fixed and moving image provided as input to the registration method using CenteredTransformIni-
+tializer.
+Figure 3.28: Resampled moving image (left). Differences between ﬁxed and moving images, before (center)
+and after (right) registration with the CenteredTransformInitializer.
+
+=== page 673 ===
+230 Chapter 3. Registration
+ 0
+ 500
+ 1000
+ 1500
+ 2000
+ 2500
+ 0  5  10  15  20
+Square Differences Metric
+Iteration No.
+-0.09
+-0.08
+-0.07
+-0.06
+-0.05
+-0.04
+-0.03
+-0.02
+-0.01
+ 0  5  10  15  20
+Z Versor Component
+Iteration No.
+-17.6
+-17.4
+-17.2
+-17
+-16.8
+-16.6
+-16.4
+-16.2
+-16
+-15.8
+ 2.3  2.35  2.4  2.45  2.5  2.55  2.6  2.65  2.7
+Y Translations (mm)
+X Translations (mm)
+Figure 3.29: Plots of the metric, rotation angle, center of rotation and translations during the registration using
+CenteredTransformInitializer.
+You are strongly encouraged to run the example code, since only in this way can you gain ﬁrst-hand
+experience with the behavior of the registration process. Once again, this is a simple reﬂection of
+the philosophy that we put forward in this book:
+If you can not replicate it, then it does not exist!
+We have seen enough published papers with pretty pictures, presenting results that in practice are
+impossible to replicate. That is vanity, not science.
+3.6.5 Centered Initialized Afﬁne Transform
+The source code for this section can be found in the ﬁle
+ImageRegistration9.cxx.
+This example illustrates the use of the itk::AffineTransform for performing registration in 2D.
+The example code is, for the most part, identical to that in 3.6.2. The main difference is the use of the
+AfﬁneTransform here instead of the itk::Euler2DTransform. We will focus on the most relevant
+changes in the current code and skip the basic elements already explained in previous examples.
+Let’s start by including the header ﬁle of the AfﬁneTransform.
+#include "itkAffineTransform.h"
+We then deﬁne the types of the images to be registered.
+constexpr unsigned int Dimension = 2;
+using PixelType = float;
+using FixedImageType = itk::Image<PixelType, Dimension>;
+using MovingImageType = itk::Image<PixelType, Dimension>;
+
+=== page 674 ===
+3.6. Center Initialization 231
+The transform type is instantiated using the code below. The template parameters of this class are
+the representation type of the space coordinates and the space dimension.
+using TransformType = itk::AffineTransform<double, Dimension>;
+The transform object is constructed below and is initialized before the registration process starts.
+auto transform = TransformType::New();
+In this example, we again use the itk::CenteredTransformInitializer helper class in order to
+compute reasonable values for the initial center of rotation and the translations. The initializer is set
+to use the center of mass of each image as the initial correspondence correction.
+using TransformInitializerType =
+itk::CenteredTransformInitializer<TransformType,
+FixedImageType,
+MovingImageType>;
+auto initializer = TransformInitializerType::New();
+initializer->SetTransform(transform);
+initializer->SetFixedImage(fixedImageReader->GetOutput());
+initializer->SetMovingImage(movingImageReader->GetOutput());
+initializer->MomentsOn();
+initializer->InitializeTransform();
+Now we pass the transform object to the registration ﬁlter, and it will be grafted to the output trans-
+form of the registration ﬁlter by updating its parameters during the the registration process.
+registration->SetInitialTransform(transform);
+registration->InPlaceOn();
+Keeping in mind that the scale of units in scaling, rotation and translation are quite different, we
+take advantage of the scaling functionality provided by the optimizers. We know that the ﬁrst N × N
+elements of the parameters array correspond to the rotation matrix factor, and the last N are the
+components of the translation to be applied after multiplication with the matrix is performed.
+using OptimizerScalesType = OptimizerType::ScalesType;
+OptimizerScalesType optimizerScales(transform->GetNumberOfParameters());
+optimizerScales[0] = 1.0;
+optimizerScales[1] = 1.0;
+optimizerScales[2] = 1.0;
+optimizerScales[3] = 1.0;
+optimizerScales[4] = translationScale;
+optimizerScales[5] = translationScale;
+optimizer->SetScales(optimizerScales);
+
+=== page 675 ===
+232 Chapter 3. Registration
+We also set the usual parameters of the optimization method. In this case we are using an
+itk::RegularStepGradientDescentOptimizerv4 as before. Below, we deﬁne the optimization
+parameters like learning rate (initial step length), minimum step length and number of iterations.
+These last two act as stopping criteria for the optimization.
+optimizer->SetLearningRate(steplength);
+optimizer->SetMinimumStepLength(0.0001);
+optimizer->SetNumberOfIterations(maxNumberOfIterations);
+Finally we trigger the execution of the registration method by calling the Update() method. The
+call is placed in a try/catch block in the case any exceptions are thrown.
+try
+{
+registration->Update();
+std::cout << "Optimizer stop condition: "
+<< registration->GetOptimizer()->GetStopConditionDescription()
+<< std::endl;
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+Once the optimization converges, we recover the parameters from the registration method. We can
+also recover the ﬁnal value of the metric with the GetValue() method and the ﬁnal number of
+iterations with the GetCurrentIteration() method.
+const TransformType::ParametersType finalParameters =
+registration->GetOutput()->Get()->GetParameters();
+const double finalRotationCenterX = transform->GetCenter()[0];
+const double finalRotationCenterY = transform->GetCenter()[1];
+const double finalTranslationX = finalParameters[4];
+const double finalTranslationY = finalParameters[5];
+const unsigned int numberOfIterations = optimizer->GetCurrentIteration();
+const double bestValue = optimizer->GetValue();
+Let’s execute this example over two of the images provided in Examples/Data:
+• BrainProtonDensitySliceBorder20.png
+• BrainProtonDensitySliceR10X13Y17.png

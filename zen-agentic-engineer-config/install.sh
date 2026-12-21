@@ -4,7 +4,6 @@
 #  - append `source <repo>/shell.zsh` to ~/.zshrc (if missing)
 #  - merge statusLine + hooks into ~/.claude/settings.json (preserving existing keys)
 #  - symlink slash commands from .claude/commands/ into ~/.claude/commands/
-#  - symlink skills from .claude/skills/ into ~/.claude/skills/
 
 set -euo pipefail
 
@@ -96,29 +95,6 @@ if [ -d "$REPO/.claude/commands" ]; then
   done
 fi
 
-# --- skills (each a directory with SKILL.md) ---
-mkdir -p "$HOME/.claude/skills"
-if [ -d "$REPO/.claude/skills" ]; then
-  shopt -s nullglob
-  for src in "$REPO"/.claude/skills/*/; do
-    src="${src%/}"
-    [ -f "$src/SKILL.md" ] || continue
-    name=$(basename "$src")
-    dst="$HOME/.claude/skills/$name"
-    if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
-      say "~/.claude/skills/$name already linked"
-    elif [ -e "$dst" ] || [ -L "$dst" ]; then
-      mv "$dst" "${dst}.bak.$(ts)"
-      ln -s "$src" "$dst"
-      warn "backed up existing ~/.claude/skills/$name; relinked"
-    else
-      ln -s "$src" "$dst"
-      say "symlinked ~/.claude/skills/$name -> $src"
-    fi
-  done
-fi
-chmod +x "$REPO"/.claude/skills/*/scripts/*.sh 2>/dev/null || true
-
 # --- clip symlink (stable path referenced by tmux.conf) ---
 mkdir -p "$HOME/.claude/bin"
 CLIP_SRC="$REPO/bin/clip"
@@ -140,5 +116,5 @@ Next steps:
   1. exec zsh                          # reload shell to pick up t/cwork + stty -ixon
   2. tmux source ~/.tmux.conf          # if tmux is already running
   3. t                                 # launch the 4-pane Claude workspace
-  4. Open a new Claude Code session    # status bar + /smell and /spec available
+  4. Open a new Claude Code session    # status bar + /smell command available
 EOF

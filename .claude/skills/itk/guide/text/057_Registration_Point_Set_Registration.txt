@@ -1,0 +1,235 @@
+
+=== page 786 ===
+3.17. Point Set Registration 343
+<< std::endl;
+}
+catch (const itk::ExceptionObject & exp)
+{
+std::cerr << "Exception caught ! " << std::endl;
+std::cerr << exp << std::endl;
+}
+The set of transform parameters resulting from the registration can be recovered with the
+GetLastTransformParameters() method. This method returns the array of transform parame-
+ters that should be interpreted according to the implementation of each transform. In our current
+example, the Euler2DTransform has three parameters: the rotation angle, the translation in x and the
+translation in y.
+RegistrationType::ParametersType finalParameters =
+registration->GetLastTransformParameters();
+std::cout << "Final Solution is : " << finalParameters << std::endl;
+The results are presented in Figure 3.58. The left side shows the evolution of the angle parameter as
+a function of iteration numbers, while the right side shows the (x,y) translation.
+3.17 Point Set Registration
+PointSet-to-PointSet registration is a common problem in medical image analysis. It usually arises
+in cases where landmarks are extracted from images and are used for establishing the spatial cor-
+respondence between the images. This type of registration can be considered to be the simplest
+case of feature-based registration. In general terms, feature-based registration is more efﬁcient than
+the intensity based method that we have presented so far. However, feature-base registration brings
+the new problem of identifying and extracting the features from the images, which is not a minor
+challenge.
+The two most common scenarios in PointSet to PointSet registration are
+• Two PointSets with the same number of points, and where each point in one set has a known
+correspondence to exactly one point in the second set.
+• Two PointSets without known correspondences between the points of one set and the points
+of the other. In this case the PointSets may have different numbers of points.
+The ﬁrst case can be solved with a closed form solution when we are dealing
+with a Rigid or an Afﬁne Transform [26]. This is done in ITK with the class
+
+=== page 787 ===
+344 Chapter 3. Registration
+Iteration No.
+2
+4
+6
+8
+10
+12
+14
+0 50 100 150 200 250 300 350 400
+Rotation Angle (degrees)
+0
+Translation X (mm)
+−20
+−15
+−10
+−5
+0
+5
+0 5 10 15 20 25 30
+Translation Y (mm)
+−25
+Figure 3.58: Plots of the angle and translation parameters for a registration process between an spatial object
+and an image.
+
+=== page 788 ===
+3.17. Point Set Registration 345
+itk::LandmarkBasedTransformInitializer. If we are interested in a deformable Transforma-
+tion then the problem can be solved with the itk::KernelTransform family of classes, which
+includes Thin Plate Splines among others [51]. In both circumstances, the availability o f correspon-
+dences between the points make possible to apply a straight forward solution to the problem.
+The classical algorithm for performing PointSet to PointSet registration is the Iterative Closest Point
+(ICP) algorithm. The following examples illustrate how this can be used in ITK.
+3.17.1 Point Set Registration in 2D
+The source code for this section can be found in the ﬁle
+IterativeClosestPoint1.cxx.
+This example illustrates how to perform Iterative Closest Point (ICP) registration in ITK. The main
+class featured in this section is the itk::EuclideanDistancePointMetric.
+The ﬁrst step is to include the relevant headers.
+#include "itkTranslationTransform.h"
+#include "itkEuclideanDistancePointMetric.h"
+#include "itkLevenbergMarquardtOptimizer.h"
+#include "itkPointSetToPointSetRegistrationMethod.h"
+Next, deﬁne the necessary types for the ﬁxed and moving pointsets and point containers.
+constexpr unsigned int Dimension = 2;
+using PointSetType = itk::PointSet<float, Dimension>;
+auto fixedPointSet = PointSetType::New();
+auto movingPointSet = PointSetType::New();
+using PointType = PointSetType::PointType;
+using PointsContainer = PointSetType::PointsContainer;
+auto fixedPointContainer = PointsContainer::New();
+auto movingPointContainer = PointsContainer::New();
+PointType fixedPoint;
+PointType movingPoint;
+After the points are read in from ﬁles, set up the metric type.
+using MetricType =
+itk::EuclideanDistancePointMetric<PointSetType, PointSetType>;
+auto metric = MetricType::New();
+
+=== page 789 ===
+346 Chapter 3. Registration
+Now, setup the transform, optimizers, and registration method using the point set types deﬁned
+earlier.
+using TransformType = itk::TranslationTransform<double, Dimension>;
+auto transform = TransformType::New();
+// Optimizer Type
+using OptimizerType = itk::LevenbergMarquardtOptimizer;
+auto optimizer = OptimizerType::New();
+optimizer->SetUseCostFunctionGradient(false);
+// Registration Method
+using RegistrationType =
+itk::PointSetToPointSetRegistrationMethod<PointSetType, PointSetType>;
+auto registration = RegistrationType::New();
+// Scale the translation components of the Transform in the Optimizer
+OptimizerType::ScalesType scales(transform->GetNumberOfParameters());
+scales.Fill(0.01);
+Next we setup the convergence criteria, and other properties required by the optimizer.
+unsigned long numberOfIterations = 100;
+double gradientTolerance = 1e-5; // convergence criterion
+double valueTolerance = 1e-5; // convergence criterion
+double epsilonFunction = 1e-6; // convergence criterion
+optimizer->SetScales(scales);
+optimizer->SetNumberOfIterations(numberOfIterations);
+optimizer->SetValueTolerance(valueTolerance);
+optimizer->SetGradientTolerance(gradientTolerance);
+optimizer->SetEpsilonFunction(epsilonFunction);
+In this case we start from an identity transform, but in reality the user will usually be able to provide
+a better guess than this.
+transform->SetIdentity();
+Finally, connect all the components required for the registration, and an observer.
+registration->SetMetric(metric);
+registration->SetOptimizer(optimizer);
+registration->SetTransform(transform);
+registration->SetFixedPointSet(fixedPointSet);
+
+=== page 790 ===
+3.17. Point Set Registration 347
+registration->SetMovingPointSet(movingPointSet);
+// Connect an observer
+auto observer = CommandIterationUpdate::New();
+optimizer->AddObserver(itk::IterationEvent(), observer);
+3.17.2 Point Set Registration in 3D
+The source code for this section can be found in the ﬁle
+IterativeClosestPoint2.cxx.
+This example illustrates how to perform Iterative Closest Point (ICP) registration in ITK using sets
+of 3D points.
+The ﬁrst step is to include the relevant headers.
+#include "itkEuler3DTransform.h"
+#include "itkEuclideanDistancePointMetric.h"
+#include "itkLevenbergMarquardtOptimizer.h"
+#include "itkPointSetToPointSetRegistrationMethod.h"
+#include <iostream>
+#include <fstream>
+First, deﬁne the necessary types for the moving and ﬁxed point sets.
+using PointSetType = itk::PointSet<float, Dimension>;
+auto fixedPointSet = PointSetType::New();
+auto movingPointSet = PointSetType::New();
+using PointType = PointSetType::PointType;
+using PointsContainer = PointSetType::PointsContainer;
+auto fixedPointContainer = PointsContainer::New();
+auto movingPointContainer = PointsContainer::New();
+PointType fixedPoint;
+PointType movingPoint;
+After the points are read in from ﬁles, setup the metric to be used later by the registration.
+using MetricType =
+itk::EuclideanDistancePointMetric<PointSetType, PointSetType>;
+auto metric = MetricType::New();
+
+=== page 791 ===
+348 Chapter 3. Registration
+Next, setup the transform, optimizers, and registration.
+using TransformType = itk::Euler3DTransform<double>;
+auto transform = TransformType::New();
+// Optimizer Type
+using OptimizerType = itk::LevenbergMarquardtOptimizer;
+auto optimizer = OptimizerType::New();
+optimizer->SetUseCostFunctionGradient(false);
+// Registration Method
+using RegistrationType =
+itk::PointSetToPointSetRegistrationMethod<PointSetType, PointSetType>;
+auto registration = RegistrationType::New();
+Scale the translation components of the Transform in the Optimizer
+OptimizerType::ScalesType scales(transform->GetNumberOfParameters());
+Next, set the scales and ranges for translations and rotations in the transform. Also, set the conver-
+gence criteria and number of iterations to be used by the optimizer.
+constexpr double translationScale = 1000.0; // dynamic range of translations
+constexpr double rotationScale = 1.0; // dynamic range of rotations
+scales[0] = 1.0 / rotationScale;
+scales[1] = 1.0 / rotationScale;
+scales[2] = 1.0 / rotationScale;
+scales[3] = 1.0 / translationScale;
+scales[4] = 1.0 / translationScale;
+scales[5] = 1.0 / translationScale;
+unsigned long numberOfIterations = 2000;
+double gradientTolerance = 1e-4; // convergence criterion
+double valueTolerance = 1e-4; // convergence criterion
+double epsilonFunction = 1e-5; // convergence criterion
+optimizer->SetScales(scales);
+optimizer->SetNumberOfIterations(numberOfIterations);
+optimizer->SetValueTolerance(valueTolerance);
+optimizer->SetGradientTolerance(gradientTolerance);
+optimizer->SetEpsilonFunction(epsilonFunction);
+Here we start with an identity transform, although the user will usually be able to provide a better
+
+=== page 792 ===
+3.17. Point Set Registration 349
+guess than this.
+transform->SetIdentity();
+Connect all the components required for the registration.
+registration->SetMetric(metric);
+registration->SetOptimizer(optimizer);
+registration->SetTransform(transform);
+registration->SetFixedPointSet(fixedPointSet);
+registration->SetMovingPointSet(movingPointSet);
+3.17.3 Point Set to Distance Map Metric
+The source code for this section can be found in the ﬁle
+IterativeClosestPoint3.cxx.
+This example illustrates how to perform Iterative Closest Point (ICP) registration in ITK using a
+DistanceMap in order to increase the performance. There is of course a trade-off between the time
+needed for computing the DistanceMap and the time saved by its repeated use during the iterative
+computation of the point-to-point distances. It is then necessary in practice to ponder both factors.
+itk::EuclideanDistancePointMetric.
+The ﬁrst step is to include the relevant headers.
+#include "itkTranslationTransform.h"
+#include "itkEuclideanDistancePointMetric.h"
+#include "itkLevenbergMarquardtOptimizer.h"
+#include "itkPointSetToPointSetRegistrationMethod.h"
+#include "itkDanielssonDistanceMapImageFilter.h"
+#include "itkPointSetToImageFilter.h"
+#include <iostream>
+#include <fstream>
+Next, deﬁne the necessary types for the ﬁxed and moving point sets.
+using PointSetType = itk::PointSet<float, Dimension>;
+auto fixedPointSet = PointSetType::New();
+auto movingPointSet = PointSetType::New();
+using PointType = PointSetType::PointType;
+using PointsContainer = PointSetType::PointsContainer;
+auto fixedPointContainer = PointsContainer::New();

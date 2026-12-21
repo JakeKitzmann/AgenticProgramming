@@ -1,0 +1,170 @@
+
+=== page 498 ===
+CHAPTER
+TWO
+FILTERING
+This chapter introduces the most commonly used ﬁlters found in the toolkit. Most of these ﬁlters are
+intended to process images. They will accept one or more images as input and will produce one or
+more images as output. ITK is based on a data pipeline architecture in which the output of one ﬁlter
+is passed as input to another ﬁlter. (See the Data Processing Pipeline section in Book 1 for more
+information.)
+2.1 Thresholding
+The thresholding operation is used to change or identify pixel values based on specifying one or more
+values (called the threshold value). The following sections describe how to perform thresholding
+operations using ITK.
+2.1.1 Binary Thresholding
+The source code for this section can be found in the ﬁle
+BinaryThresholdImageFilter.cxx.
+This example illustrates the use of the binary threshold image ﬁlter. This ﬁlter is used to trans-
+form an image into a binary image by changing the pixel values according to the rule illustrated in
+Figure 2.1. The user deﬁnes two thresholds—Upper and Lower—and two intensity values—Inside
+and Outside. For each pixel in the input image, the value of the pixel is compared with the lower
+and upper thresholds. If the pixel value is inside the range deﬁned by [Lower,Upper] the output
+pixel is assigned the InsideValue. Otherwise the output pixels are assigned to the OutsideValue.
+Thresholding is commonly applied as the last operation of a segmentation pipeline.
+The ﬁrst step required to use the itk::BinaryThresholdImageFilter is to include its header ﬁle.
+
+=== page 499 ===
+56 Chapter 2. Filtering
+Threshold
+Upper
+Threshold
+Output
+Intensity
+Input
+Intensity
+Outside
+Value
+Inside
+Value
+Lower
+Figure 2.1: Transfer function of the BinaryThresholdImageFilter.
+#include "itkBinaryThresholdImageFilter.h"
+The next step is to decide which pixel types to use for the input and output images.
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned char;
+The input and output image types are now deﬁned using their respective pixel types and dimensions.
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type can be instantiated using the input and output image types deﬁned above.
+using FilterType =
+itk::BinaryThresholdImageFilter<InputImageType, OutputImageType>;
+An itk::ImageFileReader class is also instantiated in order to read image data from a ﬁle. (See
+Section 1 on page 1 for more information about reading and writing data.)
+using ReaderType = itk::ImageFileReader<InputImageType>;
+An itk::ImageFileWriter is instantiated in order to write the output image to a ﬁle.
+
+=== page 500 ===
+2.1. Thresholding 57
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+Both the ﬁlter and the reader are created by invoking their New() methods and assigning the result
+to itk::SmartPointers.
+auto reader = ReaderType::New();
+auto filter = FilterType::New();
+The image obtained with the reader is passed as input to the BinaryThresholdImageFilter.
+filter->SetInput(reader->GetOutput());
+The method SetOutsideValue() deﬁnes the intensity value to be assigned to those pixels
+whose intensities are outside the range deﬁned by the lower and upper thresholds. The method
+SetInsideValue() deﬁnes the intensity value to be assigned to pixels with intensities falling in-
+side the threshold range.
+filter->SetOutsideValue(outsideValue);
+filter->SetInsideValue(insideValue);
+The methods SetLowerThreshold() and SetUpperThreshold() deﬁne the range of the input
+image intensities that will be transformed into the InsideValue. Note that the lower and upper
+thresholds are values of the type of the input image pixels, while the inside and outside values are of
+the type of the output image pixels.
+filter->SetLowerThreshold(lowerThreshold);
+filter->SetUpperThreshold(upperThreshold);
+The execution of the ﬁlter is triggered by invoking the Update() method. If the ﬁlter’s output
+has been passed as input to subsequent ﬁlters, the Update() call on any downstream ﬁlters in the
+pipeline will indirectly trigger the update of this ﬁlter.
+filter->Update();
+Figure 2.2 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. This
+ﬁgure shows the limitations of the ﬁlter for performing segmentation by itself. These limitations are
+particularly noticeable in noisy images and in images lacking spatial uniformity as is the case with
+MRI due to ﬁeld bias.
+The following classes provide similar functionality:
+• itk::ThresholdImageFilter
+
+=== page 501 ===
+58 Chapter 2. Filtering
+Figure 2.2: Effect of the BinaryThresholdImageFilter on a slice from a MRI proton density image of the brain.
+2.1.2 General Thresholding
+The source code for this section can be found in the ﬁle
+ThresholdImageFilter.cxx.
+This example illustrates the use of the itk::ThresholdImageFilter. This ﬁlter can be used to
+transform the intensity levels of an image in three different ways.
+• First, the user can deﬁne a single threshold. Any pixels with values below this threshold will
+be replaced by a user deﬁned value, called here the OutsideValue. Pixels with values above
+the threshold remain unchanged. This type of thresholding is illustrated in Figure 2.3.
+• Second, the user can deﬁne a particular threshold such that all the pixels with values above
+the threshold will be replaced by the OutsideValue. Pixels with values below the threshold
+remain unchanged. This is illustrated in Figure 2.4.
+• Third, the user can provide two thresholds. All the pixels with intensity values inside the
+range deﬁned by the two thresholds will remain unchanged. Pixels with values outside this
+range will be assigned to the OutsideValue. This is illustrated in Figure 2.5.
+The following methods choose among the three operating modes of the ﬁlter.
+• ThresholdBelow()
+
+=== page 502 ===
+2.1. Thresholding 59
+Value
+Output
+Intensity
+Input
+Intensity
+Threshold
+Below
+Unchanged
+Intensities
+Outside
+Figure 2.3: ThresholdImageFilter using the threshold-below mode.
+Intensity
+Input
+Intensity
+Unchanged
+Intensities
+Threshold
+Above
+Outside
+Value
+Output
+Figure 2.4: ThresholdImageFilter using the threshold-above mode.
+Value
+Output
+Intensity
+Lower
+Threshold
+Unchanged
+Intensities
+Upper
+Threshold
+Input
+Intensity
+Outside
+Figure 2.5: ThresholdImageFilter using the threshold-outside mode.
+
+=== page 503 ===
+60 Chapter 2. Filtering
+• ThresholdAbove()
+• ThresholdOutside()
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkThresholdImageFilter.h"
+Then we must decide what pixel type to use for the image. This ﬁlter is templated over a single
+image type because the algorithm only modiﬁes pixel values outside the speciﬁed range, passing the
+rest through unchanged.
+using PixelType = unsigned char;
+The image is deﬁned using the pixel type and the dimension.
+using ImageType = itk::Image<PixelType, 2>;
+The ﬁlter can be instantiated using the image type deﬁned above.
+using FilterType = itk::ThresholdImageFilter<ImageType>;
+An itk::ImageFileReader class is also instantiated in order to read image data from a ﬁle.
+using ReaderType = itk::ImageFileReader<ImageType>;
+An itk::ImageFileWriter is instantiated in order to write the output image to a ﬁle.
+using WriterType = itk::ImageFileWriter<ImageType>;
+Both the ﬁlter and the reader are created by invoking their New() methods and assigning the result
+to SmartPointers.
+auto reader = ReaderType::New();
+auto filter = FilterType::New();
+The image obtained with the reader is passed as input to the itk::ThresholdImageFilter.
+filter->SetInput(reader->GetOutput());

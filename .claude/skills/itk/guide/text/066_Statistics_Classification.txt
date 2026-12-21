@@ -1,0 +1,2273 @@
+
+=== page 943 ===
+500 Chapter 5. Statistics
+double MutualInformation = Entropy1 + Entropy2 - JointEntropy;
+or Normalized Mutual Information, where the value of Mutual Information is divided by the mean
+entropy of the input images.
+double NormalizedMutualInformation1 =
+2.0 * MutualInformation / (Entropy1 + Entropy2);
+A second form of Normalized Mutual Information has been deﬁned as the mean entropy of the two
+images divided by their joint entropy.
+double NormalizedMutualInformation2 = (Entropy1 + Entropy2) / JointEntropy;
+You probably will ﬁnd very interesting how the value of Mutual Information is strongly dependent
+on the number of bins over which the histogram is deﬁned.
+5.4 Classiﬁcation
+In statistical classiﬁcation, each object is represented by d features (a measurement vector), and
+the goal of classiﬁcation becomes ﬁnding compact and disjoint regions (decision regions[18]) for
+classes in a d-dimensional feature space. Such decision regions are deﬁned by decision rules that
+are known or can be trained. The simplest conﬁguration of a classiﬁcation consists of a decision
+rule and multiple membership functions; each membership function represents a class. Figure 5.3
+illustrates this general framework.
+Membership function
+Membership function A priori knowledge
+Measurement vector
+Decision Rule
+Membership score
+Class label
+Membership function
+Figure 5.3: Simple conceptual classiﬁer.
+This framework closely follows that of Duda and Hart[18]. The classiﬁcation process can be de-
+scribed as follows:
+1. A measurement vector is input to each membership function.
+
+=== page 944 ===
+5.4. Classiﬁcation 501
+Classifier
+Membership scores
+Parameter Estimation
+parameters
+Decision Rule
+Membership Function Membership Function
+Parameter Estimation
+Sample (Test)
+MembershipSample
+Figure 5.4: Statistical classiﬁcation framework.
+2. Membership functions feed the membership scores to the decision rule.
+3. A decision rule compares the membership scores and returns a class label.
+This simple conﬁguration can be used to formulated various classiﬁcation tasks by using different
+membership functions and incorporating task speciﬁc requirements and prior knowledge into the
+decision rule. For example, instead of using probability density functions as membership func-
+tions, through distance functions and a minimum value decision rule (which assigns a class from
+the distance function that returns the smallest value) users can achieve a least squared error clas-
+siﬁer. As another example, users can add a rejection scheme to the decision rule so that even in a
+situation where the membership scores suggest a “winner”, a measurement vector can be ﬂagged as
+ill-deﬁned. Such a rejection scheme can avoid risks of assigning a class label without a proper win
+margin.
+5.4.1 k-d Tree Based k-Means Clustering
+The source code for this section can be found in the ﬁle
+KdTreeBasedKMeansClustering.cxx.
+K-means clustering is a popular clustering algorithm because it is simple and usually converges to a
+reasonable solution. The k-means algorithm works as follows:
+1. Obtains the initial k means input from the user.
+2. Assigns each measurement vector in a sample container to its closest mean among the k
+number of means (i.e., update the membership of each measurement vectors to the nearest
+
+=== page 945 ===
+502 Chapter 5. Statistics
+of the k clusters).
+3. Calculates each cluster’s mean from the newly assigned measurement vectors (updates the
+centroid (mean) of k clusters).
+4. Repeats step 2 and step 3 until it meets the termination criteria.
+The most common termination criterion is that if there is no measurement vector that changes its
+cluster membership from the previous iteration, then the algorithm stops.
+The itk::Statistics::KdTreeBasedKmeansEstimator is a variation of this logic. The k-means
+clustering algorithm is computationally very expensive because it has to recalculate the mean at each
+iteration. To update the mean values, we have to calculate the distance between k means and each
+and every measurement vector. To reduce the computational burden, the KdTreeBasedKmeansEs-
+timator uses a special data structure: the k-d tree ( itk::Statistics::KdTree) with additional
+information. The additional information includes the number and the vector sum of measurement
+vectors under each node under the tree architecture.
+With such additional information and the k-d tree data structure, we can reduce the computational
+cost of the distance calculation and means. Instead of calculating each measurement vector and k
+means, we can simply compare each node of the k-d tree and the k means. This idea of utilizing a
+k-d tree can be found in multiple articles [2] [44] [28]. Our implementation of this scheme follows
+the article by the Kanungo et al [28].
+We use the itk::Statistics::ListSample as the input sample, the itk::Vector as the mea-
+surement vector. The following code snippet includes their header ﬁles.
+#include "itkVector.h"
+#include "itkListSample.h"
+Since our k-means algorithm requires a itk::Statistics::KdTree object as an in-
+put, we include the KdTree class header ﬁle. As mentioned above, we need a
+k-d tree with the vector sum and the number of measurement vectors. There-
+fore we use the itk::Statistics::WeightedCentroidKdTreeGenerator instead of the
+itk::Statistics::KdTreeGenerator that generate a k-d tree without such additional informa-
+tion.
+#include "itkKdTree.h"
+#include "itkWeightedCentroidKdTreeGenerator.h"
+The KdTreeBasedKmeansEstimator class is the implementation of the k-means algorithm. It does
+not create k clusters. Instead, it returns the mean estimates for the k clusters.
+#include "itkKdTreeBasedKmeansEstimator.h"
+
+=== page 946 ===
+5.4. Classiﬁcation 503
+To generate the clusters, we must create k instances of
+itk::Statistics::DistanceToCentroidMembershipFunction function as the
+membership functions for each cluster and plug that—along with a sample—
+into an itk::Statistics::SampleClassifierFilter object to get a
+itk::Statistics::MembershipSample that stores pairs of measurement vectors and their
+associated class labels (k labels).
+#include "itkMinimumDecisionRule.h"
+#include "itkSampleClassifierFilter.h"
+We will ﬁll the sample with random variables from two normal distribution using the
+itk::Statistics::NormalVariateGenerator.
+#include "itkNormalVariateGenerator.h"
+Since the NormalVariateGenerator class only supports 1-D, we deﬁne our measurement vector
+type as one component vector. We then, create a ListSample object for data inputs. Each measure-
+ment vector is of length 1. We set this using the SetMeasurementVectorSize() method.
+using MeasurementVectorType = itk::Vector<double, 1>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(1);
+The following code snippet creates a NormalVariateGenerator object. Since the random variable
+generator returns values according to the standard normal distribution (The mean is zero, and the
+standard deviation is one), before pushing random values into the sample, we change the mean
+and standard deviation. We want two normal (Gaussian) distribution data. We have two for loops.
+Each for loop uses different mean and standard deviation. Before we ﬁll the sample with the sec-
+ond distribution data, we call Initialize(random seed) method, to recreate the pool of random
+variables in the normalGenerator.
+To see the probability density plots from the two distribution, refer to the Figure 5.5.
+using NormalGeneratorType = itk::Statistics::NormalVariateGenerator;
+auto normalGenerator = NormalGeneratorType::New();
+normalGenerator->Initialize(101);
+MeasurementVectorType mv;
+double mean = 100;
+double standardDeviation = 30;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv[0] = (normalGenerator->GetVariate() * standardDeviation) + mean;
+sample->PushBack(mv);
+
+=== page 947 ===
+504 Chapter 5. Statistics
+Figure 5.5: Two normal distributions’ probability density plot (The means are 100 and 200, and the standard
+deviation is 30 )
+}
+normalGenerator->Initialize(3024);
+mean = 200;
+standardDeviation = 30;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv[0] = (normalGenerator->GetVariate() * standardDeviation) + mean;
+sample->PushBack(mv);
+}
+We create a k-d tree. To see the details on the k-d tree generation, see the Section 5.1.7.
+using TreeGeneratorType =
+itk::Statistics::WeightedCentroidKdTreeGenerator<SampleType>;
+auto treeGenerator = TreeGeneratorType::New();
+treeGenerator->SetSample(sample);
+treeGenerator->SetBucketSize(16);
+treeGenerator->Update();
+Once we have the k-d tree, it is a simple procedure to produce k mean estimates.
+
+=== page 948 ===
+5.4. Classiﬁcation 505
+We create the KdTreeBasedKmeansEstimator. Then, we provide the initial mean values using the
+SetParameters(). Since we are dealing with two normal distribution in a 1-D space, the size of
+the mean value array is two. The ﬁrst element is the ﬁrst mean value, and the second is the second
+mean value. If we used two normal distributions in a 2-D space, the size of array would be four, and
+the ﬁrst two elements would be the two components of the ﬁrst normal distribution’s mean vector.
+We plug-in the k-d tree using the SetKdTree().
+The remaining two methods specify the termination condition. The estimation process stops when
+the number of iterations reaches the maximum iteration value set by the SetMaximumIteration(),
+or the distances between the newly calculated mean (centroid) values and previous ones are within
+the threshold set by the SetCentroidPositionChangesThreshold(). The ﬁnal step is to call the
+StartOptimization() method.
+The for loop will print out the mean estimates from the estimation process.
+using TreeType = TreeGeneratorType::KdTreeType;
+using EstimatorType = itk::Statistics::KdTreeBasedKmeansEstimator<TreeType>;
+auto estimator = EstimatorType::New();
+EstimatorType::ParametersType initialMeans(2);
+initialMeans[0] = 0.0;
+initialMeans[1] = 0.0;
+estimator->SetParameters(initialMeans);
+estimator->SetKdTree(treeGenerator->GetOutput());
+estimator->SetMaximumIteration(200);
+estimator->SetCentroidPositionChangesThreshold(0.0);
+estimator->StartOptimization();
+EstimatorType::ParametersType estimatedMeans = estimator->GetParameters();
+for (unsigned int i = 0; i < 2; ++i)
+{
+std::cout << "cluster[" << i << "] " << std::endl;
+std::cout << " estimated mean : " << estimatedMeans[i] << std::endl;
+}
+If we are only interested in ﬁnding the mean estimates, we might stop. However, to illustrate how
+a classiﬁer can be formed using the statistical classiﬁcation framework. We go a little bit further in
+this example.
+Since the k-means algorithm is an minimum distance classiﬁer using the estimated k means and the
+measurement vectors. We use the DistanceToCentroidMembershipFunction class as membership
+functions. Our choice for the decision rule is the itk::Statistics::MinimumDecisionRule that
+returns the index of the membership functions that have the smallest value for a measurement vector.
+After creating a SampleClassiﬁer ﬁlter object and a MinimumDecisionRule object, we plug-in the
+decisionRule and the sample to the classiﬁer ﬁlter. Then, we must specify the number of classes
+that will be considered using the SetNumberOfClasses() method.
+
+=== page 949 ===
+506 Chapter 5. Statistics
+The remainder of the following code snippet shows how to use user-speciﬁed class labels. The
+classiﬁcation result will be stored in a MembershipSample object, and for each measurement vector,
+its class label will be one of the two class labels, 100 and 200 (unsigned int).
+using MembershipFunctionType =
+itk::Statistics::DistanceToCentroidMembershipFunction<
+MeasurementVectorType>;
+using DecisionRuleType = itk::Statistics::MinimumDecisionRule;
+auto decisionRule = DecisionRuleType::New();
+using ClassifierType = itk::Statistics::SampleClassifierFilter<SampleType>;
+auto classifier = ClassifierType::New();
+classifier->SetDecisionRule(decisionRule);
+classifier->SetInput(sample);
+classifier->SetNumberOfClasses(2);
+using ClassLabelVectorObjectType =
+ClassifierType::ClassLabelVectorObjectType;
+using ClassLabelVectorType = ClassifierType::ClassLabelVectorType;
+using ClassLabelType = ClassifierType::ClassLabelType;
+auto classLabelsObject = ClassLabelVectorObjectType::New();
+ClassLabelVectorType & classLabelsVector = classLabelsObject->Get();
+ClassLabelType class1 = 200;
+classLabelsVector.push_back(class1);
+ClassLabelType class2 = 100;
+classLabelsVector.push_back(class2);
+classifier->SetClassLabels(classLabelsObject);
+The classifier is almost ready to do the classiﬁcation process except that it needs two membership
+functions that represents two clusters respectively.
+In this example, the two clusters are modeled by two Euclidean distance functions. The distance
+function (model) has only one parameter, its mean (centroid) set by the SetCentroid() method.
+To plug-in two distance functions, we create a MembershipFunctionVectorObject that contains a
+MembershipFunctionVector with two components and add it using the SetMembershipFunctions
+method. Then invocation of the Update() method will perform the classiﬁcation.
+using MembershipFunctionVectorObjectType =
+ClassifierType::MembershipFunctionVectorObjectType;
+using MembershipFunctionVectorType =
+ClassifierType::MembershipFunctionVectorType;
+auto membershipFunctionVectorObject =
+MembershipFunctionVectorObjectType::New();
+MembershipFunctionVectorType & membershipFunctionVector =
+membershipFunctionVectorObject->Get();
+
+=== page 950 ===
+5.4. Classiﬁcation 507
+int index = 0;
+for (unsigned int i = 0; i < 2; ++i)
+{
+auto membershipFunction = MembershipFunctionType::New();
+MembershipFunctionType::CentroidType centroid(
+sample->GetMeasurementVectorSize());
+for (unsigned int j = 0; j < sample->GetMeasurementVectorSize(); ++j)
+{
+centroid[j] = estimatedMeans[index++];
+}
+membershipFunction->SetCentroid(centroid);
+membershipFunctionVector.push_back(membershipFunction);
+}
+classifier->SetMembershipFunctions(membershipFunctionVectorObject);
+classifier->Update();
+The following code snippet prints out the measurement vectors and their class labels in the sample.
+const ClassifierType::MembershipSampleType * membershipSample =
+classifier->GetOutput();
+ClassifierType::MembershipSampleType::ConstIterator iter =
+membershipSample->Begin();
+while (iter != membershipSample->End())
+{
+std::cout << "measurement vector = " << iter.GetMeasurementVector()
+<< " class label = " << iter.GetClassLabel() << std::endl;
+++iter;
+}
+5.4.2 K-Means Classiﬁcation
+The source code for this section can be found in the ﬁle
+ScalarImageKmeansClassifier.cxx.
+This example shows how to use the KMeans model for classifying the pixel of a scalar image.
+The itk::Statistics::ScalarImageKmeansImageFilter is used for taking a scalar image and
+applying the K-Means algorithm in order to deﬁne classes that represents statistical distributions of
+intensity values in the pixels. The classes are then used in this ﬁlter for generating a labeled image
+where every pixel is assigned to one of the classes.
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkScalarImageKmeansImageFilter.h"
+
+=== page 951 ===
+508 Chapter 5. Statistics
+First we deﬁne the pixel type and dimension of the image that we intend to classify. With this image
+type we can also declare the itk::ImageFileReader needed for reading the input image, create
+one and set its input ﬁlename.
+using PixelType = short;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(inputImageFileName);
+With the ImageType we instantiate the type of the itk::ScalarImageKmeansImageFilter that
+will compute the K-Means model and then classify the image pixels.
+using KMeansFilterType = itk::ScalarImageKmeansImageFilter<ImageType>;
+auto kmeansFilter = KMeansFilterType::New();
+kmeansFilter->SetInput(reader->GetOutput());
+const unsigned int numberOfInitialClasses = std::stoi(argv[4]);
+In general the classiﬁcation will produce as output an image whose pixel values are integers associ-
+ated to the labels of the classes. Since typically these integers will be generated in order (0,1,2,...N),
+the output image will tend to look very dark when displayed with naive viewers. It is therefore
+convenient to have the option of spreading the label values over the dynamic range of the output
+image pixel type. When this is done, the dynamic range of the pixels is divided by the number
+of classes in order to deﬁne the increment between labels. For example, an output image of 8
+bits will have a dynamic range of [0:256], and when it is used for holding four classes, the non-
+contiguous labels will be (0,64,128,192). The selection of the mode to use is done with the method
+SetUseNonContiguousLabels().
+const unsigned int useNonContiguousLabels = std::stoi(argv[3]);
+kmeansFilter->SetUseNonContiguousLabels(useNonContiguousLabels);
+For each one of the classes we must provide a tentative initial value for the mean of the class. Given
+that this is a scalar image, each one of the means is simply a scalar value. Note however that in a
+general case of K-Means, the input image would be a vector image and therefore the means will be
+vectors of the same dimension as the image pixels.
+for (unsigned int k = 0; k < numberOfInitialClasses; ++k)
+{
+const double userProvidedInitialMean = std::stod(argv[k + argoffset]);
+
+=== page 952 ===
+5.4. Classiﬁcation 509
+kmeansFilter->AddClassWithInitialMean(userProvidedInitialMean);
+}
+The itk::ScalarImageKmeansImageFilter is predeﬁned for producing an 8 bits scalar image
+as output. This output image contains labels associated to each one of the classes in the K-Means
+algorithm. In the following lines we use the OutputImageType in order to instantiate the type of a
+itk::ImageFileWriter. Then create one, and connect it to the output of the classiﬁcation ﬁlter.
+using OutputImageType = KMeansFilterType::OutputImageType;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+auto writer = WriterType::New();
+writer->SetInput(kmeansFilter->GetOutput());
+writer->SetFileName(outputImageFileName);
+We are now ready for triggering the execution of the pipeline. This is done by simply invoking the
+Update() method in the writer. This call will propagate the update request to the reader and then to
+the classiﬁer.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Problem encountered while writing ";
+std::cerr << " image file : " << argv[2] << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+At this point the classiﬁcation is done, the labeled image is saved in a ﬁle, and we can take a look at
+the means that were found as a result of the model estimation performed inside the classiﬁer ﬁlter.
+KMeansFilterType::ParametersType estimatedMeans =
+kmeansFilter->GetFinalMeans();
+const unsigned int numberOfClasses = estimatedMeans.Size();
+for (unsigned int i = 0; i < numberOfClasses; ++i)
+{
+std::cout << "cluster[" << i << "] ";
+std::cout << " estimated mean : " << estimatedMeans[i] << std::endl;
+}
+
+=== page 953 ===
+510 Chapter 5. Statistics
+Figure 5.6: Effect of the KMeans classiﬁer on a T1 slice of the brain.
+Figure 5.6 illustrates the effect of this ﬁlter with three classes. The means were estimated by
+ScalarImageKmeansModelEstimator.cxx.
+5.4.3 Bayesian Plug-In Classiﬁer
+The source code for this section can be found in the ﬁle
+BayesianPluginClassifier.cxx.
+In this example, we present a system that places measurement vectors into two Gaussian classes. The
+Figure 5.7 shows all the components of the classiﬁer system and the data ﬂow. This system differs
+with the previous k-means clustering algorithms in several ways. The biggest difference is that this
+classiﬁer uses the itk::Statistics::GaussianDensityFunctions as membership functions in-
+stead of the itk::Statistics::DistanceToCentroidMembershipFunction. Since the mem-
+bership function is different, the membership function requires a different set of parameters, mean
+vectors and covariance matrices. We choose the itk::Statistics::CovarianceSampleFilter
+(sample covariance) for the estimation algorithms of the two parameters. If we want a more ro-
+bust estimation algorithm, we can replace this estimation algorithm with more alternatives without
+changing other components in the classiﬁer system.
+It is a bad idea to use the same sample for test and training (parameter estimation) of the parameters.
+However, for simplicity, in this example, we use a sample for test and training.
+We use the itk::Statistics::ListSample as the sample (test and training). The itk::Vector
+
+=== page 954 ===
+5.4. Classiﬁcation 511
+(Parameter estimation)
+(Parameter estimation)
+Subsample (Class sample) Subsample (Class sample)
+CovarianceCalculator
+MeanCalculator
+Covariance matrix
+Mean
+CovarianceCalculator
+MeanCalculator
+Mean
+Measurement
+vectors
+Covariance matrix
+GaussianDensityFunction GaussianDensityFunction
+Probability density
+Sample size Sample size
+GaussianDensityFunction
+Index of winning 
+SampleClassifier
+Sample (Test)MaximumRatioDecisionRule
+Sample size
+Sample (Training)
+Sample (Labeled)
+Figure 5.7: Bayesian plug-in classiﬁer for two Gaussian classes.
+
+=== page 955 ===
+512 Chapter 5. Statistics
+is our measurement vector class. To store measurement vectors into two separate sample containers,
+we use the itk::Statistics::Subsample objects.
+#include "itkVector.h"
+#include "itkListSample.h"
+#include "itkSubsample.h"
+The following ﬁle provides us the parameter estimation algorithm.
+#include "itkCovarianceSampleFilter.h"
+The following ﬁles deﬁne the components required by ITK statistical classiﬁcation framework: the
+decision rule, the membership function, and the classiﬁer.
+#include "itkMaximumRatioDecisionRule.h"
+#include "itkGaussianMembershipFunction.h"
+#include "itkSampleClassifierFilter.h"
+We will ﬁll the sample with random variables from two normal distribution using the
+itk::Statistics::NormalVariateGenerator.
+#include "itkNormalVariateGenerator.h"
+Since the NormalVariateGenerator class only supports 1-D, we deﬁne our measurement vector type
+as a one component vector. We then, create a ListSample object for data inputs.
+We also create two Subsample objects that will store the measurement vectors in sample into two
+separate sample containers. Each Subsample object stores only the measurement vectors belonging
+to a single class. This class sample will be used by the parameter estimation algorithms.
+constexpr unsigned int measurementVectorLength = 1;
+using MeasurementVectorType = itk::Vector<double, measurementVectorLength>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+// length of measurement vectors in the sample.
+sample->SetMeasurementVectorSize(measurementVectorLength);
+using ClassSampleType = itk::Statistics::Subsample<SampleType>;
+std::vector<ClassSampleType::Pointer> classSamples;
+for (unsigned int i = 0; i < 2; ++i)
+{
+classSamples.push_back(ClassSampleType::New());
+classSamples[i]->SetSample(sample);
+}
+The following code snippet creates a NormalVariateGenerator object. Since the random variable
+generator returns values according to the standard normal distribution (the mean is zero, and the
+
+=== page 956 ===
+5.4. Classiﬁcation 513
+standard deviation is one) before pushing random values into the sample, we change the mean and
+standard deviation. We want two normal (Gaussian) distribution data. We have two for loops. Each
+for loop uses different mean and standard deviation. Before we ﬁll the sample with the second dis-
+tribution data, we call Initialize(random seed) method, to recreate the pool of random variables
+in the normalGenerator. In the second for loop, we ﬁll the two class samples with measurement
+vectors using the AddInstance() method.
+To see the probability density plots from the two distributions, refer to Figure 5.5.
+using NormalGeneratorType = itk::Statistics::NormalVariateGenerator;
+auto normalGenerator = NormalGeneratorType::New();
+normalGenerator->Initialize(101);
+MeasurementVectorType mv;
+double mean = 100;
+double standardDeviation = 30;
+SampleType::InstanceIdentifier id = 0UL;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv.Fill((normalGenerator->GetVariate() * standardDeviation) + mean);
+sample->PushBack(mv);
+classSamples[0]->AddInstance(id);
+++id;
+}
+normalGenerator->Initialize(3024);
+mean = 200;
+standardDeviation = 30;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv.Fill((normalGenerator->GetVariate() * standardDeviation) + mean);
+sample->PushBack(mv);
+classSamples[1]->AddInstance(id);
+++id;
+}
+In the following code snippet, notice that the template argument for the CovarianceCalculator is
+ClassSampleType (i.e., type of Subsample) instead of SampleType (i.e., type of ListSample). This
+is because the parameter estimation algorithms are applied to the class sample.
+using CovarianceEstimatorType =
+itk::Statistics::CovarianceSampleFilter<ClassSampleType>;
+std::vector<CovarianceEstimatorType::Pointer> covarianceEstimators;
+for (unsigned int i = 0; i < 2; ++i)
+{
+covarianceEstimators.push_back(CovarianceEstimatorType::New());
+covarianceEstimators[i]->SetInput(classSamples[i]);
+covarianceEstimators[i]->Update();
+
+=== page 957 ===
+514 Chapter 5. Statistics
+}
+We print out the estimated parameters.
+for (unsigned int i = 0; i < 2; ++i)
+{
+std::cout << "class[" << i << "] " << std::endl;
+std::cout << " estimated mean : " << covarianceEstimators[i]->GetMean()
+<< " covariance matrix : "
+<< covarianceEstimators[i]->GetCovarianceMatrix() << std::endl;
+}
+After creating a SampleClassiﬁer object and a MaximumRatioDecisionRule object, we plug in the
+decisionRule and the sample to the classiﬁer. Then, we specify the number of classes that will be
+considered using the SetNumberOfClasses() method.
+The MaximumRatioDecisionRule requires a vector of a priori probability values. Such a priori
+probability will be the P(ωi) of the following variation of the Bayes decision rule:
+Decide ωi if p(−→x |ωi) p(−→x |ω j) > P(ω j) P(ωi) for all j ⁄= i (5.4)
+The remainder of the code snippet shows how to use user-speciﬁed class labels. The classiﬁcation
+result will be stored in a MembershipSample object, and for each measurement vector, its class label
+will be one of the two class labels, 100 and 200 (unsigned int).
+using MembershipFunctionType =
+itk::Statistics::GaussianMembershipFunction<MeasurementVectorType>;
+using DecisionRuleType = itk::Statistics::MaximumRatioDecisionRule;
+auto decisionRule = DecisionRuleType::New();
+DecisionRuleType::PriorProbabilityVectorType aPrioris;
+aPrioris.push_back(
+static_cast<double>(classSamples[0]->GetTotalFrequency()) /
+static_cast<double>(sample->GetTotalFrequency()));
+aPrioris.push_back(
+static_cast<double>(classSamples[1]->GetTotalFrequency()) /
+static_cast<double>(sample->GetTotalFrequency()));
+decisionRule->SetPriorProbabilities(aPrioris);
+using ClassifierType = itk::Statistics::SampleClassifierFilter<SampleType>;
+auto classifier = ClassifierType::New();
+classifier->SetDecisionRule(decisionRule);
+classifier->SetInput(sample);
+classifier->SetNumberOfClasses(2);
+using ClassLabelVectorObjectType =
+ClassifierType::ClassLabelVectorObjectType;
+
+=== page 958 ===
+5.4. Classiﬁcation 515
+using ClassLabelVectorType = ClassifierType::ClassLabelVectorType;
+auto classLabelVectorObject = ClassLabelVectorObjectType::New();
+ClassLabelVectorType classLabelVector = classLabelVectorObject->Get();
+ClassifierType::ClassLabelType class1 = 100;
+classLabelVector.push_back(class1);
+ClassifierType::ClassLabelType class2 = 200;
+classLabelVector.push_back(class2);
+classLabelVectorObject->Set(classLabelVector);
+classifier->SetClassLabels(classLabelVectorObject);
+The classifier is almost ready to perform the classiﬁcation except that it needs two membership
+functions that represent the two clusters.
+In this example, we can imagine that the two clusters are modeled by two Gaussian distribu-
+tion functions. The distribution functions have two parameters, the mean, set by the SetMean()
+method, and the covariance, set by the SetCovariance() method. To plug-in two distribution
+functions, we create a new instance of MembershipFunctionVectorObjectType and populate
+its internal vector with new instances of MembershipFunction (i.e. GaussianMembershipFunc-
+tion). This is done by calling the Get() method of membershipFunctionVectorObject to get
+the internal vector, populating this vector with two new membership functions and then calling
+membershipFunctionVectorObject->Set( membershipFunctionVector ). Finally, the invo-
+cation of the Update() method will perform the classiﬁcation.
+using MembershipFunctionVectorObjectType =
+ClassifierType::MembershipFunctionVectorObjectType;
+using MembershipFunctionVectorType =
+ClassifierType::MembershipFunctionVectorType;
+auto membershipFunctionVectorObject =
+MembershipFunctionVectorObjectType::New();
+MembershipFunctionVectorType membershipFunctionVector =
+membershipFunctionVectorObject->Get();
+for (unsigned int i = 0; i < 2; ++i)
+{
+auto membershipFunction = MembershipFunctionType::New();
+membershipFunction->SetMean(covarianceEstimators[i]->GetMean());
+membershipFunction->SetCovariance(
+covarianceEstimators[i]->GetCovarianceMatrix());
+membershipFunctionVector.push_back(membershipFunction);
+}
+membershipFunctionVectorObject->Set(membershipFunctionVector);
+classifier->SetMembershipFunctions(membershipFunctionVectorObject);
+classifier->Update();
+The following code snippet prints out pairs of a measurement vector and its class label in the sample.
+
+=== page 959 ===
+516 Chapter 5. Statistics
+const ClassifierType::MembershipSampleType * membershipSample =
+classifier->GetOutput();
+ClassifierType::MembershipSampleType::ConstIterator iter =
+membershipSample->Begin();
+while (iter != membershipSample->End())
+{
+std::cout << "measurement vector = " << iter.GetMeasurementVector()
+<< " class label = " << iter.GetClassLabel() << std::endl;
+++iter;
+}
+5.4.4 Expectation Maximization Mixture Model Estimation
+The source code for this section can be found in the ﬁle
+ExpectationMaximizationMixtureModelEstimator.cxx.
+In this example, we present an implementation of the expectation maximization (EM) process to
+generates parameter estimates for a two Gaussian component mixture model.
+The Bayesian plug-in classiﬁer example (see Section 5.4.3) used two Gaussian probability density
+functions (PDF) to model two Gaussian distribution classes (two models for two class). However, in
+some cases, we want to model a distribution as a mixture of several different distributions. Therefore,
+the probability density function (p(x)) of a mixture model can be stated as follows :
+p(x) =
+c
+∑
+i=0
+αi fi(x) (5.5)
+where i is the index of the component, c is the number of components, αi is the proportion of the
+component, and fi is the probability density function of the component.
+Now the task is to ﬁnd the parameters(the component PDF’s parameters and the proportion values)
+to maximize the likelihood of the parameters. If we know which component a measurement vector
+belongs to, the solutions to this problem is easy to solve. However, we don’t know the membership
+of each measurement vector. Therefore, we use the expectation of membership instead of the exact
+membership. The EM process splits into two steps:
+1. E step: calculate the expected membership values for each measurement vector to each
+classes.
+2. M step: ﬁnd the next parameter sets that maximize the likelihood with the expected member-
+ship values and the current set of parameters.
+The E step is basically a step that calculates the a posteriori probability for each measurement vector.
+
+=== page 960 ===
+5.4. Classiﬁcation 517
+The M step is dependent on the type of each PDF. Most of distributions be-
+longing to exponential family such as Poisson, Binomial, Exponential, and Nor-
+mal distributions have analytical solutions for updating the parameter set. The
+itk::Statistics::ExpectationMaximizationMixtureModelEstimator class assumes
+that such type of components.
+In the following example we use the itk::Statistics::ListSample as the sample (test and
+training). The itk::Vector::is our measurement vector class. To store measurement vectors into
+two separate sample container, we use the itk::Statistics::Subsample objects.
+#include "itkVector.h"
+#include "itkListSample.h"
+The following two ﬁles provides us the parameter estimation algorithms.
+#include "itkGaussianMixtureModelComponent.h"
+#include "itkExpectationMaximizationMixtureModelEstimator.h"
+We will ﬁll the sample with random variables from two normal distribution using the
+itk::Statistics::NormalVariateGenerator.
+#include "itkNormalVariateGenerator.h"
+Since the NormalVariateGenerator class only supports 1-D, we deﬁne our measurement vector type
+as a one component vector. We then, create a ListSample object for data inputs.
+We also create two Subsample objects that will store the measurement vectors in the sample into two
+separate sample containers. Each Subsample object stores only the measurement vectors belonging
+to a single class. This class sample will be used by the parameter estimation algorithms.
+unsigned int numberOfClasses = 2;
+using MeasurementVectorType = itk::Vector<double, 1>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(1); // length of measurement vectors
+// in the sample.
+The following code snippet creates a NormalVariateGenerator object. Since the random variable
+generator returns values according to the standard normal distribution (the mean is zero, and the
+standard deviation is one) before pushing random values into the sample, we change the mean and
+standard deviation. We want two normal (Gaussian) distribution data. We have two for loops. Each
+for loop uses different mean and standard deviation. Before we ﬁll the sample with the second
+distribution data, we call Initialize() method to recreate the pool of random variables in the
+normalGenerator. In the second for loop, we ﬁll the two class samples with measurement vectors
+using the AddInstance() method.
+
+=== page 961 ===
+518 Chapter 5. Statistics
+To see the probability density plots from the two distribution, refer to Figure 5.5.
+using NormalGeneratorType = itk::Statistics::NormalVariateGenerator;
+auto normalGenerator = NormalGeneratorType::New();
+normalGenerator->Initialize(101);
+MeasurementVectorType mv;
+double mean = 100;
+double standardDeviation = 30;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv[0] = (normalGenerator->GetVariate() * standardDeviation) + mean;
+sample->PushBack(mv);
+}
+normalGenerator->Initialize(3024);
+mean = 200;
+standardDeviation = 30;
+for (unsigned int i = 0; i < 100; ++i)
+{
+mv[0] = (normalGenerator->GetVariate() * standardDeviation) + mean;
+sample->PushBack(mv);
+}
+In the following code snippet notice that the template argument for the MeanCalculator and Covari-
+anceCalculator is ClassSampleType (i.e., type of Subsample) instead of SampleType (i.e., type of
+ListSample). This is because the parameter estimation algorithms are applied to the class sample.
+using ParametersType = itk::Array<double>;
+ParametersType params(2);
+std::vector<ParametersType> initialParameters(numberOfClasses);
+params[0] = 110.0;
+params[1] = 800.0;
+initialParameters[0] = params;
+params[0] = 210.0;
+params[1] = 850.0;
+initialParameters[1] = params;
+using ComponentType =
+itk::Statistics::GaussianMixtureModelComponent<SampleType>;
+std::vector<ComponentType::Pointer> components;
+for (unsigned int i = 0; i < numberOfClasses; ++i)
+{
+components.push_back(ComponentType::New());
+(components[i])->SetSample(sample);
+(components[i])->SetParameters(initialParameters[i]);
+}
+
+=== page 962 ===
+5.4. Classiﬁcation 519
+We run the estimator.
+using EstimatorType =
+itk::Statistics::ExpectationMaximizationMixtureModelEstimator<SampleType>;
+auto estimator = EstimatorType::New();
+estimator->SetSample(sample);
+estimator->SetMaximumIteration(200);
+itk::Array<double> initialProportions(numberOfClasses);
+initialProportions[0] = 0.5;
+initialProportions[1] = 0.5;
+estimator->SetInitialProportions(initialProportions);
+for (unsigned int i = 0; i < numberOfClasses; ++i)
+{
+estimator->AddComponent(
+(ComponentType::Superclass *)(components[i]).GetPointer());
+}
+estimator->Update();
+We then print out the estimated parameters.
+for (unsigned int i = 0; i < numberOfClasses; ++i)
+{
+std::cout << "Cluster[" << i << "]" << std::endl;
+std::cout << " Parameters:" << std::endl;
+std::cout << " " << (components[i])->GetFullParameters()
+<< std::endl;
+std::cout << " Proportion: ";
+std::cout << " " << estimator->GetProportions()[i] << std::endl;
+}
+5.4.5 Classiﬁcation using Markov Random Field
+Markov Random Fields are probabilistic models that use the correlation between pixels in a neigh-
+borhood to decide the object region. The itk::Statistics::MRFImageFilter uses the maximum
+a posteriori (MAP) estimates for modeling the MRF. The object traverses the data set and uses the
+model generated by the Mahalanobis distance classiﬁer to gets the the distance between each pixel
+in the data set to a set of known classes, updates the distances by evaluating the inﬂuence of its
+neighboring pixels (based on a MRF model) and ﬁnally, classiﬁes each pixel to the class which has
+the minimum distance to that pixel (taking the neighborhood inﬂuence under consideration). The
+energy function minimization is done using the iterated conditional modes (ICM) algorithm [6].
+The source code for this section can be found in the ﬁle
+ScalarImageMarkovRandomField1.cxx.
+
+=== page 963 ===
+520 Chapter 5. Statistics
+This example shows how to use the Markov Random Field approach for classifying the pixel of a
+scalar image.
+The itk::Statistics::MRFImageFilter is used for reﬁning an initial classiﬁcation by intro-
+ducing the spatial coherence of the labels. The user should provide two images as input. The ﬁrst
+image is the one to be classiﬁed while the second image is an image of labels representing an initial
+classiﬁcation.
+The following headers are related to reading input images, writing the output image, and making the
+necessary conversions between scalar and vector images.
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkComposeImageFilter.h"
+The following headers are related to the statistical classiﬁcation classes.
+#include "itkMRFImageFilter.h"
+#include "itkDistanceToCentroidMembershipFunction.h"
+#include "itkMinimumDecisionRule.h"
+First we deﬁne the pixel type and dimension of the image that we intend to classify. With this image
+type we can also declare the itk::ImageFileReader needed for reading the input image, create
+one and set its input ﬁlename. In this particular case we choose to use short as pixel type, which is
+typical for MicroMRI and CT data sets.
+using PixelType = short;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(inputImageFileName);
+As a second step we deﬁne the pixel type and dimension of the image of labels that provides the
+initial classiﬁcation of the pixels from the ﬁrst image. This initial labeled image can be the output
+of a K-Means method like the one illustrated in section 5.4.2.
+using LabelPixelType = unsigned char;
+using LabelImageType = itk::Image<LabelPixelType, Dimension>;
+using LabelReaderType = itk::ImageFileReader<LabelImageType>;
+auto labelReader = LabelReaderType::New();
+labelReader->SetFileName(inputLabelImageFileName);
+
+=== page 964 ===
+5.4. Classiﬁcation 521
+Since the Markov Random Field algorithm is deﬁned in general for images whose pixels have multi-
+ple components, that is, images of vector type, we must adapt our scalar image in order to satisfy the
+interface expected by the MRFImageFilter. We do this by using the itk::ComposeImageFilter.
+With this ﬁlter we will present our scalar image as a vector image whose vector pixels contain a
+single component.
+using ArrayPixelType = itk::FixedArray<LabelPixelType, 1>;
+using ArrayImageType = itk::Image<ArrayPixelType, Dimension>;
+using ScalarToArrayFilterType =
+itk::ComposeImageFilter<ImageType, ArrayImageType>;
+auto scalarToArrayFilter = ScalarToArrayFilterType::New();
+scalarToArrayFilter->SetInput(reader->GetOutput());
+With the input image type ImageType and labeled image type LabelImageType we instantiate the
+type of the itk::MRFImageFilter that will apply the Markov Random Field algorithm in order to
+reﬁne the pixel classiﬁcation.
+using MRFFilterType = itk::MRFImageFilter<ArrayImageType, LabelImageType>;
+auto mrfFilter = MRFFilterType::New();
+mrfFilter->SetInput(scalarToArrayFilter->GetOutput());
+We set now some of the parameters for the MRF ﬁlter. In particular, the number of classes to be
+used during the classiﬁcation, the maximum number of iterations to be run in this ﬁlter and the error
+tolerance that will be used as a criterion for convergence.
+mrfFilter->SetNumberOfClasses(numberOfClasses);
+mrfFilter->SetMaximumNumberOfIterations(numberOfIterations);
+mrfFilter->SetErrorTolerance(1e-7);
+The smoothing factor represents the tradeoff between ﬁdelity to the observed image and the smooth-
+ness of the segmented image. Typical smoothing factors have values between 1 5. This factor will
+multiply the weights that deﬁne the inﬂuence of neighbors on the classiﬁcation of a given pixel. The
+higher the value, the more uniform will be the regions resulting from the classiﬁcation reﬁnement.
+mrfFilter->SetSmoothingFactor(smoothingFactor);
+Given that the MRF ﬁlter need to continually relabel the pixels, it needs access to a set of mem-
+bership functions that will measure to what degree every pixel belongs to a particular class. The
+classiﬁcation is performed by the itk::ImageClassifierBase class, that is instantiated using the
+type of the input vector image and the type of the labeled image.
+
+=== page 965 ===
+522 Chapter 5. Statistics
+using SupervisedClassifierType =
+itk::ImageClassifierBase<ArrayImageType, LabelImageType>;
+auto classifier = SupervisedClassifierType::New();
+The classiﬁer need a decision rule to be set by the user. Note that we must use GetPointer() in the
+call of the SetDecisionRule() method because we are passing a SmartPointer, and smart pointer
+cannot perform polymorphism, we must then extract the raw pointer that is associated to the smart
+pointer. This extraction is done with the GetPointer() method.
+using DecisionRuleType = itk::Statistics::MinimumDecisionRule;
+auto classifierDecisionRule = DecisionRuleType::New();
+classifier->SetDecisionRule(classifierDecisionRule);
+We now instantiate the membership functions. In this case we use the
+itk::Statistics::DistanceToCentroidMembershipFunction class templated over the
+pixel type of the vector image, that in our example happens to be a vector of dimension 1.
+using MembershipFunctionType =
+itk::Statistics::DistanceToCentroidMembershipFunction<ArrayPixelType>;
+using MembershipFunctionPointer = MembershipFunctionType::Pointer;
+double meanDistance = 0;
+MembershipFunctionType::CentroidType centroid(1);
+for (unsigned int i = 0; i < numberOfClasses; ++i)
+{
+MembershipFunctionPointer membershipFunction =
+MembershipFunctionType::New();
+centroid[0] = std::stod(argv[i + numberOfArgumentsBeforeMeans]);
+membershipFunction->SetCentroid(centroid);
+classifier->AddMembershipFunction(membershipFunction);
+meanDistance += static_cast<double>(centroid[0]);
+}
+if (numberOfClasses > 0)
+{
+meanDistance /= numberOfClasses;
+}
+else
+{
+std::cerr << "ERROR: numberOfClasses is 0" << std::endl;
+return EXIT_FAILURE;
+}
+
+=== page 966 ===
+5.4. Classiﬁcation 523
+We set the Smoothing factor. This factor will multiply the weights that deﬁne the inﬂuence of
+neighbors on the classiﬁcation of a given pixel. The higher the value, the more uniform will be the
+regions resulting from the classiﬁcation reﬁnement.
+mrfFilter->SetSmoothingFactor(smoothingFactor);
+and we set the neighborhood radius that will deﬁne the size of the clique to be used in the compu-
+tation of the neighbors’ inﬂuence in the classiﬁcation of any given pixel. Note that despite the fact
+that we call this a radius, it is actually the half size of an hypercube. That is, the actual region of
+inﬂuence will not be circular but rather an n-dimensional box. For example, a neighborhood radius
+of 2 in a 3D image will result in a clique of size 5x5x5 pixels, and a radius of 1 will result in a clique
+of size 3x3x3 pixels.
+mrfFilter->SetNeighborhoodRadius(1);
+We should now set the weights used for the neighbors. This is done by passing an array of values
+that contains the linear sequence of weights for the neighbors. For example, in a neighborhood
+of size 3x3x3, we should provide a linear array of 9 weight values. The values are packaged in a
+std::vector and are supposed to be double. The following lines illustrate a typical set of values
+for a 3x3x3 neighborhood. The array is arranged and then passed to the ﬁlter by using the method
+SetMRFNeighborhoodWeight().
+std::vector<double> weights;
+weights.push_back(1.5);
+weights.push_back(2.0);
+weights.push_back(1.5);
+weights.push_back(2.0);
+weights.push_back(0.0); // This is the central pixel
+weights.push_back(2.0);
+weights.push_back(1.5);
+weights.push_back(2.0);
+weights.push_back(1.5);
+We now scale weights so that the smoothing function and the image ﬁdelity functions have com-
+parable value. This is necessary since the label image and the input image can have different
+dynamic ranges. The ﬁdelity function is usually computed using a distance function, such as
+the itk::DistanceToCentroidMembershipFunction or one of the other membership functions.
+They tend to have values in the order of the means speciﬁed.
+double totalWeight = 0;
+for (double weight : weights)
+{
+totalWeight += weight;
+}
+for (double & weight : weights)
+
+=== page 967 ===
+524 Chapter 5. Statistics
+{
+weight = static_cast<double>(weight * meanDistance / (2 * totalWeight));
+}
+mrfFilter->SetMRFNeighborhoodWeight(weights);
+Finally, the classiﬁer class is connected to the Markov Random Fields ﬁlter.
+mrfFilter->SetClassifier(classifier);
+The output image produced by the itk::MRFImageFilter has the same pixel type as the labeled
+input image. In the following lines we use the OutputImageType in order to instantiate the type of
+a itk::ImageFileWriter. Then create one, and connect it to the output of the classiﬁcation ﬁlter
+after passing it through an intensity rescaler to rescale it to an 8 bit dynamic range
+using OutputImageType = MRFFilterType::OutputImageType;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+auto writer = WriterType::New();
+writer->SetInput(intensityRescaler->GetOutput());
+writer->SetFileName(outputImageFileName);
+We are now ready for triggering the execution of the pipeline. This is done by simply invoking the
+Update() method in the writer. This call will propagate the update request to the reader and then to
+the MRF ﬁlter.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Problem encountered while writing ";
+std::cerr << " image file : " << argv[2] << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+Figure 5.8 illustrates the effect of this ﬁlter with three classes. In this example the ﬁlter was run with
+a smoothing factor of 3. The labeled image was produced by ScalarImageKmeansClassiﬁer.cxx and
+the means were estimated by ScalarImageKmeansModelEstimator.cxx.
+
+=== page 968 ===
+5.4. Classiﬁcation 525
+Figure 5.8: Effect of the MRF ﬁlter on a T1 slice of the brain.
+
+=== page 969 ===
+
+
+=== page 970 ===
+BIBLIOGRAPHY
+[1] A. Alexandrescu. Modern C++ Design: Generic Programming and Design Patterns Applied.
+Professional Computing Series. Addison-Wesley, 2001. 1.8.3, 1.10, 3.9.1
+[2] K. Alsabti, S. Ranka, and V. Singh. An efﬁcient k-means clustering algorithm. In First Work-
+shop on High-Performance Data Mining, 1998. 5.4.1
+[3] L. Alvarez and J.-M. Morel. A Morphological Approach To Multiscale Analysis: From Princi-
+ples to Equations, pages 229–254. Kluwer Academic Publishers, 1994. 2.7.3
+[4] ANSI-ISO. Programming Languages - C++. American National Standards Institue, 1998. 1.9
+[5] M. H. Austern. Generic Programming and the STL:. Professional Computing Series. Addison-
+Wesley, 1999. 1.8.3, 1.10, 3.9.1
+[6] J. Besag. On the statistical analysis of dirty pictures. J. Royal Statist. Soc. B., 48:259–302,
+1986. 5.4.5
+[7] Eric Boix, Mathieu Malaterre, Benoit Regrain, and Jean-Pierre Roux. The GDCM Library.
+CNRS, INSERM, INSA Lyon, UCB Lyon, https://www.creatis.insa-lyon.fr/Public/Gdcm/.
+1.12.1
+[8] R. N. Bracewell. The Fourier Transform and its Applications. McGraw-Hill, 1999. 2.10.1
+[9] R. N. Bracewell. Fourier Analysis and Imaging. Plenum US, 2004. 2.10.1
+[10] R. H. Byrd, P. Lu, and J. Nocedal. A limited memory algorithm for bound constrained op-
+timization. SIAM Journal on Scientiﬁc and Statistical Computing, 16(5):1190–1208, 1995.
+3.12
+[11] V. Caselles, R. Kimmel, and G. Sapiro. Geodesic active contours. International Journal on
+Computer Vision, 22(1):61–97, 1997. 4.3.3
+
+=== page 971 ===
+528 Bibliography
+[12] A. Collignon, F. Maes, D. Delaere, D. Vandermeulen, P. Suetens, and G. Marchal. Automated
+multimodality image registration based on information theory. In Information Processing in
+Medical Imaging 1995, pages 263–274. Kluwer Academic Publishers, Dordrecht, The Nether-
+lands, 1995. 3.5
+[13] P. E. Danielsson. Euclidean distance mapping. Computer Graphics and Image Processing,
+14:227–248, 1980. 2.8
+[14] M. H. Davis, A. Khotanzad, D. P. Flamig, and S. E. Harms. A physics-based coordinate
+transformation for 3-d image matching. IEEE Transactions on Medical Imaging, 16(3), June
+1997. 3.9.18
+[15] R. Deriche. Fast algorithms for low level vision. IEEE Transactions on Pattern Analysis and
+Machine Intelligence, 12(1):78–87, 1990. 2.4.2, 2.7.1, 2.7.1
+[16] R. Deriche. Recursively implementing the gaussian and its derivatives. Technical Report 1893,
+Unite de recherche INRIA Sophia-Antipolis, avril 1993. Research Repport. 2.4.2, 2.7.1, 2.7.1
+[17] C. Dodson and T. Poston. Tensor Geometry: The Geometric Viewpoint and its Uses. Springer,
+1997. 3.9.1, 7
+[18] Richard O. Duda, Peter E. Hart, and David G. Stork. Pattern classiﬁcation. A Wiley-
+Interscience Publication, second edition, 2000. 5.2.3, 5.4, 5.4
+[19] David Eberly. Ridges in Image and Data Analysis. Kluwer Academic Publishers, Dordrecht,
+1996. 4.2.1
+[20] E. Gamma, R. Helm, R. Johnson, and J. Vlissides. Design Patterns, Elements of Reusable
+Object-Oriented Software. Professional Computing Series. Addison-Wesley, 1995. 1.2, 3.4
+[21] G. Gerig, O. K¨ubler, R. Kikinis, and F. A. Jolesz. Nonlinear anisotropic ﬁltering of MRI data.
+IEEE Transactions on Medical Imaging, 11(2):221–232, June 1992. 2.7.3
+[22] Stephen Grossberg. Neural dynamics of brightness perception: Features, boundaries, diffusion,
+and resonance. Perception and Psychophysics, 36(5):428–456, 1984. 2.7.3
+[23] J. Hajnal, D. J. Hawkes, and D. Hill. Medical Image Registration. CRC Press, 2001. 3.5,
+3.11.4
+[24] W. R. Hamilton. Elements of Quaternions. Chelsea Publishing Company, 1969. 3.6.4, 3.9.1,
+3.9.11, 3.12
+[25] A. Hendersen. The Paraview Guide. Kitware, Inc, 2004. 3.15
+[26] B. K. Horn. Closed-form solution of absolute orientation using unit quaternions. Journal of
+the Optical Society of America, 4:629–642, April 1987. 3.17
+[27] C. J. Joly. A Manual of Quaternions. MacMillan and Co. Limited, 1905. 3.6.4, 3.9.11
+
+=== page 972 ===
+Bibliography 529
+[28] Tapas Kanungo, David M. Mount, Nathan S. Netanyahu, Christine Piatko, Ruth Silverman,
+and Angela Y. Wu. An efﬁcient k-means clustering algorithm: Analysis and implementation.
+5.1.7, 5.4.1
+[29] J. Ko¨enderink and A. van Doorn. The Structure of Two-Dimensional Scalar Fields with Ap-
+plications to Vision. Biol. Cybernetics, 33:151–158, 1979. 4.2.1
+[30] J. Koenderink and A. van Doorn. Local features of smooth shapes: Ridges and courses. SPIE
+Proc. Geometric Methods in Computer Vision II, 2031:2–13, 1993. 4.2.1
+[31] L. Kohn, J. Corrigan, and M.Donaldson, editors. To Err is Human: Building a safer health
+system. National Academy Press, 2001. 1.12.4
+[32] S. Kullback. Information Theory and Statistics. Dover Publications, 1997. 5.3.2
+[33] M. Leventon, W. Grimson, and O. Faugeras. Statistical shape inﬂuence in geodesic active
+contours. In Proc. IEEE Conference on Computer Vision and Pattern Recognition (CVPR),
+volume 1, pages 316–323, 2000. 4.3.7
+[34] T. Lindeberg. Scale-Space Theory in Computer Science. Kluwer Academic Publishers, 1994.
+2.7.1
+[35] H. Lodish, A. Berk, S. Zipursky, P. Matsudaira, D. Baltimore, and J. Darnell. Molecular Cell
+Biology. W. H. Freeman and Company, 2000. 3.9.1
+[36] W. E. Lorensen and H. E. Cline. Marching cubes: A high resolution 3d surface construction
+algorithm. Computer Graphics, 21(4):163–169, July 1987. 2.11.1
+[37] F. Maes, A. Collignon, D. Meulen, G. Marchal, and P. Suetens. Multi-modality image regis-
+tration by maximization of mutual information. IEEE Trans. on Med. Imaging, 16:187–198,
+1997. 3.5
+[38] R. Malladi, J. A. Sethian, and B. C. Vermuri. Shape modeling with front propagation: A
+level set approach. IEEE Trans. on Pattern Analysis and Machine Intelligence, 17(2):158–174,
+1995. 4.3.2
+[39] D. Mattes, D. R. Haynor, H. Vesselle, T. K. Lewellen, and W. Eubank. Non-rigid multimodality
+image registration. In Medical Imaging 2001: Image Processing, pages 1609–1620, 2001.
+3.9.17, 3.11.3
+[40] D. Mattes, D. R. Haynor, H. Vesselle, T. K. Lewellen, and W. Eubank. PET-CT image registra-
+tion in the chest using free-form deformations. IEEE Trans. on Medical Imaging, 22(1):120–
+128, January 2003. 3.5.1, 3.9.17
+[41] E. H. Meijering, W. J. Niessen, J. P. Pluim, and M. A. Viergever. Quantitative comparison of
+sinc-approximating kernels for medical image interpolation. In W. M. Wells, A. Colchester,
+and S. Delp, editors, MICCAI’98 First International Conference on Medical Image Comput-
+ing and Computer-Assisted Intervention, Lecture Notes in Computer Science, pages 972–980.
+Springer Verlag, September 1999. 3.10.4
+
+=== page 973 ===
+530 Bibliography
+[42] David R. Musser. Introspective sorting and selection algorithms. Software–Practice and Ex-
+perience, 8:983–993, 1997. 5.2.3
+[43] NEMA. The dicom standard. Technical report, NEMA, http://medial.nema.org/, 2013. 1.12.1
+[44] Dan Pelleg and Andrew Moore. Accelerating exact k -means algorithms with geometric rea-
+soning. In Fifth ACM SIGKDD International Conference On Knowledge Discovery and Data
+Mining, pages 277–281, 1999. 5.4.1
+[45] P. Perona and J. Malik. Scale-space and edge detection using anisotropic diffusion. IEEE
+Transactions on Pattern Analysis Machine Intelligence, 12:629–639, 1990. 2.7.3, 2.7.3, 2.7.3
+[46] J. P. Pluim, J. B. A. Maintz, and M. A. Viergever. Mutual-Information-Based Registration of
+Medical Images: A Survey. IEEE Transactions on Medical Imaging, 22(8):986–1004, August
+2003. 3.5, 3.11.3
+[47] K. Popper. Open Society and Its Enemies. Princenton University Press, 1971. 3.5.1
+[48] K. Popper. The Logic of Scientiﬁc Discovery. Routledge, 2002. 3.5.1, 5.3.1
+[49] W. H. Press, B. P. Flannery, S. A. Teukolsky, and W. T. Vetterling. Numerical Recipes in C.
+Cambridge University Press, second edition, 1992. 3.12
+[50] K. Rohr, M. Fornefett, and H. S. Stiehl. Approximating thin-plate splines for elastric regis-
+tration: Integration of landmark errors and orientation attributes. In A. Kuba, M. Samal, and
+A. Todd-Pkropek, editors, Information Processing in Medical Imaging 1999 (IPMI’99), pages
+252–265. Springer, 1999. 3.9.18
+[51] K. Rohr, H. S. Stiehl, R. Sprengel, T. M. Buzug, J. Weese, and M. H Kuhn. Landmark-based
+elastic registration using approximating thin-plate splines. IEEE Transactions on Medical
+Imaging, 20(6):526–534, June 1997. 3.9.18, 3.17
+[52] D. Rueckert, L. I. Sonoda, C. Hayes, D. L. G. Hill, M. O. Leach, and D. J. Hawkes. Nonrigid
+registration using free-form deformations: Application to breast mr images. IEEE Transaction
+on Medical Imaging, 18(8):712–721, 1999. 3.9.17
+[53] G. Sapiro and D. Ringach. Anisotropic diffusion of multivalued images with applications to
+color ﬁltering. IEEE Trans. on Image Processing, 5:1582–1586, 1996. 2.7.3
+[54] W. Schroeder, K. Martin, and B. Lorensen. The Visualization Toolkit, An Object Oriented
+Approach to 3D Graphics. Kitware Inc, 1998. 2.11.1
+[55] J. P. Serra. Image Analysis and Mathematical Morphology. Academic Press Inc., 1982. 2.6.3,
+4.2.1
+[56] J.A. Sethian. Level Set Methods and Fast Marching Methods. Cambridge University Press,
+1996. 4.3
+
+=== page 974 ===
+Bibliography 531
+[57] C. E. Shannon. A mathematical theory of communication. Bell System Technical Journal,
+27:379–423, July 1948. 2.9.4, 5.3.2
+[58] C. E. Shannon and W. Weaver. The Mathematical Theory of Communication. University of
+Illinois Press, 1948. 2.9.4, 5.3.2
+[59] M. Styner, C. Brehbuhler, G. Szekely, and G. Gerig. Parametric estimate of intensity homo-
+geneities applied to MRI. IEEE Trans. Medical Imaging, 19(3):153–165, March 2000. 3.12
+[60] Baart M. ter Haar Romeny, editor. Geometry-Driven Diffusion in Computer Vision. Kluwer
+Academic Publishers, 1994. 2.7.3
+[61] J. P. Thirion. Fast non-rigid matching of 3D medical image. Technical report, Research Report
+RR-2547, Epidure Project, INRIA Sophia, May 1995. 3.14
+[62] J.-P. Thirion. Image matching as a diffusion process: an analogy with maxwell’s demons.
+Medical Image Analysis, 2(3):243–260, 1998. 3.14
+[63] P. Viola and W. M. Wells III. Alignment by maximization of mutual information. IJCV,
+24(2):137–154, 1997. 3.5
+[64] J. Weickert, B.M. ter Haar Romeny, and M.A. Viergever. Conservative image transformations
+with restoration and scale-space properties. In Proc. 1996 IEEE International Conference on
+Image Processing (ICIP-96, Lausanne, Sept. 16-19, 1996), pages 465–468, 1996. 2.7.3
+[65] R. T. Whitaker and G. Gerig. Vector-Valued Diffusion, pages 93–134. Kluwer Academic
+Publishers, 1994. 2.7.3, 2.7.3
+[66] R. T. Whitaker and X. Xue. Variable-Conductance, Level-Set Curvature for Image Processing.
+In International Conference on Image Processing, pages 142–145. IEEE, 2001. 2.7.3
+[67] Ross T. Whitaker. Characterizing ﬁrst and second order patches using geometry-limited diffu-
+sion. In Information Processing in Medical Imaging 1993 (IPMI’93), pages 149–167, 1993.
+2.7.3
+[68] Ross T. Whitaker. Geometry-Limited Diffusion. PhD thesis, The University of North Carolina,
+Chapel Hill, North Carolina 27599-3175, 1993. 2.7.3, 2.7.3
+[69] Ross T. Whitaker. Geometry-limited diffusion in the characterization of geometric patches in
+images. Computer Vision, Graphics, and Image Processing: Image Understanding, 57(1):111–
+120, January 1993. 2.7.3
+[70] Ross T. Whitaker and Stephen M. Pizer. Geometry-based image segmentation using
+anisotropic diffusion. In Ying-Lie O, A. Toet, H.J.A.M Heijmans, D.H. Foster, and P. Meer,
+editors, Shape in Picture: The mathematical description of shape in greylevel images. Springer
+Verlag, Heidelberg, 1993. 2.7.3
+
+=== page 975 ===
+532 Bibliography
+[71] Ross T. Whitaker and Stephen M. Pizer. A multi-scale approach to nonuniform diffusion. Com-
+puter Vision, Graphics, and Image Processing: Image Understanding, 57(1):99–110, January
+1993. 2.7.3
+[72] Terry S. Yoo and James M. Coggins. Using statistical pattern recognition techniques to con-
+trol variable conductance diffusion. In Information Processing in Medical Imaging 1993
+(IPMI’93), pages 459–471, 1993. 2.7.3
+[73] T.S. Yoo, U. Neumann, H. Fuchs, S.M. Pizer, T. Cullip, J. Rhoades, and R.T. Whitaker. Direct
+visualization of volume data. IEEE Computer Graphics and Applications, 12(4):63–71, 1992.
+4.2.1
+[74] T.S. Yoo, S.M. Pizer, H. Fuchs, T. Cullip, J. Rhoades, and R. Whitaker. Achieving direct
+volume visualization with interactive semantic region selection. In Information Processing in
+Medical Images. Springer Verlag, 1991. 4.2.1, 4.2.1
+[75] C. Zhu, R. H. Byrd, and J. Nocedal. L-bfgs-b: Algorithm 778: L-bfgs-b, fortran routines for
+large scale bound constrained optimization. ACM Transactions on Mathematical Software,
+23(4):550–560, November 1997. 3.12
+
+=== page 976 ===
+INDEX
+Amount of information
+Image, 492
+Anisotropic data sets, 165
+BinaryMask3DMeshSource
+Header, 175
+Instantiation, 176
+SetInput, 176
+BSplineInterpolateImageFunction, 276
+BSplineTransform, 314
+Instantiation, 302, 309, 311, 315
+New, 302, 309, 311, 315
+Casting Images, 64
+CenteredTransformInitializer
+GeometryOn(), 226
+MomentsOn(), 226
+CenteredTransformInitializer
+GeometryOn(), 216
+MomentsOn(), 216
+Complex images
+Instantiation, 21
+Reading, 21
+Writing, 21
+CreateStructuringElement()
+itk::BinaryBallStructuringElement, 89,
+92
+DICOM, 32
+Changing Headers, 51
+Dictionary, 44
+GDCM, 44
+Header, 44, 48
+Introduction, 32
+Printing Tags, 44, 48
+Series, 32
+Standard, 32
+Tags, 44, 48
+Dicom
+HIPPA, 41
+Distance Map
+itk::SignedDanielssonDistanceMap-
+ImageFilter, 137
+EllipseSpatialObject
+Instantiation, 337
+Entropy
+Images, 492
+What’s wrong in images, 491
+GDCM
+Dictionary, 44
+GDCMImageIO
+header, 44
+GDCMSeriesFileNames
+GetOutputFileNames(), 43
+SetOutputDirectory(), 43
+
+=== page 977 ===
+534 Index
+GetMetaDataDictionary()
+ImageIOBase, 45
+GroupSpatialObject
+Instantiation, 337
+HIPAA
+Dicom, 41
+Privacy, 41
+Image
+Amount of information, 492
+Entropy, 492
+Image Series
+Reading, 25
+Writing, 25
+ImageToSpatialObjectMetric
+GetValue(), 337
+ImageFileRead
+Vector images, 19
+ImageFileWriter
+Vector images, 17
+ImageIO
+GetMetaDataDictionary(), 49
+ImageIOBase
+GetMetaDataDictionary(), 45
+ImageSeriesWriter
+SetFileNames(), 43
+Isosurface extraction
+Mesh, 175
+itk::AddImageFilter
+Instantiation, 81
+itk::AfﬁneTransform, 230, 271
+Composition, 154
+header, 139, 230
+Image Registration, 243
+Instantiation, 231, 245
+instantiation, 140, 155
+New(), 155, 231
+Pointer, 155, 231
+resampling, 155
+Rotate2D(), 154, 156
+SetIdentity(), 146
+Translate(), 143, 154, 156–158
+itk::AmoebaOptimizer, 290
+itk::ANTSNeighborhoodCorrelationImage-
+ToImageMetricv4, 289
+itk::BilateralImageFilter, 122
+header, 122
+instantiation, 123
+New(), 123
+Pointer, 123
+SetDomainSigma(), 123
+SetRangeSigma(), 123
+itk::BinaryThresholdImageFilter
+Header, 55
+Instantiation, 55
+SetInput(), 57
+SetInsideValue(), 57
+SetOutsideValue(), 57
+itk::BinaryBallStructuringElement
+CreateStructuringElement(), 89, 92
+SetRadius(), 89, 92
+itk::BinaryDilateImageFilter
+header, 88
+New(), 89
+Pointer, 89
+SetDilateValue(), 90
+SetKernel(), 89
+Update(), 90
+itk::BinaryErodeImageFilter
+header, 88
+New(), 89
+Pointer, 89
+SetErodeValue(), 90
+SetKernel(), 89
+Update(), 90
+itk::BinaryMedianImageFilter, 94
+GetOutput(), 94
+header, 94
+instantiation, 94
+Neighborhood, 94
+New(), 94
+Pointer, 94
+Radius, 94
+SetInput(), 94
+itk::BinomialBlurImageFilter, 104
+itk::BinomialBlurImageFilter
+
+=== page 978 ===
+Index 535
+header, 105
+instantiation, 105
+New(), 105
+Pointer, 105
+SetInput(), 106
+SetRepetitions(), 106
+Update(), 106
+itk::BSplineDeformableTransform, 273
+itk::BSplineInterpolateImageFunction, 277
+itk::BSplineTransform, 302, 309, 311
+DeformableRegistration, 302, 309, 311
+header, 302, 309, 311
+itk::BSplineTransformParametersAdaptor,
+309
+itk::CannySegmentationLevelSetImageFilter,
+411
+GenerateSpeedImage(), 415
+GetSpeedImage(), 415
+SetAdvectionScaling(), 413
+itk::CannyEdgeDetectionImageFilter, 62
+header, 62
+itk::CastImageFilter, 64
+header, 64
+instantiation, 130, 132
+New(), 65, 130, 132
+Pointer, 65, 130, 132
+SetInput(), 65
+Update(), 65
+itk::CenteredRigid2DTransform, 264
+itk::CenteredTransformInitializer
+header, 225
+In 3D, 225
+Instantiation, 226
+New(), 226
+SmartPointer, 226
+itk::ChangeInformationImageFilter
+CenterImageOn(), 422
+itk::ComplexToRealImageFilter, 171
+itk::ConﬁdenceConnectedImageFilter, 366
+header, 366
+SetInitialNeighborhoodRadius(), 369
+SetMultiplier(), 368
+SetNumberOfIterations(), 368
+SetReplaceValue(), 368
+SetSeed(), 369
+itk::ConjugateGradientLineSearch-
+Optimizerv4, 290
+itk::ConnectedThresholdImageFilter, 356
+header, 356
+SetLower(), 357
+SetReplaceValue(), 358
+SetSeed(), 358
+SetUpper(), 357
+itk::CorrelationImageToImageMetricv4, 286
+itk::CovariantVector
+Concept, 256
+itk::CurvatureAnisotropicDiffusionImage-
+Filter, 114
+header, 114
+instantiation, 114
+New(), 114
+Pointer, 114
+SetConductanceParameter(), 115
+SetNumberOfIterations(), 115
+SetTimeStep(), 115
+Update(), 115
+itk::CurvatureFlowImageFilter, 116
+header, 116
+instantiation, 117
+New(), 117
+Pointer, 117
+SetNumberOfIterations(), 117
+SetTimeStep(), 117
+Update(), 117
+itk::DanielssonDistanceMapImageFilter
+GetOutput(), 134
+GetVoronoiMap(), 135
+Header, 134
+Instantiation, 134
+instantiation, 134
+New(), 134
+Pointer, 134
+SetInput(), 134
+itk::DataObjectDecorator
+Get(), 188
+Use in Registration, 188
+
+=== page 979 ===
+536 Index
+itk::DemonsImageToImageMetricv4, 289
+itk::DemonsRegistrationFilter, 320
+SetFixedImage(), 320
+SetMovingImage(), 320
+SetNumberOfIterations(), 320
+SetStandardDeviations(), 320
+itk::DerivativeImageFilter, 73
+GetOutput(), 74
+header, 73
+instantiation, 74
+New(), 74
+Pointer, 74
+SetDirection(), 74
+SetInput(), 74
+SetOrder(), 74
+itk::DiscreteGaussianImageFilter, 103
+header, 103
+instantiation, 103
+New(), 103
+Pointer, 103
+SetMaximumKernelWidth(), 104
+SetVariance(), 104
+Update(), 104
+itk::ElasticBodyReciprocalSplineKernel-
+Transform, 274
+itk::ElasticBodySplineKernelTransform, 274
+itk::EllipseSpatialObject
+header, 334
+SetRadius(), 338
+itk::Euler2DTransform, 207, 215, 263
+header, 207, 216
+Instantiation, 207, 216
+New(), 208, 216
+Pointer, 208, 216
+SmartPointer, 216
+itk::Euler3DTransform, 269
+itk::EventObject
+CheckEvent, 197
+itk::ExhaustiveOptimizerv4, 290
+itk::ExtractImageFilter
+header, 13
+SetExtractionRegion(), 15
+itk::FastMarchingImageFilter
+Multiple seeds, 390, 398
+NodeContainer, 390, 398
+Nodes, 390, 398
+NodeType, 390, 398
+Seed initialization, 390, 398
+SetStoppingValue(), 390
+SetTrialPoints(), 390, 398
+itk::FFTWForwardFFTImageFilter, 170, 173
+itk::FileImageReader
+GetOutput(), 57, 60, 360
+itk::FlipImageFilter, 138
+GetOutput(), 138
+header, 138
+instantiation, 138
+Neighborhood, 138
+New(), 138
+Pointer, 138
+Radius, 138
+SetInput(), 138
+itk::FloodFillIterator
+In Region Growing, 356, 366
+itk::ForwardFFTImageFilter, 170, 173
+itk::GDCMImageIO
+header, 37
+itk::GDCMSeriesFileNames
+GetFileNames(), 39
+header, 37
+SetDirectory(), 38
+itk::GeodesicActiveContourLevelSetImage-
+Filter
+SetAdvectionScaling(), 404
+SetCurvatureScaling(), 404
+SetPropagationScaling(), 404
+itk::GeodesicActiveContourShapePrior-
+LevelSetImageFilter
+Monitoring, 421
+SetAdvectionScaling(), 422
+SetCurvatureScaling(), 422
+SetPropagationScaling(), 422
+itk::GradientAnisotropicDiffusionImage-
+Filter, 112
+header, 112
+instantiation, 112
+
+=== page 980 ===
+Index 537
+New(), 112
+Pointer, 112
+SetConductanceParameter(), 112
+SetNumberOfIterations(), 112
+SetTimeStep(), 112
+Update(), 112
+itk::GradientDescentLineSearch-
+Optimizerv4, 290
+itk::GradientDescentOptimizerv4, 290
+itk::GradientDescentOptimizerv4Template
+GetCurrentIteration(), 186
+SetLearningRate(), 185
+SetMinimumStepLength(), 185
+SetNumberOfIterations(), 185
+SetRelaxationFactor(), 185
+itk::GradientMagnitudeRecursiveGaussian-
+ImageFilter, 71
+header, 71
+Instantiation, 72
+New(), 72
+Pointer, 72
+SetSigma(), 72, 389, 397
+Update(), 72
+itk::GradientRecursiveGaussianImageFilter
+header, 17
+itk::GradientMagnitudeImageFilter, 69
+header, 69
+instantiation, 69
+New(), 70
+Pointer, 70
+Update(), 70
+itk::GrayscaleDilateImageFilter
+header, 91
+New(), 92
+Pointer, 92
+SetKernel(), 92
+Update(), 92
+itk::GrayscaleErodeImageFilter
+header, 91
+New(), 92
+Pointer, 92
+SetKernel(), 92
+Update(), 92
+itk::GroupSpatialObject
+header, 334
+New(), 339
+Pointer, 339
+itk::HistogramMatchingImageFilter, 324
+SetNumberOfHistogramLevels(), 324
+SetNumberOfMatchPoints(), 324
+SetInput(), 324
+SetReferenceImage(), 324
+SetSourceImage(), 324
+ThresholdAtMeanIntensityOn(), 324
+itk::HistogramMatchingImageFilter, 305,
+319
+SetInput(), 305, 320
+SetNumberOfHistogramLevels(), 305,
+320
+SetNumberOfMatchPoints(), 305, 320
+SetReferenceImage(), 305, 320
+SetSourceImage(), 305, 320
+ThresholdAtMeanIntensityOn(), 306,
+320
+itk::IdentityTransform, 260
+itk::Image
+Header, 181
+Instantiation, 181
+itk::ImageRegistrationMethod
+Multi-Modality, 199
+itk::ImageRegistrationMethodv4
+SetMovingInitialTransform(), 244
+SetNumberOfLevels(), 240
+SetShrinkFactorsPerLevel(), 240
+SetSmoothingSigmasPerLevel(), 240
+itk::ImageToImageMetricv4, 281
+GetDerivatives(), 281
+GetValue(), 281
+GetValueAndDerivatives(), 281
+itk::ImageToSpatialObjectMetric
+header, 335
+Instantiation, 340
+itk::ImageToSpatialObjectRegistration-
+Method
+Instantiation, 340
+New(), 340
+
+=== page 981 ===
+538 Index
+Pointer, 340
+SetFixedImage(), 342
+SetInterpolator(), 342
+SetMetric(), 342
+SetMovingSpatialObject(), 342
+SetOptimizer(), 342
+SetTransform(), 342
+Update(), 342, 343
+itk::ImageFileRead
+Complex images, 21
+Vector images, 15, 23
+itk::ImageFileReader, 1
+header, 1, 6, 9, 27
+Instantiation, 2, 6, 9
+New(), 2, 6, 10, 12, 13, 18, 20, 24
+RGB Image, 8
+SetFileName(), 2, 6, 10, 12, 13, 18, 20,
+24
+SmartPointer, 2, 6, 10, 12, 13, 18, 20, 24
+itk::ImageFileWrite
+Complex images, 21
+Vector images, 15
+itk::ImageFileWriter, 1
+header, 1, 6, 9, 37
+Instantiation, 2, 6, 9, 26
+New(), 2, 6, 10, 12, 13, 18, 20, 24
+RGB Image, 8, 30
+SetFileName(), 2, 6, 10, 12, 13, 18, 20,
+24
+SetImageIO(), 7
+SmartPointer, 2, 6, 10, 12, 13, 18, 20, 24
+UseInputMetaDataDictionaryOff(), 36
+itk::ImageMaskSpatialObject
+header, 294
+Instantiation, 294
+New, 294
+Pointer, 294
+SetImage(), 295
+itk::ImageMomentsCalculator, 215
+itk::ImageRegistrationMethod
+DataObjectDecorator, 188
+GetOutput(), 188
+Monitoring, 195
+Pipeline, 188
+Resampling image, 188
+itk::ImageRegistrationMethodv4
+AfﬁneTransform, 243
+GetTransform(), 186
+InPlaceOn(), 312
+Multi-Modality, 200, 236, 243, 293
+Multi-Resolution, 236, 243
+Multi-Stage, 243, 251
+Scaling parameter space, 243
+SetInitialTransform(), 312
+itk::ImageSeriesReader
+GetMetaDataDictionaryArray(), 43
+header, 25, 37
+Instantiation, 26
+RGB Image, 30
+SetFileNames(), 40
+itk::ImageSeriesWriter
+header, 27
+SetMetaDataDictionaryArray(), 43
+itk::ImageToImageMetricv4
+SetFixedImageMask(), 295
+itk::InterpolateImageFunction, 277
+Evaluate(), 277
+EvaluateAtContinuousIndex(), 277
+IsInsideBuffer(), 277
+SetInputImage(), 277
+itk::IsolatedConnectedImageFilter
+AddSeed1(), 372
+AddSeed2(), 372
+GetIsolatedValue(), 373
+header, 372
+SetLower(), 372
+SetReplaceValue(), 372
+itk::KernelTransforms, 274
+itk::LaplacianSegmentationLevelSetImage-
+Filter, 415
+SetPropagationScaling(), 417
+itk::LaplacianRecursiveGaussianImageFilter,
+82
+header, 83
+New(), 83
+Pointer, 83
+
+=== page 982 ===
+Index 539
+SetSigma(), 83
+Update(), 83
+itk::LBFGS2Optimizer
+header, 309
+itk::LBFGS2Optimizerv4, 309
+itk::LBFGSOptimizerv4, 290
+itk::LBFGSBOptimizerv4, 290
+itk::LBFGSBOptimizerv4, 311
+header, 311
+itk::LBFGSOptimizerv4, 302
+header, 302
+itk::LevelSetMotionRegistrationFilter, 306
+SetFixedImage(), 306
+SetMovingImage(), 306
+SetNumberOfIterations(), 306
+SetStandardDeviations(), 306
+itk::LinearInterpolateImageFunction, 277
+header, 335
+itk::MaskImageFilter, 173
+itk::MattesMutualInformationImageTo-
+ImageMetricv4, 288
+SetNumberOfHistogramBins(), 200,
+288
+itk::MeanSquaresImageToImageMetricv4,
+283
+itk::MeanImageFilter, 85
+GetOutput(), 85
+header, 85
+instantiation, 85
+Neighborhood, 85
+New(), 85
+Pointer, 85
+Radius, 85
+SetInput(), 85
+itk::MeanSquaresImageToImageMetricv4
+SetFixedInterpolator(), 182
+SetMovingInterpolator(), 182
+itk::MedianImageFilter, 86
+GetOutput(), 87
+header, 86
+instantiation, 87
+Neighborhood, 87
+New(), 87
+Pointer, 87
+Radius, 87
+SetInput(), 87
+itk::MinMaxCurvatureFlowImageFilter, 119
+header, 120
+instantiation, 120
+New(), 120
+Pointer, 120
+SetNumberOfIterations(), 120
+SetTimeStep(), 120
+Update(), 120
+itk::MultiGradientOptimizerv4, 290
+itk::MultiResolutionPyramidImageFilter,
+235
+GetSchedule(), 236
+SetNumberOfLevels(), 235
+SetSchedule(), 236
+SetStartingShrinkFactors(), 236
+itk::MutualInformationImageToImage-
+Metricv4
+Trade-offs, 202
+itk::NearestNeighborInterpolateImage-
+Function, 277
+header, 139
+instantiation, 140
+itk::NeighborhoodConnectedImageFilter
+SetLower(), 365
+SetReplaceValue(), 365
+SetSeed(), 365
+SetUpper(), 365
+itk::NormalizeImageFilter, 64
+header, 64
+New(), 65
+Pointer, 65
+SetInput(), 65
+Update(), 65
+itk::NormalVariateGenerator
+Initialize(), 294, 341
+New(), 293, 341
+Pointer, 293, 341
+itk::NumericSeriesFileNames
+header, 25
+itk::ObjectToObjectOptimizer, 290
+
+=== page 983 ===
+540 Index
+GetCurrentPosition(), 290
+SetMetric(), 290
+SetScales(), 290
+SetScalesEstimator(), 290
+StartOptimization(), 290
+itk::OnePlusOneEvolutionaryOptimizer
+Instantiation, 340
+itk::OnePlusOneEvolutionaryOptimizerv4,
+290
+itk::OnePlusOneEvolutionaryOptimizer
+Initialize(), 426
+SetEpsilon(), 426
+SetMaximumIteration(), 426
+SetNormalVariateGenerator(), 425
+SetScales(), 425
+itk::OnePlusOneEvolutionaryOptimizerv4
+Multi-Modality, 293
+itk::Optimizer
+MaximizeOff(), 342
+MaximizeOn(), 342
+itk::OtsuThresholdImageFilter
+SetInput(), 360
+SetInsideValue(), 360
+SetOutsideValue(), 360
+itk::OtsuMultipleThresholdsCalculator
+GetOutput(), 362
+itk::PCAShapeSignedDistanceFunction
+New(), 423
+SetPrincipalComponentStandard-
+Deviations(), 424
+SetMeanImage(), 423
+SetNumberOfPrincipalComponents(),
+423
+SetPrincipalComponentsImages(), 423
+SetTransform(), 424
+itk::Point
+Concept, 256
+itk::PowellOptimizerv4, 290
+itk::QuasiNewtonOptimizerv4, 290
+itk::QuaternionRigidTransform, 267
+itk::RecursiveGaussianImageFilter, 79, 107
+header, 79, 107
+Instantiation, 79, 83, 107
+New(), 79, 107
+Pointer, 79, 107
+SetSigma(), 81, 108
+Update(), 109
+itk::RegionOfInterestImageFilter
+header, 10
+SetRegionOfInterest(), 12
+itk::RegistrationMethod
+SetTransform(), 309
+itk::RegistrationMethodv4
+GetCurrentIteration(), 232
+GetValue(), 232
+SetFixedImage(), 182
+SetMetric(), 182
+SetMovingImage(), 182
+SetMovingInitialTransform(), 183
+SetOptimizer(), 182
+SetTransform(), 231
+itk::RegularStepGradientDescentOptimizer
+SetRelaxationFactor(), 201
+itk::RegularStepGradientDescent-
+Optimizerv4, 290
+itk::ResampleImageFilter, 139, 306, 321, 325
+GetOutput(), 141
+header, 139
+Image internal transform, 145
+instantiation, 140
+New(), 140
+Pointer, 140
+SetDefaultPixelValue(), 140, 144, 145,
+153
+SetInput(), 141, 306, 321, 325
+SetInterpolator(), 140, 321
+SetOutputOrigin(), 141, 145–149, 153,
+321
+SetOutputSpacing(), 141, 145, 148,
+151, 153, 321
+SetReferenceImage(), 306, 325
+SetSize(), 141, 146, 148, 149, 154
+SetTransform(), 140, 146, 307, 325
+itk::RescaleIntensityImageFilter, 64
+header, 9, 64
+New(), 65
+
+=== page 984 ===
+Index 541
+Pointer, 65
+SetInput(), 65
+SetOutputMaximum(), 9, 65
+SetOutputMinimum(), 9, 65
+Update(), 65
+itk::RGBPixel
+header, 488
+Image, 8, 30
+Instantiation, 8, 30
+Statistics, 488
+itk::Rigid3DPerspectiveTransform, 271
+itk::Sample
+Histogram, 446
+Interfaces, 438
+PointSetToListSampleAdaptor, 444
+itk::ScaleLogarithmicTransform, 263
+itk::ScaleTransform, 261
+itk::SegmentationLevelSetImageFilter
+SetAdvectionScaling(), 404
+SetCurvatureScaling(), 399, 404, 409
+SetMaximumRMSError(), 399
+SetNumberOfIterations(), 399
+SetPropagationScaling(), 399, 404, 409,
+417
+itk::SegmentationLevelSetImageFilter
+GenerateSpeedImage(), 415
+GetSpeedImage(), 415
+SetAdvectionScaling(), 413
+itk::ShapeDetectionLevelSetImageFilter
+SetCurvatureScaling(), 399
+SetMaximumRMSError(), 399
+SetNumberOfIterations(), 399
+itk::ShapeDetectionLevelSetImageFilter
+SetPropagationScaling(), 399
+itk::ShapePriorSegmentationLevelSetImage-
+Filter
+Monitoring, 421
+SetAdvectionScaling(), 422
+SetCurvatureScaling(), 422
+SetPropagationScaling(), 422
+itk::ShapePriorMAPCostFunction
+SetShapeParameterMeans(), 425
+SetShapeParameterStandardDevia-
+tions(), 425
+SetWeights(), 424
+itk::ShapeSignedDistanceFunction
+SetTransform(), 424
+itk::ShiftScaleImageFilter, 64
+header, 64
+New(), 65
+Pointer, 65
+SetInput(), 65
+SetScale(), 65
+SetShift(), 65
+Update(), 65
+itk::SigmoidImageFilter
+GetOutput(), 67
+header, 67
+instantiation, 67
+New(), 67
+Pointer, 67
+SetAlpha(), 67
+SetBeta(), 67
+SetInput(), 67
+SetOutputMaximum(), 67
+SetOutputMinimum(), 67
+itk::SigmoidImageFilter , 67
+itk::SignedDanielssonDistanceMapImage-
+Filter
+Header, 136
+Instantiation, 136
+itk::Similarity2DTransform, 221, 266
+header, 157, 221
+Instantiation, 221
+instantiation, 157
+New(), 158
+Pointer, 158, 221
+SetAngle(), 158, 222
+SetRotationCenter(), 158
+SetScale(), 158, 222
+itk::Similarity3DTransform, 270
+itk::SingleValuedNonLinearVnlOptimizerv4,
+290
+itk::SpatialObjectToImageFilter
+header, 334
+Instantiation, 339
+
+=== page 985 ===
+542 Index
+itk::SpatialObjectToImageFilter
+New(), 339
+Pointer, 339
+SetInput(), 339
+SetSize(), 339
+Update(), 339
+itk::Statistics
+Color Images, 484
+itk::Statistics::CovarianceSampleFilter, 462
+itk::Statistics::EuclideanDistanceMetric, 474
+itk::Statistics::ExpectationMaximization-
+MixtureModelEstimator, 516
+itk::Statistics::GaussianMixtureModel-
+Component, 516
+itk::Statistics::GaussianMembershipFunction,
+473, 510
+itk::Statistics::HeapSort, 470
+itk::Statistics::Histogram
+GetFrequency(), 486
+Iterators, 483
+Size(), 486
+itk::Statistics::ImageToListAdaptor, 440
+itk::Statistics::ImageToHistogramFilter
+GetOutput(), 486
+header, 484, 488
+Update(), 485
+itk::Statistics::InsertSort, 470
+itk::Statistics::IntrospectiveSort, 470
+itk::Statistics::JointDomainImageToList-
+Adaptor, 440
+itk::Statistics::KdTree, 456
+itk::Statistics::KdTreeBasedKmeans-
+Estimator, 501
+itk::Statistics::KdTreeGenerator, 456
+itk::Statistics::ListSampleToHistogramFilter,
+454, 466
+itk::Statistics::ListSampleToHistogram-
+Generator, 454
+header, 480
+itk::Statistics::ListSample, 438
+itk::Statistics::MaximumDecisionRule, 476
+itk::Statistics::MaximumRatioDecisionRule,
+477
+itk::Statistics::MeanCalculator, 462
+itk::Statistics::MembershipSampleGenerator,
+454
+itk::Statistics::MembershipSample, 451
+itk::Statistics::MinimumDecisionRule, 477
+itk::Statistics::NeighborhoodSampler, 454
+itk::Statistics::NeighborhoodSampler, 468
+itk::Statistics::NormalVariateGenerator, 479,
+510
+Initialize(), 425
+itk::Statistics::PointSetToListSampleAdaptor,
+442
+itk::Statistics::QuickSelect, 470
+itk::Statistics::SampleToHistogramFilter
+instantiation, 481
+itk::Statistics::SampleToHistogram-
+ProjectionFilter, 454
+itk::Statistics::SampleClassiﬁer, 510
+itk::Statistics::ScalarImageToHistogram-
+Generator
+Compute(), 483
+header, 482
+itk::Statistics::ScalarImageToListAdaptor,
+440
+header, 479
+instantiation, 480
+itk::Statistics::SelectiveSubsampleGenerator,
+454
+itk::Statistics::Subsample, 449, 470
+itk::Statistics::WeightedCentroidKdTree-
+Generator, 456
+itk::Statistics::WeightedCovariance-
+Calculator, 464
+itk::Statistics::WeightedMeanCalculator, 464
+itk::SymmetricForcesDemonsRegistration-
+Filter, 324
+SetFixedImage(), 324
+SetMovingImage(), 324
+SetNumberOfIterations(), 325
+SetStandardDeviations(), 325
+itk::ThinPlateR2LogRSplineKernel-
+Transform, 274
+itk::ThinPlateSplineKernelTransform, 274
+
+=== page 986 ===
+Index 543
+itk::ThresholdSegmentationLevelSetImage-
+Filter, 405
+SetCurvatureScaling(), 409
+SetPropagationScaling(), 409
+itk::ThresholdImageFilter
+Header, 60
+Instantiation, 60
+SetInput(), 60
+SetOutsideValue(), 61
+ThresholdAbove(), 60
+ThresholdBelow(), 60, 61
+ThresholdOutside(), 60
+itk::Transform, 256
+GetJacobian(), 259
+SetParameters(), 259
+TransformCovariantVector(), 256
+TransformPoint(), 256
+TransformVector(), 256
+itk::TranslationTransform, 260
+GetNumberOfParameters(), 183
+Instantiation, 244
+New(), 244
+Pointer, 244
+itk::Vector
+Concept, 256
+itk::VectorConﬁdenceConnectedImageFilter
+SetInitialNeighborhoodRadius(), 375
+SetMultiplier(), 375
+SetNumberOfIterations(), 375
+SetReplaceValue(), 375
+SetSeed(), 375
+itk::VectorCurvatureAnisotropicDiffusion-
+ImageFilter, 127
+header, 127, 130
+instantiation, 127, 131
+New(), 127, 131
+Pointer, 127, 131
+RGB Images, 130
+SetNumberOfIterations(), 127, 132
+SetTimeStep(), 127, 132
+Update(), 127, 132
+itk::VectorGradientAnisotropicDiffusion-
+ImageFilter, 125
+header, 125, 129
+instantiation, 125, 129
+New(), 125, 129
+Pointer, 125, 129
+RGB Images, 129
+SetNumberOfIterations(), 126, 130
+SetTimeStep(), 126, 130
+Update(), 126, 130
+itk::VectorIndexSelectionCastImageFilter
+header, 23
+Instantiation, 23
+New(), 23
+Pointer, 23
+SetIndex(), 24
+itk::Versor
+Deﬁnition, 268
+itk::VersorRigid3DTransform, 225
+header, 225
+Instantiation, 225
+Pointer, 226
+itk::VersorRigid3DTransform, 268
+itk::VersorTransform, 268
+itk::VersorTransformOptimizer, 268
+itk::VnlForwardFFTImageFilter, 170, 173
+itk::VolumeSplineKernelTransform, 274
+itk::VotingBinaryHoleFillingImageFilter, 97
+GetOutput(), 98
+header, 97
+instantiation, 97
+Neighborhood, 97
+New(), 97
+Pointer, 97
+Radius, 97
+SetBackgroundValue(), 97
+SetForegroundValue(), 97
+SetInput(), 98
+SetMajorityThreshold(), 98
+itk::VotingBinaryIterativeHoleFillingImage-
+Filter, 98
+GetOutput(), 101
+header, 98
+instantiation, 100
+Neighborhood, 100
+
+=== page 987 ===
+544 Index
+New(), 100
+Pointer, 100
+Radius, 100
+SetBackgroundValue(), 100
+SetForegroundValue(), 100
+SetInput(), 101
+SetMajorityThreshold(), 100
+SetMaximumNumberOfIterations(),
+101
+itk::VTKImageIO
+header, 6
+Instantiation, 6
+New(), 6
+SetFileTypeToASCII(), 7
+SmartPointer, 6
+itk::WarpImageFilter
+SetInterpolator(), 160
+itk::WarpImageFilter, 159
+itk::WindowedSincInterpolateImage-
+Function, 278
+itksys
+MakeDirectory, 42
+SystemTools, 42
+Joint Entropy
+Statistics, 495
+Joint Histogram
+Statistics, 495
+LandmarkDisplacementFieldSource, 312
+LaplacianRecursiveGaussianImageFilter
+SetNormalizeAcrossScale(), 83
+LinearInterpolateImageFunction, 276
+MakeDirectory
+itksys, 42
+SystemTools, 42
+Marching Cubes, 175
+Medical Errors, 41
+Mesh
+Isosurface extraction, 175
+MetaDataDictionary, 45, 49
+Begin(), 49
+ConstIterator, 49
+End(), 49
+header, 44
+Iterator, 49
+MetaDataObject, 49
+String entries, 49
+MetaDataObject
+GetMetaDataObjectValue(), 46
+header, 44
+Strings, 49
+Model to Image Registration
+Observer, 335
+Mutual Information
+Statistics, 495
+NearestNeighborInterpolateImageFunction,
+276
+Open Science, 207
+RecursiveGaussianImageFilter
+SetDirection(), 79, 107
+SetNormalizeAcrossScale(), 80, 108
+SetOrder(), 80, 107
+Registration
+Finite Element-Based, 299
+RegularStepGradientDescentOptimizer
+SetLearningRate(), 210
+SetMinimumStepLength(), 210
+SetNumberOfIterations(), 210
+SetRelaxationFactor(), 210
+Resampling, 165
+RescaleIntensityImageFilter
+Instantiation, 20, 24
+New(), 20, 24
+Pointer, 20, 24
+SetOutputMaximum(), 20, 24
+SetOutputMinimum(), 20, 24
+RGB
+reading Image, 8, 30
+writing Image, 8, 30
+Series
+Reading, 25
+Writing, 25
+
+=== page 988 ===
+Index 545
+SetConductanceParameter()
+itk::CurvatureAnisotropicDiffusion-
+ImageFilter, 115
+SetDilateValue()
+itk::BinaryDilateImageFilter, 90
+SetDomainSigma()
+itk::BilateralImageFilter, 123
+SetErodeValue()
+itk::BinaryErodeImageFilter, 90
+SetFileName()
+itk::ImageFileReader, 2, 10, 12, 13, 18,
+20, 24
+itk::ImageFileWriter, 2, 10, 12, 13, 18,
+20, 24
+SetInsideValue()
+itk::BinaryThresholdImageFilter, 57
+itk::OtsuThresholdImageFilter, 360
+SetKernel()
+itk::BinaryDilateImageFilter, 89
+itk::BinaryErodeImageFilter, 89
+itk::GrayscaleDilateImageFilter, 92
+itk::GrayscaleErodeImageFilter, 92
+SetNumberOfIterations()
+itk::CurvatureAnisotropicDiffusion-
+ImageFilter, 115
+itk::CurvatureFlowImageFilter, 117
+itk::GradientAnisotropicDiffusion-
+ImageFilter, 112
+itk::MinMaxCurvatureFlowImageFilter,
+120
+itk::VectorCurvatureAnisotropic-
+DiffusionImageFilter, 127, 132
+itk::VectorGradientAnisotropic-
+DiffusionImageFilter, 126, 130
+SetOutputMaximum()
+itk::RescaleIntensityImageFilter, 65
+SetOutputMinimum()
+itk::RescaleIntensityImageFilter, 65
+SetOutsideValue()
+itk::BinaryThresholdImageFilter, 57
+itk::OtsuThresholdImageFilter, 360
+itk::ThresholdImageFilter, 61
+SetRadius()
+itk::BinaryBallStructuringElement, 89,
+92
+SetRangeSigma()
+itk::BilateralImageFilter, 123
+SetScale()
+itk::ShiftScaleImageFilter, 65
+SetShift()
+itk::ShiftScaleImageFilter, 65
+SetSigma()
+itk::GradientMagnitudeRecursive-
+GaussianImageFilter, 72
+itk::LaplacianRecursiveGaussianImageFilter,
+83
+itk::RecursiveGaussianImageFilter, 81,
+108
+SetTimeStep()
+itk::CurvatureAnisotropicDiffusion-
+ImageFilter, 115
+itk::CurvatureFlowImageFilter, 117
+itk::GradientAnisotropicDiffusion-
+ImageFilter, 112
+itk::MinMaxCurvatureFlowImageFilter,
+120
+itk::VectorCurvatureAnisotropic-
+DiffusionImageFilter, 127, 132
+itk::VectorGradientAnisotropic-
+DiffusionImageFilter, 126, 130
+Statistics
+Bayesian plugin classiﬁer, 510
+Covariance, 462
+Expectation maximization, 516
+Gaussian (normal) probability density
+function, 473
+Heap sort, 470
+Images, 479
+Importing ListSample to Histogram,
+466
+Insert sort, 470
+Introspective sort, 470
+Joint Entropy, 495
+Joint Histogram, 495
+k-means clustering (using k-d tree), 501
+Mean, 462
+
+=== page 989 ===
+546 Index
+Mixture model estimation, 516
+Mutual Information, 495
+Order statistics, 470
+Quick select, 470
+Random number generation
+Normal (Gaussian) distribution, 479
+Sampling measurement vectors using
+radius, 468
+Sorting, 470
+Weighted covariance, 464
+Weighted mean, 464
+Subsampling, 165
+Supersampling, 165
+Surface Extraction, 175
+SystemTools, 42
+MakeDirectory, 42
+Vector
+Geometrical Concept, 256
+Vector images
+Reading, 15
+Writing, 15
+VectorMagnitudeImageFilter
+header, 19
+Instantiation, 20
+New(), 20
+Pointer, 20
+Voronoi partitions, 135
+itk::DanielssonDistanceMapImage-
+Filter, 135
+WarpImageFilter, 312
+Watersheds, 377
+ImageFilter, 379
+Overview, 377
+WindowedSincInterpolateImageFunction,
+276

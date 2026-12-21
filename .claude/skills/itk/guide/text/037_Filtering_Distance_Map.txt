@@ -1,0 +1,102 @@
+
+=== page 577 ===
+134 Chapter 2. Filtering
+2.8 Distance Map
+The source code for this section can be found in the ﬁle
+DanielssonDistanceMapImageFilter.cxx.
+This example illustrates the use of the itk::DanielssonDistanceMapImageFilter. This ﬁlter
+generates a distance map from the input image using the algorithm developed by Danielsson [13].
+As secondary outputs, a Voronoi partition of the input elements is produced, as well as a vector
+image with the components of the distance vector to the closest point. The input to the map is
+assumed to be a set of points on the input image. The label of each group of pixels is assigned by
+the itk::ConnectedComponentImageFilter.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkDanielssonDistanceMapImageFilter.h"
+Then we must decide what pixel types to use for the input and output images. Since the output will
+contain distances measured in pixels, the pixel type should be able to represent at least the width
+of the image, or said in N-dimensional terms, the maximum extension along all the dimensions.
+The input, output (distance map), and voronoi partition image types are now deﬁned using their
+respective pixel type and dimension.
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned short;
+using VoronoiPixelType = unsigned char;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+using VoronoiImageType = itk::Image<VoronoiPixelType, 2>;
+The ﬁlter type can be instantiated using the input and output image types deﬁned above. A ﬁlter
+object is created with the New() method.
+using FilterType = itk::DanielssonDistanceMapImageFilter<InputImageType,
+OutputImageType,
+VoronoiImageType>;
+auto filter = FilterType::New();
+The input to the ﬁlter is taken from a reader and its output is passed to a
+itk::RescaleIntensityImageFilter and then to a writer. The scaler and writer are both
+templated over the image type, so we instantiate a separate pipeline for the voronoi partition map
+starting at the scaler.
+labeler->SetInput(reader->GetOutput());
+filter->SetInput(labeler->GetOutput());
+scaler->SetInput(filter->GetOutput());
+writer->SetInput(scaler->GetOutput());
+
+=== page 578 ===
+2.8. Distance Map 135
+Figure 2.35: DanielssonDistanceMapImageFilter output. Set of pixels, distance map and Voronoi partition.
+The Voronoi map is obtained with the GetVoronoiMap() method. In the lines below we connect
+this output to the intensity rescaler.
+voronoiScaler->SetInput(filter->GetVoronoiMap());
+voronoiWriter->SetInput(voronoiScaler->GetOutput());
+Figure 2.35 illustrates the effect of this ﬁlter on a binary image with a set of points. The input image
+is shown at the left, and the distance map at the center and the Voronoi partition at the right. This
+ﬁlter computes distance maps in N-dimensions and is therefore capable of producing N-dimensional
+Voronoi partitions.
+The distance ﬁlter also produces an image of itk::Offset pixels representing the vectorial distance
+to the closest object in the scene. The type of this output image is deﬁned by the VectorImageType
+trait of the ﬁlter type.
+using OffsetImageType = FilterType::VectorImageType;
+We can use this type for instantiating an itk::ImageFileWriter type and creating an object of
+this class in the following lines.
+using WriterOffsetType = itk::ImageFileWriter<OffsetImageType>;
+auto offsetWriter = WriterOffsetType::New();
+The output of the distance ﬁlter can be connected as input to the writer.
+offsetWriter->SetInput(filter->GetVectorDistanceMap());
+Execution of the writer is triggered by the invocation of the Update() method. Since this method
+can potentially throw exceptions it must be placed in a try/catch block.
+
+=== page 579 ===
+136 Chapter 2. Filtering
+try
+{
+offsetWriter->Update();
+}
+catch (const itk::ExceptionObject & exp)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << exp << std::endl;
+}
+Note that only the itk::MetaImageIO class supports reading and writing images of pixel type
+itk::Offset.
+The source code for this section can be found in the ﬁle
+SignedDanielssonDistanceMapImageFilter.cxx.
+This example illustrates the use of the itk::SignedDanielssonDistanceMapImageFilter. This
+ﬁlter generates a distance map by running Danielsson distance map twice, once on the input image
+and once on the ﬂipped image.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkSignedDanielssonDistanceMapImageFilter.h"
+Then we must decide what pixel types to use for the input and output images. Since the output will
+contain distances measured in pixels, the pixel type should be able to represent at least the width of
+the image, or said in N-dimensional terms, the maximum extension along all the dimensions. The
+input and output image types are now deﬁned using their respective pixel type and dimension.
+using InputPixelType = unsigned char;
+using OutputPixelType = float;
+using VoronoiPixelType = unsigned short;
+constexpr unsigned int Dimension = 2;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+using VoronoiImageType = itk::Image<VoronoiPixelType, Dimension>;
+The only change with respect to the previous example is to replace the DanielssonDistanceMapIm-
+ageFilter with the SignedDanielssonDistanceMapImageFilter.
+using FilterType =
+itk::SignedDanielssonDistanceMapImageFilter<InputImageType,
+OutputImageType,
+VoronoiImageType>;
+auto filter = FilterType::New();

@@ -29,17 +29,17 @@ Go from design, if happy, implement design
 
 If not, edit implementation features
 
-### /spec
+### /itk — spec-driven ITK development
 
-Implemented as a skill: `zen-agentic-engineer-config/.claude/skills/spec/` (linked by `install.sh`).
+One skill, `.claude/skills/itk/` (symlinked into `~/.claude/skills/itk`), combines the SDD lifecycle above with the ITK rules. It starts on its own for image work, or with `/itk`.
 
-- `/spec <feature description>`: start a new spec in `specs/<slug>/`
-- `/spec <slug>`: resume a spec at its current phase
-- `/spec`: resume the only open spec, or list them all
+- `/itk <feature description>`: start a new spec in `specs/<slug>/`
+- `/itk <slug>`: resume a spec at its current phase
+- `/itk`: resume the only open spec, or list them all
 
-Phases (each ends with an Approve / Edit / Pause gate):
-1. `requirements.md`: user stories + EARS acceptance criteria (R1.1, …)
-2. `design.md`: architecture, interfaces, and a traceability table back to the requirement IDs
-3. `tasks.md` + code: ordered tasks, each verified, ending in a per-requirement verification report
+Phases (each ends with an Approve / Request changes / Pause gate):
+1. `requirements.md`: data and physical space, plus EARS acceptance criteria (R1.1, …)
+2. `design.md`: a Library search (ITK first, then ANTs/MONAI/… with manual approval, then hand-coding with specific approval), the composite filters, the scripts, and traceability
+3. `tasks.md` + code: C++ composite filters built into a per-project ITK 6.0 SuperBuild (`pixi run SuperBuild`, then `pixi run Build`), minimal `.py` scripts with run-verified `.md` files, and `requirements.txt` via `pixi run Freeze`
 
-Phase status lives in each file's frontmatter (`status: draft|approved`), so specs survive across sessions.
+The spec for the skill itself is in `specs/itk-skill/`.

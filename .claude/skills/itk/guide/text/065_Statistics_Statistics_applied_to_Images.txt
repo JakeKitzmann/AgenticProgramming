@@ -1,0 +1,742 @@
+
+=== page 922 ===
+5.3. Statistics applied to Images 479
+Normal (Gaussian) Distribution
+The source code for this section can be found in the ﬁle
+NormalVariateGenerator.cxx.
+The itk::Statistics::NormalVariateGenerator generates random variables according to the
+standard normal distribution (mean = 0, standard deviation = 1).
+To use the class in a project, we must link the itkStatistics library to the project.
+To begin the example we include the header ﬁle for the class.
+#include "itkNormalVariateGenerator.h"
+The NormalVariateGenerator is a non-templated class. We simply call the New() method to create
+an instance. Then, we provide the seed value using the Initialize(seed value).
+using GeneratorType = itk::Statistics::NormalVariateGenerator;
+auto generator = GeneratorType::New();
+generator->Initialize(2003);
+for (unsigned int i = 0; i < 50; ++i)
+{
+std::cout << i << " : \t" << generator->GetVariate() << std::endl;
+}
+5.3 Statistics applied to Images
+5.3.1 Image Histograms
+Scalar Image Histogram with Adaptor
+The source code for this section can be found in the ﬁle
+ImageHistogram1.cxx.
+This example shows how to compute the histogram of a scalar image. Since the
+statistics framework classes operate on Samples and ListOfSamples, we need to intro-
+duce a class that will make the image look like a list of samples. This class is the
+itk::Statistics::ImageToListSampleAdaptor. Once we have connected this adaptor to an
+image, we can proceed to use the itk::Statistics::SampleToHistogramFilter in order to
+compute the histogram of the image.
+First, we need to include the headers for the itk::Statistics::ImageToListSampleAdaptor
+and the itk::Image classes.
+
+=== page 923 ===
+480 Chapter 5. Statistics
+#include "itkImageToListSampleAdaptor.h"
+#include "itkImage.h"
+Now we include the headers for the Histogram, the SampleToHistogramFilter, and the reader
+that we will use for reading the image from a ﬁle.
+#include "itkImageFileReader.h"
+#include "itkHistogram.h"
+#include "itkSampleToHistogramFilter.h"
+The image type must be deﬁned using the typical pair of pixel type and dimension speciﬁcation.
+using PixelType = unsigned char;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+Using the same image type we instantiate the type of the image reader that will provide the image
+source for our example.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+Now we introduce the central piece of this example, which is the use of the adaptor that will present
+the itk::Image as if it was a list of samples. We instantiate the type of the adaptor by using the
+actual image type. Then construct the adaptor by invoking its New() method and assigning the result
+to the corresponding smart pointer. Finally we connect the output of the image reader to the input
+of the adaptor.
+using AdaptorType = itk::Statistics::ImageToListSampleAdaptor<ImageType>;
+auto adaptor = AdaptorType::New();
+adaptor->SetImage(reader->GetOutput());
+You must keep in mind that adaptors are not pipeline objects. This means that they do not propagate
+update calls. It is therefore your responsibility to make sure that you invoke the Update() method
+of the reader before you attempt to use the output of the adaptor. As usual, this must be done inside
+a try/catch block because the read operation can potentially throw exceptions.
+
+=== page 924 ===
+5.3. Statistics applied to Images 481
+try
+{
+reader->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Problem reading image file : " << argv[1] << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+At this point, we are ready for instantiating the type of the histogram ﬁlter. We must ﬁrst declare the
+type of histogram we wish to use. The adaptor type is also used as template parameter of the ﬁlter.
+Having instantiated this type, we proceed to create one ﬁlter by invoking its New() method.
+using HistogramMeasurementType = PixelType;
+using HistogramType = itk::Statistics::Histogram<HistogramMeasurementType>;
+using FilterType =
+itk::Statistics::SampleToHistogramFilter<AdaptorType, HistogramType>;
+auto filter = FilterType::New();
+We deﬁne now the characteristics of the Histogram that we want to compute. This typically includes
+the size of each one of the component, but given that in this simple example we are dealing with a
+scalar image, then our histogram will have a single component. For the sake of generality, however,
+we use the HistogramType as deﬁned inside of the Generator type. We deﬁne also the marginal
+scale factor that will control the precision used when assigning values to histogram bins. Finally we
+invoke the Update() method in the ﬁlter.
+constexpr unsigned int numberOfComponents = 1;
+HistogramType::SizeType size(numberOfComponents);
+size.Fill(255);
+filter->SetInput(adaptor);
+filter->SetHistogramSize(size);
+filter->SetMarginalScale(10);
+HistogramType::MeasurementVectorType min(numberOfComponents);
+HistogramType::MeasurementVectorType max(numberOfComponents);
+min.Fill(0);
+max.Fill(255);
+filter->SetHistogramBinMinimum(min);
+filter->SetHistogramBinMaximum(max);
+filter->Update();
+Now we are ready for using the image histogram for any further processing. The histogram is
+
+=== page 925 ===
+482 Chapter 5. Statistics
+obtained from the ﬁlter by invoking the GetOutput() method.
+HistogramType::ConstPointer histogram = filter->GetOutput();
+In this current example we simply print out the frequency values of all the bins in the image his-
+togram.
+const unsigned int histogramSize = histogram->Size();
+std::cout << "Histogram size " << histogramSize << std::endl;
+for (unsigned int bin = 0; bin < histogramSize; ++bin)
+{
+std::cout << "bin = " << bin << " frequency = ";
+std::cout << histogram->GetFrequency(bin, 0) << std::endl;
+}
+Scalar Image Histogram with Generator
+The source code for this section can be found in the ﬁle
+ImageHistogram2.cxx.
+From the previous example you will have noticed that there is a signiﬁcant number of operations to
+perform to compute the simple histogram of a scalar image. Given that this is a relatively common
+operation, it is convenient to encapsulate many of these operations in a single helper class.
+The itk::Statistics::ScalarImageToHistogramGenerator is the result of such encapsula-
+tion. This example illustrates how to compute the histogram of a scalar image using this helper
+class.
+We should ﬁrst include the header of the histogram generator and the image class.
+#include "itkScalarImageToHistogramGenerator.h"
+#include "itkImage.h"
+The image type must be deﬁned using the typical pair of pixel type and dimension speciﬁcation.
+using PixelType = unsigned char;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+We use now the image type in order to instantiate the type of the corresponding histogram generator
+class, and invoke its New() method in order to construct one.
+
+=== page 926 ===
+5.3. Statistics applied to Images 483
+using HistogramGeneratorType =
+itk::Statistics::ScalarImageToHistogramGenerator<ImageType>;
+auto histogramGenerator = HistogramGeneratorType::New();
+The image to be passed as input to the histogram generator is taken in this case from the output of
+an image reader.
+histogramGenerator->SetInput(reader->GetOutput());
+We deﬁne also the typical parameters that specify the characteristics of the histogram to be com-
+puted.
+histogramGenerator->SetNumberOfBins(256);
+histogramGenerator->SetMarginalScale(10.0);
+histogramGenerator->SetHistogramMin(-0.5);
+histogramGenerator->SetHistogramMax(255.5);
+Finally we trigger the computation of the histogram by invoking the Compute() method of the
+generator. Note again, that a generator is not a pipeline object and therefore it is up to you to make
+sure that the ﬁlters providing the input image have been updated.
+histogramGenerator->Compute();
+The resulting histogram can be obtained from the generator by invoking its GetOutput() method.
+It is also convenient to get the Histogram type from the traits of the generator type itself as shown in
+the code below.
+using HistogramType = HistogramGeneratorType::HistogramType;
+const HistogramType * histogram = histogramGenerator->GetOutput();
+In this case we simply print out the frequency values of the histogram. These values can be accessed
+by using iterators.
+HistogramType::ConstIterator itr = histogram->Begin();
+HistogramType::ConstIterator end = histogram->End();
+unsigned int binNumber = 0;
+while (itr != end)
+{
+std::cout << "bin = " << binNumber << " frequency = ";
+std::cout << itr.GetFrequency() << std::endl;
+
+=== page 927 ===
+484 Chapter 5. Statistics
+++itr;
+++binNumber;
+}
+Color Image Histogram with Generator
+The source code for this section can be found in the ﬁle
+ImageHistogram3.cxx.
+By now, you are probably thinking that the statistics framework in ITK is too complex for simply
+computing histograms from images. Here we illustrate that the beneﬁt for this complexity is the
+power that these methods provide for dealing with more complex and realistic uses of image statistics
+than the trivial 256-bin histogram of 8-bit images that most software packages provide. One of such
+cases is the computation of histograms from multi-component images such as Vector images and
+color images.
+This example shows how to compute the histogram of an RGB image by using the helper class
+ImageToHistogramFilter. In this ﬁrst example we compute the histogram of each channel inde-
+pendently.
+We start by including the header of the itk::Statistics::ImageToHistogramFilter, as well
+as the headers for the image class and the RGBPixel class.
+#include "itkImageToHistogramFilter.h"
+#include "itkImage.h"
+#include "itkRGBPixel.h"
+The type of the RGB image is deﬁned by ﬁrst instantiating a RGBPixel and then using the image
+dimension speciﬁcation.
+using PixelComponentType = unsigned char;
+using RGBPixelType = itk::RGBPixel<PixelComponentType>;
+constexpr unsigned int Dimension = 2;
+using RGBImageType = itk::Image<RGBPixelType, Dimension>;
+Using the RGB image type we can instantiate the type of the corresponding histogram ﬁlter and
+construct one ﬁlter by invoking its New() method.
+using HistogramFilterType =
+itk::Statistics::ImageToHistogramFilter<RGBImageType>;
+auto histogramFilter = HistogramFilterType::New();
+
+=== page 928 ===
+5.3. Statistics applied to Images 485
+The parameters of the histogram must be deﬁned now. Probably the most important one is the
+arrangement of histogram bins. This is provided to the histogram through a size array. The type of
+the array can be taken from the traits of the HistogramFilterType type. We create one instance
+of the size object and ﬁll in its content. In this particular case, the three components of the size
+array will correspond to the number of bins used for each one of the RGB components in the color
+image. The following lines show how to deﬁne a histogram on the red component of the image
+while disregarding the green and blue components.
+using SizeType = HistogramFilterType::HistogramSizeType;
+SizeType size(3);
+size[0] = 255; // number of bins for the Red channel
+size[1] = 1; // number of bins for the Green channel
+size[2] = 1; // number of bins for the Blue channel
+histogramFilter->SetHistogramSize(size);
+The marginal scale must be deﬁned in the ﬁlter. This will determine the precision in the assignment
+of values to the histogram bins.
+histogramFilter->SetMarginalScale(10.0);
+Finally, we must specify the upper and lower bounds for the histogram. This can either be done
+manually using the SetHistogramBinMinimum() and SetHistogramBinMaximum() methods or it
+can be done automatically by calling SetHistogramAutoMinimumMaximum( true ). Here we use
+the manual method.
+HistogramFilterType::HistogramMeasurementVectorType lowerBound(3);
+HistogramFilterType::HistogramMeasurementVectorType upperBound(3);
+lowerBound[0] = 0;
+lowerBound[1] = 0;
+lowerBound[2] = 0;
+upperBound[0] = 256;
+upperBound[1] = 256;
+upperBound[2] = 256;
+histogramFilter->SetHistogramBinMinimum(lowerBound);
+histogramFilter->SetHistogramBinMaximum(upperBound);
+The input of the ﬁlter is taken from an image reader, and the computation of the histogram is trig-
+gered by invoking the Update() method of the ﬁlter.
+histogramFilter->SetInput(reader->GetOutput());
+histogramFilter->Update();
+
+=== page 929 ===
+486 Chapter 5. Statistics
+We can now access the results of the histogram computation by declaring a pointer to histogram
+and getting its value from the ﬁlter using the GetOutput() method. Note that here we use a const
+HistogramType pointer instead of a const smart pointer because we are sure that the ﬁlter is not
+going to be destroyed while we access the values of the histogram. Depending on what you are
+doing, it may be safer to assign the histogram to a const smart pointer as shown in previous examples.
+using HistogramType = HistogramFilterType::HistogramType;
+const HistogramType * histogram = histogramFilter->GetOutput();
+Just for the sake of exercising the experimental method [48], we verify that the resulting histogram
+actually have the size that we requested when we conﬁgured the ﬁlter. This can be done by invoking
+the Size() method of the histogram and printing out the result.
+const unsigned int histogramSize = histogram->Size();
+std::cout << "Histogram size " << histogramSize << std::endl;
+Strictly speaking, the histogram computed here is the joint histogram of the three RGB components.
+However, given that we set the resolution of the green and blue channels to be just one bin, the
+histogram is in practice representing just the red channel. In the general case, we can always access
+the frequency of a particular channel in a joint histogram, thanks to the fact that the histogram class
+offers a GetFrequency() method that accepts a channel as argument. This is illustrated in the
+following lines of code.
+unsigned int channel = 0; // red channel
+std::cout << "Histogram of the red component" << std::endl;
+for (unsigned int bin = 0; bin < histogramSize; ++bin)
+{
+std::cout << "bin = " << bin << " frequency = ";
+std::cout << histogram->GetFrequency(bin, channel) << std::endl;
+}
+In order to reinforce the concepts presented above, we modify now the setup of the histogram ﬁlter
+in order to compute the histogram of the green channel instead of the red one. This is done by
+simply changing the number of bins desired on each channel and invoking the computation of the
+ﬁlter again by calling the Update() method.
+size[0] = 1; // number of bins for the Red channel
+size[1] = 255; // number of bins for the Green channel
+size[2] = 1; // number of bins for the Blue channel
+histogramFilter->SetHistogramSize(size);
+histogramFilter->Update();
+
+=== page 930 ===
+5.3. Statistics applied to Images 487
+The result can be veriﬁed now by setting the desired channel to green and invoking the
+GetFrequency() method.
+channel = 1; // green channel
+std::cout << "Histogram of the green component" << std::endl;
+for (unsigned int bin = 0; bin < histogramSize; ++bin)
+{
+std::cout << "bin = " << bin << " frequency = ";
+std::cout << histogram->GetFrequency(bin, channel) << std::endl;
+}
+To ﬁnalize the example, we do the same computation for the case of the blue channel.
+size[0] = 1; // number of bins for the Red channel
+size[1] = 1; // number of bins for the Green channel
+size[2] = 255; // number of bins for the Blue channel
+histogramFilter->SetHistogramSize(size);
+histogramFilter->Update();
+and verify the output.
+channel = 2; // blue channel
+std::cout << "Histogram of the blue component" << std::endl;
+for (unsigned int bin = 0; bin < histogramSize; ++bin)
+{
+std::cout << "bin = " << bin << " frequency = ";
+std::cout << histogram->GetFrequency(bin, channel) << std::endl;
+}
+Color Image Histogram Writing
+The source code for this section can be found in the ﬁle
+ImageHistogram4.cxx.
+The statistics framework in ITK has been designed for managing multi-variate statistics in a natural
+way. The itk::Statistics::Histogram class reﬂects this concept clearly since it is a N-variable
+joint histogram. This nature of the Histogram class is exploited in the following example in order to
+build the joint histogram of a color image encoded in RGB values.
+Note that the same treatment could be applied further to any vector image thanks to the generic
+programming approach used in the implementation of the statistical framework.
+
+=== page 931 ===
+488 Chapter 5. Statistics
+The most relevant class in this example is the itk::Statistics::ImageToHistogramFilter.
+This class will take care of adapting the itk::Image to a list of samples and then to a histogram
+ﬁlter. The user is only bound to provide the desired resolution on the histogram bins for each one of
+the image components.
+In this example we compute the joint histogram of the three channels of an RGB image. Our output
+histogram will be equivalent to a 3D array of bins. This histogram could be used further for feeding a
+segmentation method based on statistical pattern recognition. Such method was actually used during
+the generation of the image in the cover of the Software Guide.
+The ﬁrst step is to include the header ﬁles for the histogram ﬁlter, the RGB pixel type and the Image.
+#include "itkImageToHistogramFilter.h"
+#include "itkImage.h"
+#include "itkRGBPixel.h"
+We declare now the type used for the components of the RGB pixel, instantiate the type of the
+RGBPixel and instantiate the image type.
+using PixelComponentType = unsigned char;
+using RGBPixelType = itk::RGBPixel<PixelComponentType>;
+constexpr unsigned int Dimension = 2;
+using RGBImageType = itk::Image<RGBPixelType, Dimension>;
+Using the type of the color image, and in general of any vector image, we can now instantiate the
+type of the histogram ﬁlter class. We then use that type for constructing an instance of the ﬁlter by
+invoking its New() method and assigning the result to a smart pointer.
+using HistogramFilterType =
+itk::Statistics::ImageToHistogramFilter<RGBImageType>;
+auto histogramFilter = HistogramFilterType::New();
+The resolution at which the statistics of each one of the color component will be evaluated is deﬁned
+by setting the number of bins along every component in the joint histogram. For this purpose we
+take the HistogramSizeType trait from the ﬁlter and use it to instantiate a size variable. We set in
+this variable the number of bins to use for each component of the color image.
+using SizeType = HistogramFilterType::HistogramSizeType;
+SizeType size(3);
+size[0] = 256; // number of bins for the Red channel
+size[1] = 256; // number of bins for the Green channel
+
+=== page 932 ===
+5.3. Statistics applied to Images 489
+size[2] = 256; // number of bins for the Blue channel
+histogramFilter->SetHistogramSize(size);
+Finally, we must specify the upper and lower bounds for the histogram using the
+SetHistogramBinMinimum() and SetHistogramBinMaximum() methods.
+using HistogramMeasurementVectorType =
+HistogramFilterType::HistogramMeasurementVectorType;
+HistogramMeasurementVectorType binMinimum(3);
+HistogramMeasurementVectorType binMaximum(3);
+binMinimum[0] = -0.5;
+binMinimum[1] = -0.5;
+binMinimum[2] = -0.5;
+binMaximum[0] = 255.5;
+binMaximum[1] = 255.5;
+binMaximum[2] = 255.5;
+histogramFilter->SetHistogramBinMinimum(binMinimum);
+histogramFilter->SetHistogramBinMaximum(binMaximum);
+The input to the histogram ﬁlter is taken from the output of an image reader. Of course, the output
+of any ﬁlter producing an RGB image could have been used instead of a reader.
+histogramFilter->SetInput(reader->GetOutput());
+The marginal scale is deﬁned in the histogram ﬁlter. This value will deﬁne the precision in the
+assignment of values to the histogram bins.
+histogramFilter->SetMarginalScale(10.0);
+Finally, the computation of the histogram is triggered by invoking the Update() method of the ﬁlter.
+histogramFilter->Update();
+At this point, we can recover the histogram by calling the GetOutput() method of the ﬁlter. The
+result is assigned to a variable that is instantiated using the HistogramType trait of the ﬁlter type.
+using HistogramType = HistogramFilterType::HistogramType;
+const HistogramType * histogram = histogramFilter->GetOutput();
+
+=== page 933 ===
+490 Chapter 5. Statistics
+We can verify that the computed histogram has the requested size by invoking its Size() method.
+const unsigned int histogramSize = histogram->Size();
+std::cout << "Histogram size " << histogramSize << std::endl;
+The values of the histogram can now be saved into a ﬁle by walking through all of the histogram
+bins and pushing them into a std::ofstream.
+std::ofstream histogramFile;
+histogramFile.open(argv[2]);
+HistogramType::ConstIterator itr = histogram->Begin();
+HistogramType::ConstIterator end = histogram->End();
+using AbsoluteFrequencyType = HistogramType::AbsoluteFrequencyType;
+while (itr != end)
+{
+const AbsoluteFrequencyType frequency = itr.GetFrequency();
+histogramFile.write((const char *)(&frequency), sizeof(frequency));
+if (frequency != 0)
+{
+HistogramType::IndexType index;
+index = histogram->GetIndex(itr.GetInstanceIdentifier());
+std::cout << "Index = " << index << ", Frequency = " << frequency
+<< std::endl;
+}
+++itr;
+}
+histogramFile.close();
+Note that here the histogram is saved as a block of memory in a raw ﬁle. At this point you can use
+visualization software in order to explore the histogram in a display that would be equivalent to a
+scatter plot of the RGB components of the input color image.
+5.3.2 Image Information Theory
+Many concepts from Information Theory have been used successfully in the domain of image pro-
+cessing. This section introduces some of such concepts and illustrates how the statistical framework
+in ITK can be used for computing measures that have some relevance in terms of Information Theory
+[57, 58, 32].
+
+=== page 934 ===
+5.3. Statistics applied to Images 491
+Computing Image Entropy
+The concept of Entropy has been introduced into image processing as a crude mapping from its
+application in Communications. The notions of Information Theory can be deceiving and misleading
+when applied to images because their language from Communication Theory does not necessarily
+map to what people in the Imaging Community use.
+For example, it is commonly said that
+“The Entropy of an image is a measure of the amount of information contained in an image”.
+This statement is fundamentally incorrect.
+The way the notion of Entropy is commonly measured in images is by ﬁrst assuming that the spatial
+location of a pixel in an image is irrelevant! That is, we simply take the statistical distribution
+of the pixel values as it can be evaluated in a histogram and from that histogram we estimate the
+frequency of the value associated to each bin. In other words, we simply assume that the image
+is a set of pixels that are passing through a channel, just as things are commonly considered for
+communication purposes.
+Once the frequency of every pixel value has been estimated, Information Theory deﬁnes that the
+amount of uncertainty that an observer will lose by taking one pixel and ﬁnding its real value to
+be the one associated with the i-th bin of the histogram, is given by −log2 (pi), where pi is the
+frequency in that histogram bin. Since a reduction in uncertainty is equivalent to an increase in the
+amount of information in the observer, we conclude that measuring one pixel and ﬁnding its level to
+be in the i-th bin results in an acquisition of −log2 (pi) bits of information1.
+Since we could have picked any pixel at random, our chances of picking the ones that are associated
+to the i-th histogram bin are given by pi. Therefore, the expected reduction in uncertainty that we
+can get from measuring the value of one pixel is given by
+H = −∑
+i
+pi · log2 (pi) (5.3)
+This quantity H is what is usually deﬁned as the Entropy of the Image. It would be more accurate to
+call it the Entropy of the random variable associated to the intensity value of one pixel. The fact that
+H is unrelated to the spatial arrangement of the pixels in an image shows how little of the real Image
+Information H actually represents. The Entropy of an image, as measured above, is only a crude
+indication of how the intensity values are spread in the dynamic range of intensities. For example,
+an image with maximum entropy will be the one that has a large dynamic range and every value in
+that range is equally probable.
+1Note that bit is the unit of amount of information. Our modern culture has vulgarized the bit and its multiples, the Byte,
+KiloByte, MegaByte, GigaByte and so on as simple measures of the amount of RAM memory and capacity of a hard drive in
+a computer. In that sense, a confusion is created between the encoding of a piece of data and its actual amount of information.
+For example a ﬁle composed of one million letters will take one million bytes in a hard disk, but it does not necessarily have
+one million bytes of information, since in many cases parts of the ﬁle can be predicted from others. This is the reason why
+data compression can manage to compact ﬁles.
+
+=== page 935 ===
+492 Chapter 5. Statistics
+The common convention of H as a representation of image information has terribly undermined the
+enormous potential on the application of Information Theory to image processing and analysis.
+The real concepts of Information Theory would require that we deﬁne the amount of information in
+an image based on our expectations and prior knowledge from that image. In particular, the Amount
+of Information provided by an image should measure the number of features that we are not able to
+predict based on our prior knowledge about that image. For example, if we know that we are going
+to analyze a CT scan of the abdomen of an adult human male in the age range of 40 to 45, there
+is already a good deal that we could predict about the content of that image. The real amount of
+information in the image is the representation of the features in the image that we could not predict
+from knowing that it is a CT scan from a human adult male.
+The application of Information Theory to image analysis is still in its early infancy and it is an
+exciting and promising ﬁeld to be explored further. All that being said, let’s now look closer at how
+the concept of Entropy (which is not the amount of information in an image) can be measured with
+the ITK statistics framework.
+The source code for this section can be found in the ﬁle
+ImageEntropy1.cxx.
+This example shows how to compute the entropy of an image. More formally this should be said :
+The reduction in uncertainty gained when we measure the intensity of one randomly selected pixel
+in this image, given that we already know the statistical distribution of the image intensity values.
+In practice it is almost never possible to know the real statistical distribution of intensities and we
+are forced to estimate it from the evaluation of the histogram from one or several images of similar
+nature. We can use the counts in histogram bins in order to compute frequencies and then consider
+those frequencies to be estimations of the probability of a new value to belong to the intensity range
+of that bin.
+Since the ﬁrst stage in estimating the entropy of an image is to compute its histogram,
+we must start by including the headers of the classes that will perform such a computa-
+tion. In this case, we are going to use a scalar image as input, therefore we need the
+itk::Statistics::ScalarImageToHistogramGenerator class, as well as the image class.
+#include "itkScalarImageToHistogramGenerator.h"
+#include "itkImage.h"
+The pixel type and dimension of the image are explicitly declared and then used for instantiating the
+image type.
+using PixelType = unsigned char;
+constexpr unsigned int Dimension = 3;
+using ImageType = itk::Image<PixelType, Dimension>;
+The image type is used as template parameter for instantiating the histogram generator.
+
+=== page 936 ===
+5.3. Statistics applied to Images 493
+using HistogramGeneratorType =
+itk::Statistics::ScalarImageToHistogramGenerator<ImageType>;
+auto histogramGenerator = HistogramGeneratorType::New();
+The parameters of the desired histogram are deﬁned, including the number of bins and the marginal
+scale. For convenience in this example, we read the number of bins from the command line argu-
+ments. In this way we can easily experiment with different values for the number of bins and see
+how that choice affects the computation of the entropy.
+const unsigned int numberOfHistogramBins = std::stoi(argv[2]);
+histogramGenerator->SetNumberOfBins(numberOfHistogramBins);
+histogramGenerator->SetMarginalScale(10.0);
+We can then connect as input the output image from a reader and trigger the histogram computation
+by invoking the Compute() method in the generator.
+histogramGenerator->SetInput(reader->GetOutput());
+histogramGenerator->Compute();
+The resulting histogram can be recovered from the generator by using the GetOutput() method. A
+histogram class can be declared using the HistogramType trait from the generator.
+using HistogramType = HistogramGeneratorType::HistogramType;
+const HistogramType * histogram = histogramGenerator->GetOutput();
+We proceed now to compute the estimation of entropy given the histogram. The ﬁrst conceptual
+jump to be done here is to assume that the histogram, which is the simple count of frequency of
+occurrence for the gray scale values of the image pixels, can be normalized in order to estimate the
+probability density function PDF of the actual statistical distribution of pixel values.
+First we declare an iterator that will visit all the bins in the histogram. Then we obtain the total
+number of counts using the GetTotalFrequency() method, and we initialize the entropy variable
+to zero.
+HistogramType::ConstIterator itr = histogram->Begin();
+HistogramType::ConstIterator end = histogram->End();
+double Sum = histogram->GetTotalFrequency();
+double Entropy = 0.0;
+
+=== page 937 ===
+494 Chapter 5. Statistics
+We start now visiting every bin and estimating the probability of a pixel to have a value in the
+range of that bin. The base 2 logarithm of that probability is computed, and then weighted by the
+probability in order to compute the expected amount of information for any given pixel. Note that a
+minimum value is imposed for the probability in order to avoid computing logarithms of zeros.
+Note that the log(2) factor is used to convert the natural logarithm in to a logarithm of base 2, and
+makes it possible to report the entropy in its natural unit: the bit.
+while (itr != end)
+{
+const double probability = itr.GetFrequency() / Sum;
+if (probability > 0.99 / Sum)
+{
+Entropy += -probability * std::log(probability) / std::log(2.0);
+}
+++itr;
+}
+The result of this sum is considered to be our estimation of the image entropy. Note that the Entropy
+value will change depending on the number of histogram bins that we use for computing the his-
+togram. This is particularly important when dealing with images whose pixel values have dynamic
+ranges so large that our number of bins will always underestimate the variability of the data.
+std::cout << "Image entropy = " << Entropy << " bits " << std::endl;
+As an illustration, the application of this program to the image
+• Examples/Data/BrainProtonDensitySlice.png
+results in the following values of entropy for different values of number of histogram bins.
+Number of Histogram Bins 16 32 64 128 255
+Estimated Entropy (bits) 3.02 3.98 4.92 5.89 6.88
+This table highlights the importance of carefully considering the characteristics of the histograms
+used for estimating Information Theory measures such as the entropy.
+Computing Images Mutual Information
+The source code for this section can be found in the ﬁle
+ImageMutualInformation1.cxx.
+
+=== page 938 ===
+5.3. Statistics applied to Images 495
+This example illustrates how to compute the Mutual Information between two images using classes
+from the Statistics framework. Note that you could also use for this purpose the ImageMetrics
+designed for the image registration framework.
+For example, you could use:
+• itk::MutualInformationImageToImageMetric
+• itk::MattesMutualInformationImageToImageMetric
+• itk::MutualInformationHistogramImageToImageMetric
+• itk::MutualInformationImageToImageMetric
+• itk::NormalizedMutualInformationHistogramImageToImageMetric
+• itk::KullbackLeiblerCompareHistogramImageToImageMetric
+Mutual Information as computed in this example, and as commonly used in the context of image
+registration provides a measure of how much uncertainty on the value of a pixel in one image is
+reduced by measuring the homologous pixel in the other image. Note that Mutual Information as
+used here does not measure the amount of information that one image provides on the other image;
+this would require us to take into account the spatial structures in the images as well as the semantics
+of the image context in terms of an observer.
+This implies that there is still an enormous unexploited potential on the use of the Mutual Informa-
+tion concept in the domain of medical images, among the most interesting of which is the semantic
+description of image in terms of anatomical structures.
+In this particular example we make use of classes from the Statistics framework in order to compute
+the measure of Mutual Information between two images. We assume that both images have the same
+number of pixels along every dimension and that they have the same origin and spacing. Therefore
+the pixels from one image are perfectly aligned with those of the other image.
+We must start by including the header ﬁles of the image, histogram ﬁlter, reader and Join image
+ﬁlter. We will read both images and use the Join image ﬁlter in order to compose an image of two
+components using the information of each one of the input images in one component. This is the
+natural way of using the Statistics framework in ITK given that the fundamental statistical classes
+are expecting to receive multi-valued measures.
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkJoinImageFilter.h"
+#include "itkImageToHistogramFilter.h"
+We deﬁne the pixel type and dimension of the images to be read.
+
+=== page 939 ===
+496 Chapter 5. Statistics
+using PixelComponentType = unsigned char;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelComponentType, Dimension>;
+Using the image type we proceed to instantiate the readers for both input images. Then, we take
+their ﬁlenames from the command line arguments.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader1 = ReaderType::New();
+auto reader2 = ReaderType::New();
+reader1->SetFileName(argv[1]);
+reader2->SetFileName(argv[2]);
+Using the itk::JoinImageFilter we use the two input images and put them together in an image
+of two components.
+using JoinFilterType = itk::JoinImageFilter<ImageType, ImageType>;
+auto joinFilter = JoinFilterType::New();
+joinFilter->SetInput1(reader1->GetOutput());
+joinFilter->SetInput2(reader2->GetOutput());
+At this point we trigger the execution of the pipeline by invoking the Update() method on the Join
+ﬁlter. We must put the call inside a try/catch block because the Update() call may potentially result
+in exceptions being thrown.
+try
+{
+joinFilter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+We now prepare the types to be used for the computation of the joint histogram. For this purpose,
+we take the type of the image resulting from the JoinImageFilter and use it as template argument of
+the itk::ImageToHistogramFilter. We then construct one by invoking the New() method.
+using VectorImageType = JoinFilterType::OutputImageType;
+
+=== page 940 ===
+5.3. Statistics applied to Images 497
+using HistogramFilterType =
+itk::Statistics::ImageToHistogramFilter<VectorImageType>;
+auto histogramFilter = HistogramFilterType::New();
+We pass the multiple-component image as input to the histogram ﬁlter, and setup the marginal scale
+value that will deﬁne the precision to be used for classifying values into the histogram bins.
+histogramFilter->SetInput(joinFilter->GetOutput());
+histogramFilter->SetMarginalScale(10.0);
+We must now deﬁne the number of bins to use for each one of the components in the joint image.
+For this purpose we take the HistogramSizeType from the traits of the histogram ﬁlter type.
+using HistogramSizeType = HistogramFilterType::HistogramSizeType;
+HistogramSizeType size(2);
+size[0] = 255; // number of bins for the first channel
+size[1] = 255; // number of bins for the second channel
+histogramFilter->SetHistogramSize(size);
+Finally, we must specify the upper and lower bounds for the histogram using the
+SetHistogramBinMinimum() and SetHistogramBinMaximum() methods. The Update() method
+is then called in order to trigger the computation of the histogram.
+using HistogramMeasurementVectorType =
+HistogramFilterType::HistogramMeasurementVectorType;
+HistogramMeasurementVectorType binMinimum(3);
+HistogramMeasurementVectorType binMaximum(3);
+binMinimum[0] = -0.5;
+binMinimum[1] = -0.5;
+binMinimum[2] = -0.5;
+binMaximum[0] = 255.5;
+binMaximum[1] = 255.5;
+binMaximum[2] = 255.5;
+histogramFilter->SetHistogramBinMinimum(binMinimum);
+histogramFilter->SetHistogramBinMaximum(binMaximum);
+histogramFilter->Update();
+The histogram can be recovered from the ﬁlter by creating a variable with the histogram type taken
+
+=== page 941 ===
+498 Chapter 5. Statistics
+from the ﬁlter traits.
+using HistogramType = HistogramFilterType::HistogramType;
+const HistogramType * histogram = histogramFilter->GetOutput();
+We now walk over all the bins of the joint histogram and compute their contribution to the value of
+the joint entropy. For this purpose we use histogram iterators, and the Begin() and End() methods.
+Since the values returned from the histogram are measuring frequency we must convert them to
+an estimation of probability by dividing them over the total sum of frequencies returned by the
+GetTotalFrequency() method.
+HistogramType::ConstIterator itr = histogram->Begin();
+HistogramType::ConstIterator end = histogram->End();
+const double Sum = histogram->GetTotalFrequency();
+We initialize to zero the variable to use for accumulating the value of the joint entropy, and then
+use the iterator for visiting all the bins of the joint histogram. For every bin we compute their
+contribution to the reduction of uncertainty. Note that in order to avoid logarithmic operations on
+zero values, we skip over those bins that have less than one count. The entropy contribution must be
+computed using logarithms in base two in order to express entropy in bits.
+double JointEntropy = 0.0;
+while (itr != end)
+{
+const double count = itr.GetFrequency();
+if (count > 0.0)
+{
+const double probability = count / Sum;
+JointEntropy += -probability * std::log(probability) / std::log(2.0);
+}
+++itr;
+}
+Now that we have the value of the joint entropy we can proceed to estimate the values of the entropies
+for each image independently. This can be done by simply changing the number of bins and then
+recomputing the histogram.
+size[0] = 255; // number of bins for the first channel
+size[1] = 1; // number of bins for the second channel
+histogramFilter->SetHistogramSize(size);
+histogramFilter->Update();
+
+=== page 942 ===
+5.3. Statistics applied to Images 499
+We initialize to zero another variable in order to start accumulating the entropy contributions from
+every bin.
+itr = histogram->Begin();
+end = histogram->End();
+double Entropy1 = 0.0;
+while (itr != end)
+{
+const double count = itr.GetFrequency();
+if (count > 0.0)
+{
+const double probability = count / Sum;
+Entropy1 += -probability * std::log(probability) / std::log(2.0);
+}
+++itr;
+}
+The same process is used for computing the entropy of the other component, simply by swapping
+the number of bins in the histogram.
+size[0] = 1; // number of bins for the first channel
+size[1] = 255; // number of bins for the second channel
+histogramFilter->SetHistogramSize(size);
+histogramFilter->Update();
+The entropy is computed in a similar manner, just by visiting all the bins on the histogram and
+accumulating their entropy contributions.
+itr = histogram->Begin();
+end = histogram->End();
+double Entropy2 = 0.0;
+while (itr != end)
+{
+const double count = itr.GetFrequency();
+if (count > 0.0)
+{
+const double probability = count / Sum;
+Entropy2 += -probability * std::log(probability) / std::log(2.0);
+}
+++itr;
+}
+At this point we can compute any of the popular measures of Mutual Information. For example

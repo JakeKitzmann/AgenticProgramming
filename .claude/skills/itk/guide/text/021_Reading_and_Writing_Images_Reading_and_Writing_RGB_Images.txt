@@ -1,0 +1,34 @@
+
+=== page 450 ===
+1.4. Reading and Writing RGB Images 7
+writer->SetInput(reader->GetOutput());
+Explicitly declaring the speciﬁc VTKImageIO allow users to invoke methods speciﬁc to a particular
+IO class. For example, the following line speciﬁes to the writer to use ASCII format when writing
+the pixel data.
+vtkIO->SetFileTypeToASCII();
+The VTKImageIO object is then connected to the ImageFileWriter. This will short-circuit the action
+of the ImageIOFactory mechanism. The ImageFileWriter will not attempt to look for other ImageIO
+objects capable of performing the writing tasks. It will simply invoke the one provided by the user.
+writer->SetImageIO(vtkIO);
+Finally we invoke Update() on the ImageFileWriter and place this call inside a try/catch block in
+case any errors occur during the writing process.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+Although this example only illustrates how to use an explicit ImageIO class with the Image-
+FileWriter, the same can be done with the ImageFileReader. The typical case in which this is
+done is when reading raw image ﬁles with the itk::RawImageIO object. The drawback of this
+approach is that the parameters of the image have to be explicitly written in the code. The direct use
+of raw ﬁles is strongly discouraged in medical imaging. It is always better to create a header for
+a raw ﬁle by using any of the ﬁle formats that combine a text header ﬁle and a raw binary ﬁle, like
+itk::MetaImageIO, itk::GiplImageIO and itk::VTKImageIO.
+1.4 Reading and Writing RGB Images
+The source code for this section can be found in the ﬁle
+RGBImageReadWrite.cxx.

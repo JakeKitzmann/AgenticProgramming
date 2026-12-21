@@ -1,0 +1,75 @@
+
+=== page 448 ===
+1.2. Pluggable Factories 5
+1.2 Pluggable Factories
+The principle behind the input/output mechanism used in ITK is known as pluggable-factories
+[20]. This concept is illustrated in the UML diagram in Figure 1.1. From the user’s point of
+view the objects responsible for reading and writing ﬁles are the itk::ImageFileReader and
+itk::ImageFileWriter classes. These two classes, however, are not aware of the details involved
+in reading or writing particular ﬁle formats like PNG or DICOM. What they do is dispatch the user’s
+requests to a set of speciﬁc classes that are aware of the details of image ﬁle formats. These classes
+are the itk::ImageIO classes. The ITK delegation mechanism enables users to extend the number
+of supported ﬁle formats by just adding new classes to the ImageIO hierarchy.
+Each instance of ImageFileReader and ImageFileWriter has a pointer to an ImageIO object. If this
+pointer is empty, it will be impossible to read or write an image and the image ﬁle reader/writer
+must determine which ImageIO class to use to perform IO operations. This is done basically by
+passing the ﬁlename to a centralized class, the itk::ImageIOFactory and asking it to identify any
+subclass of ImageIO capable of reading or writing the user-speciﬁed ﬁle. This is illustrated by the
+use cases on the right side of Figure 1.2. The ImageIOFactory acts here as a dispatcher that helps
+locate the actual IO factory classes corresponding to each ﬁle format.
+Each class derived from ImageIO must provide an associated factory class capable of producing an
+instance of the ImageIO class. For example, for PNG ﬁles, there is a itk::PNGImageIO object
+that knows how to read this image ﬁles and there is a itk::PNGImageIOFactory class capable
+of constructing a PNGImageIO object and returning a pointer to it. Each time a new ﬁle format is
+added (i.e., a new ImageIO subclass is created), a factory must be implemented as a derived class of
+the ObjectFactoryBase class as illustrated in Figure 1.3.
+For example, in order to read PNG ﬁles, a PNGImageIOFactory is created and registered with the
+central ImageIOFactory singleton2 class as illustrated in the left side of Figure 1.2. When the Im-
+ageFileReader asks the ImageIOFactory for an ImageIO capable of reading the ﬁle identiﬁed with
+ﬁlename the ImageIOFactory will iterate over the list of registered factories and will ask each one of
+them if they know how to read the ﬁle. The factory that responds afﬁrmatively will be used to create
+the speciﬁc ImageIO instance that will be returned to the ImageFileReader and used to perform the
+read operations.
+In most cases the mechanism is transparent to the user who only interacts with the ImageFileReader
+and ImageFileWriter. It is possible, however, to explicitly select the type of ImageIO object to use.
+This is illustrated by the following example.
+1.3 Using ImageIO Classes Explicitly
+The source code for this section can be found in the ﬁle
+ImageReadExportVTK.cxx.
+2Singleton means that there is only one instance of this class in a particular application
+
+=== page 449 ===
+6 Chapter 1. Reading and Writing Images
+In cases where the user knows what ﬁle format to use and wants to indicate this explicitly, a speciﬁc
+itk::ImageIO class can be instantiated and assigned to the image ﬁle reader or writer. This cir-
+cumvents the itk::ImageIOFactory mechanism which tries to ﬁnd the appropriate ImageIO class
+for performing the IO operations. Explicit selection of the ImageIO also allows the user to invoke
+specialized features of a particular class which may not be available from the general API provided
+by ImageIO.
+The following example illustrates explicit instantiation of an IO class (in this case a VTK ﬁle format),
+setting its parameters and then connecting it to the itk::ImageFileWriter.
+The example begins by including the appropriate headers.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkVTKImageIO.h"
+Then, as usual, we select the pixel types and the image dimension. Remember, if the ﬁle format
+represents pixels with a particular type, C-style casting will be performed to convert the data.
+using PixelType = unsigned short;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+We can now instantiate the reader and writer. These two classes are parameterized over the image
+type. We instantiate the itk::VTKImageIO class as well. Note that the ImageIO objects are not
+templated.
+using ReaderType = itk::ImageFileReader<ImageType>;
+using WriterType = itk::ImageFileWriter<ImageType>;
+using ImageIOType = itk::VTKImageIO;
+Then, we create one object of each type using the New() method and assigning the result to a
+itk::SmartPointer.
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+auto vtkIO = ImageIOType::New();
+The name of the ﬁle to be read or written is passed with the SetFileName() method.
+reader->SetFileName(inputFilename);
+writer->SetFileName(outputFilename);
+We can now connect these readers and writers to ﬁlters in a pipeline. For example, we can create a
+short pipeline by passing the output of the reader directly to the input of the writer.

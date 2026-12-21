@@ -1,0 +1,1107 @@
+
+=== page 580 ===
+2.9. Geometric Transformations 137
+Figure 2.36: SignedDanielssonDistanceMapImageFilter applied on a binary circle image. The intensity has
+been rescaled for purposes of display.
+The distances inside the circle are deﬁned to be negative, while the distances outside the circle are
+positive. To change the convention, use the InsideIsPositive(bool) function.
+Figure 2.36 illustrates the effect of this ﬁlter. The input image and the distance map are shown.
+2.9 Geometric Transformations
+2.9.1 Filters You Should be Afraid to Use
+2.9.2 Change Information Image Filter
+This one is the scariest and most dangerous ﬁlter in the entire toolkit. You should not use this ﬁlter
+unless you are entirely certain that you know what you are doing. In fact if you decide to use this
+ﬁlter, you should write your code, then go for a long walk, get more coffee and ask yourself if you
+really needed to use this ﬁlter. If the answer is yes, then you should discuss this issue with someone
+you trust and get his/her opinion in writing. In general, if you need to use this ﬁlter, it means that
+you have a poor image provider that is putting your career at risk along with the life of any potential
+patient whose images you may end up processing.
+2.9.3 Flip Image Filter
+The source code for this section can be found in the ﬁle
+FlipImageFilter.cxx.
+The itk::FlipImageFilter is used for ﬂipping the image content in any of the coordinate axes.
+This ﬁlter must be used with EXTREME caution. You probably don’t want to appear in the news-
+papers as responsible for a surgery mistake in which a doctor extirpates the left kidney when he
+
+=== page 581 ===
+138 Chapter 2. Filtering
+should have extracted the right one3 . If that prospect doesn’t scare you, maybe it is time for you to
+reconsider your career in medical image processing. Flipping effects which seem innocuous at ﬁrst
+view may still have dangerous consequences. For example, ﬂipping the cranio-caudal axis of a CT
+scan forces an observer to ﬂip the left-right axis in order to make sense of the image.
+The header ﬁle corresponding to this ﬁlter should be included ﬁrst.
+#include "itkFlipImageFilter.h"
+Then the pixel types for input and output image must be deﬁned and, with them, the image types
+can be instantiated.
+using PixelType = unsigned char;
+using ImageType = itk::Image<PixelType, 2>;
+Using the image types it is now possible to instantiate the ﬁlter type and create the ﬁlter object.
+using FilterType = itk::FlipImageFilter<ImageType>;
+auto filter = FilterType::New();
+The axes to ﬂip are speciﬁed in the form of an Array. In this case we take them from the command
+line arguments.
+using FlipAxesArrayType = FilterType::FlipAxesArrayType;
+FlipAxesArrayType flipArray;
+flipArray[0] = std::stoi(argv[3]);
+flipArray[1] = std::stoi(argv[4]);
+filter->SetFlipAxes(flipArray);
+The input to the ﬁlter can be taken from any other ﬁlter, for example a reader. The output can
+be passed down the pipeline to other ﬁlters, for example, a writer. Invoking Update() on any
+downstream ﬁlter will trigger the execution of the FlipImage ﬁlter.
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+writer->Update();
+Figure 2.37 illustrates the effect of this ﬁlter on a slice of an MRI brain image using a ﬂip array [0,1]
+which means that the Y axis was ﬂipped while the X axis was conserved.
+3Wrong side surgery accounts for 2% of the reported medical errors in the United States. Trivial... but equally dangerous.
+
+=== page 582 ===
+2.9. Geometric Transformations 139
+Figure 2.37: Effect of the FlipImageFilter on a slice from a MRI proton density brain image.
+2.9.4 Resample Image Filter
+Introduction
+The source code for this section can be found in the ﬁle
+ResampleImageFilter.cxx.
+Resampling an image is a very important task in image analysis. It is especially important in the
+frame of image registration. The itk::ResampleImageFilter implements image resampling
+through the use of itk::Transforms. The inputs expected by this ﬁlter are an image, a trans-
+form and an interpolator. The space coordinates of the image are mapped through the transform in
+order to generate a new image. The extent and spacing of the resulting image are selected by the
+user. Resampling is performed in space coordinates, not pixel/grid coordinates. It is quite important
+to ensure that image spacing is properly set on the images involved. The interpolator is required
+since the mapping from one space to the other will often require evaluation of the intensity of the
+image at non-grid positions.
+The header ﬁle corresponding to this ﬁlter should be included ﬁrst.
+#include "itkResampleImageFilter.h"
+The header ﬁles corresponding to the transform and interpolator must also be included.
+
+=== page 583 ===
+140 Chapter 2. Filtering
+#include "itkAffineTransform.h"
+#include "itkNearestNeighborInterpolateImageFunction.h"
+The dimension and pixel types for input and output image must be deﬁned and with them the image
+types can be instantiated.
+constexpr unsigned int Dimension = 2;
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned char;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+Using the image and transform types it is now possible to instantiate the ﬁlter type and create the
+ﬁlter object.
+using FilterType =
+itk::ResampleImageFilter<InputImageType, OutputImageType>;
+auto filter = FilterType::New();
+The transform type is typically deﬁned using the image dimension and the type used for representing
+space coordinates.
+using TransformType = itk::AffineTransform<double, Dimension>;
+An instance of the transform object is instantiated and passed to the resample ﬁlter. By default, the
+parameters of the transform are set to represent the identity transform.
+auto transform = TransformType::New();
+filter->SetTransform(transform);
+The interpolator type is deﬁned using the full image type and the type used for representing space
+coordinates.
+using InterpolatorType =
+itk::NearestNeighborInterpolateImageFunction<InputImageType, double>;
+An instance of the interpolator object is instantiated and passed to the resample ﬁlter.
+auto interpolator = InterpolatorType::New();
+filter->SetInterpolator(interpolator);
+Given that some pixels of the output image may end up being mapped outside the extent of the
+input image it is necessary to decide what values to assign to them. This is done by invoking the
+SetDefaultPixelValue() method.
+
+=== page 584 ===
+2.9. Geometric Transformations 141
+filter->SetDefaultPixelValue(0);
+The sampling grid of the output space is speciﬁed with the spacing along each dimension and the
+origin.
+// pixel spacing in millimeters along X and Y
+const double spacing[Dimension] = { 1.0, 1.0 };
+filter->SetOutputSpacing(spacing);
+// Physical space coordinate of origin for X and Y
+const double origin[Dimension] = { 0.0, 0.0 };
+filter->SetOutputOrigin(origin);
+InputImageType::DirectionType direction;
+direction.SetIdentity();
+filter->SetOutputDirection(direction);
+The extent of the sampling grid on the output image is deﬁned by a SizeType and is set using the
+SetSize() method.
+InputImageType::SizeType size;
+size[0] = 300; // number of pixels along X
+size[1] = 300; // number of pixels along Y
+filter->SetSize(size);
+The input to the ﬁlter can be taken from any other ﬁlter, for example a reader. The output can be
+passed down the pipeline to other ﬁlters, for example a writer. An update call on any downstream
+ﬁlter will trigger the execution of the resampling ﬁlter.
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+writer->Update();
+Figure 2.38 illustrates the effect of this ﬁlter on a slice of MRI brain image using an afﬁne transform
+containing an identity transform. Note that any analysis of the behavior of this ﬁlter must be done
+on the space coordinate system in millimeters, not with respect to the sampling grid in pixels. The
+ﬁgure shows the resulting image in the lower left quarter of the extent. This may seem odd if
+analyzed in terms of the image grid but is quite clear when seen with respect to space coordinates.
+Figure 2.38 is particularly misleading because the images are rescaled to ﬁt nicely on the text of this
+book. Figure 2.39 clariﬁes the situation. It shows the two same images placed on an equally-scaled
+coordinate system. It becomes clear here that an identity transform is being used to map the image
+
+=== page 585 ===
+142 Chapter 2. Filtering
+Figure 2.38: Effect of the resample ﬁlter.
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Input Image Resampled Image
+300 x 300 pixels
+181 x 217 pixels
+Figure 2.39: Analysis of the resample image done in a common coordinate system.
+
+=== page 586 ===
+2.9. Geometric Transformations 143
+Figure 2.40: ResampleImageFilter with a translation by (−30,−50).
+data, and that simply, we have requested to resample additional empty space around the image. The
+input image is 181 × 217 pixels in size and we have requested an output of 300 × 300 pixels. In this
+case, the input and output images both have spacing of 1mm × 1mm and origin of (0.0,0.0).
+Let’s now set values on the transform. Note that the supplied transform represents the mapping of
+points from the output space to the input space. The following code sets up a translation.
+TransformType::OutputVectorType translation;
+translation[0] = -30; // X translation in millimeters
+translation[1] = -50; // Y translation in millimeters
+transform->Translate(translation);
+The output image resulting from the translation can be seen in Figure 2.40. Again, it is better to
+interpret the result in a common coordinate system as illustrated in Figure 2.41.
+Probably the most important thing to keep in mind when resampling images is that the transform is
+used to map points from the output image space into the input image space. In this case, Figure
+2.41 shows that the translation is applied to every point of the output image and the resulting position
+is used to read the intensity from the input image. In this way, the gray level of the point P in the
+output image is taken from the point T (P) in the input image. Where T is the transformation.
+In the speciﬁc case of the Figure 2.41, the value of point (105,188) in the output image is taken
+from the point (75,138) of the input image because the transformation applied was a translation of
+(−30,−50).
+
+=== page 587 ===
+144 Chapter 2. Filtering
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Translation
+Transform
+Input Image Resampled Image
+300 x 300 pixels
+181 x 217 pixels
+(105,188)
+(75,138)
+T={−30,−50}
+Figure 2.41: ResampleImageFilter. Analysis of a translation by (−30,−50).
+It is sometimes useful to intentionally set the default output value to a distinct gray value in order
+to highlight the mapping of the image borders. For example, the following code sets the default
+external value of 100. The result is shown in the right side of Figure 2.42.
+filter->SetDefaultPixelValue(100);
+With this change we can better appreciate the effect of the previous translation transform on the
+image resampling. Figure 2.42 illustrates how the point (30,50) of the output image gets its gray
+value from the point (0,0) of the input image.
+Importance of Spacing and Origin
+The source code for this section can be found in the ﬁle
+ResampleImageFilter2.cxx.
+During the computation of the resampled image all the pixels in the output region are visited. This
+visit is performed using ImageIterators which walk in the integer grid-space of the image. For
+each pixel, we need to convert grid position to space coordinates using the image spacing and origin.
+For example, the pixel of index I = (20,50) in an image of origin O = (19.0,29.0) and pixel spacing
+S = (1.3,1.5) corresponds to the spatial position
+P[i] = I[i] × S[i] + O[i] (2.20)
+
+=== page 588 ===
+2.9. Geometric Transformations 145
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Translation
+Transform
+Input Image Resampled Image
+300 x 300 pixels
+181 x 217 pixels
+T={−30,−50}
+(0,0)
+(30,50)
+Figure 2.42: ResampleImageFilter highlighting image borders with SetDefaultPixelValue().
+which in this case leads to P = (20 × 1.3 + 19.0,50 × 1.5 + 29.0) and ﬁnally P = (45.0,104.0)
+The space coordinates of P are mapped using the transform T supplied to the
+itk::ResampleImageFilter in order to map the point P to the input image space point
+Q = T (P).
+The whole process is illustrated in Figure 2.43. In order to correctly interpret the process of the
+ResampleImageFilter you should be aware of the origin and spacing settings of both the input and
+output images.
+In order to facilitate the interpretation of the transform we set the default pixel value to a value
+distinct from the image background.
+filter->SetDefaultPixelValue(50);
+Let’s set up a uniform spacing for the output image.
+// pixel spacing in millimeters along X & Y
+const double spacing[Dimension] = { 1.0, 1.0 };
+filter->SetOutputSpacing(spacing);
+We will preserve the orientation of the input image by using the following call.
+
+=== page 589 ===
+146 Chapter 2. Filtering
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+Resampled ImageInput Image
+DefaultPixelValue
+Origin=(30,40)
+Index=(0,0)Index=(0,0)
+Origin=(0,0)
+Size=181x217 Spacing=(1.0,1.0)
+Size=300x300 Spacing=(1.0,1.0)
+Figure 2.43: ResampleImageFilter selecting the origin of the output image.
+filter->SetOutputDirection(reader->GetOutput()->GetDirection());
+Additionally, we will specify a non-zero origin. Note that the values provided here will be those of
+the space coordinates for the pixel of index (0,0).
+// space coordinate of origin
+const double origin[Dimension] = { 30.0, 40.0 };
+filter->SetOutputOrigin(origin);
+We set the transform to identity in order to better appreciate the effect of the origin selection.
+transform->SetIdentity();
+filter->SetTransform(transform);
+The output resulting from these ﬁlter settings is analyzed in Figure 2.43.
+In the ﬁgure, the output image point with index I = (0,0) has space coordinates P = (30,40). The
+identity transform maps this point to Q = (30,40) in the input image space. Because the input image
+in this case happens to have spacing (1.0,1.0) and origin (0.0,0.0), the physical point Q = (30,40)
+maps to the pixel with index I = (30,40).
+The code for a different selection of origin and image size is illustrated below. The resulting output
+is presented in Figure 2.44.
+
+=== page 590 ===
+2.9. Geometric Transformations 147
+DefaultPixelValue
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+Origin=(60,30)
+Index=(0,0)
+Size=150x200
+Size=181x217
+Spacing=(1.0,1.0)
+Spacing=(1.0,1.0)
+Resampled ImageInput Image
+Origin=(0,0)
+Index=(0,0)
+Figure 2.44: ResampleImageFilter origin in the output image.
+size[0] = 150; // number of pixels along X
+size[1] = 200; // number of pixels along Y
+filter->SetSize(size);
+// space coordinate of origin
+const double origin[Dimension] = { 60.0, 30.0 };
+filter->SetOutputOrigin(origin);
+The output image point with index I = (0,0) now has space coordinates P = (60,30). The identity
+transform maps this point to Q = (60,30) in the input image space. Because the input image in this
+case happens to have spacing (1.0,1.0) and origin (0.0,0.0), the physical point Q = (60,30) maps
+to the pixel with index I = (60,30).
+Let’s now analyze the effect of a non-zero origin in the input image. Keeping the output image
+settings of the previous example, we modify only the origin values on the ﬁle header of the input
+image. The new origin assigned to the input image is O = (50,70). An identity transform is still
+used as input for the ResampleImageFilter. The result of executing the ﬁlter with these parameters
+is presented in Figure 2.45.
+The pixel with index I = (56,120) on the output image has coordinates P = (116,150) in physical
+space. The identity transform maps P to the point Q = (116,150) on the input image space. The
+coordinates of Q are associated with the pixel of index I = (66,80) on the input image.
+Now consider the effect of the output spacing on the process of image resampling. In order to
+
+=== page 591 ===
+148 Chapter 2. Filtering
+Size=150x200
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+Index=(0,0)
+Origin=(50,70)
+Index=(0,0)
+Origin=(60,30)
+DefaultPixelValue
+I=(56,120)I=(66,80)
+Spacing=(1.0,1.0)
+Size=181x217
+Resampled ImageInput Image
+Spacing=(1.0,1.0)
+Figure 2.45: Effect of selecting the origin of the input image with ResampleImageFilter.
+simplify the analysis, let’s set the origin back to zero in both the input and output images.
+// space coordinate of origin
+const double origin[Dimension] = { 0.0, 0.0 };
+filter->SetOutputOrigin(origin);
+We then specify a non-unit spacing for the output image.
+// pixel spacing in millimeters
+const double spacing[Dimension] = { 2.0, 3.0 };
+filter->SetOutputSpacing(spacing);
+Additionally, we reduce the output image extent, since the new pixels are now covering a larger area
+of 2.0mm× 3.0mm.
+size[0] = 80; // number of pixels along X
+size[1] = 50; // number of pixels along Y
+filter->SetSize(size);
+With these new parameters the physical extent of the output image is 160 millimeters by 150 mil-
+limeters.
+Before attempting to analyze the effect of the resampling image ﬁlter it is important to make sure
+that the image viewer used to display the input and output images takes the spacing into account
+and appropriately scales the images on the screen. Please note that images in formats like PNG are
+
+=== page 592 ===
+2.9. Geometric Transformations 149
+Figure 2.46: Resampling with different spacing seen by a naive viewer (center) and a correct viewer (right),
+input image (left).
+not capable of representing origin and spacing. The toolkit assumes trivial default values for them.
+Figure 2.46 (center) illustrates the effect of using a naive viewer that does not take pixel spacing into
+account. A correct display is presented at the right in the same ﬁgure4.
+The ﬁlter output is analyzed in a common coordinate system with the input from Figure 2.47. In this
+ﬁgure, pixel I = (33,27) of the output image is located at coordinates P = (66.0,81.0) of the physical
+space. The identity transform maps this point to Q = (66.0,81.0) in the input image physical space.
+The point Q is then associated to the pixel of index I = (66,81) on the input image, because this
+image has zero origin and unit spacing.
+The input image spacing is also an important factor in the process of resampling an image. The
+following example illustrates the effect of non-unit pixel spacing on the input image. An input
+image similar to the those used in Figures 2.43 to 2.47 has been resampled to have pixel spacing
+of 2mm × 3mm. The input image is presented in Figure 2.48 as viewed with a naive image viewer
+(left) and with a correct image viewer (right).
+The following code is used to transform this non-unit spacing input image into another non-unit
+spacing image located at a non-zero origin. The comparison between input and output in a common
+reference system is presented in ﬁgure 2.49.
+Here we start by selecting the origin of the output image.
+// space coordinate of origin
+const double origin[Dimension] = { 25.0, 35.0 };
+filter->SetOutputOrigin(origin);
+We then select the number of pixels along each dimension.
+4A viewer is provided with ITK under the name of MetaImageViewer. This viewer takes into account pixel spacing.
+
+=== page 593 ===
+150 Chapter 2. Filtering
+P=(66.0,81.0)
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+Physical extent=(160.0,150.0)
+I=(66,81)
+Q=(66.0,81.0)
+I=(33,27)
+Resampled ImageInput Image
+Spacing=(1.0,1.0)
+Size=181x217
+Spacing=(2.0,3.0)
+Size=80x50
+Physical extent=(181.0,217.0)
+Figure 2.47: Effect of selecting the spacing on the output image.
+Figure 2.48: Input image with 2 × 3mm spacing as seen with a naive viewer (left) and a correct viewer (right).
+
+=== page 594 ===
+2.9. Geometric Transformations 151
+Origin=(25.0,35.0)
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+Identity
+Transform
+Size=40x45
+Spacing=(4.0,4.5)
+Physical extent=(160.0,202.5)
+Size=90x72
+Spacing=(2.0,3.0)
+Physical extent=(180.0,216.0)
+Input Image
+I=(10,10)
+P=(65.0,80.0)
+Q=(65.0,80.0)
+I=(32.5,26.6)
+Resampled Image
+Figure 2.49: Effect of non-unit spacing on the input and output images.
+size[0] = 40; // number of pixels along X
+size[1] = 45; // number of pixels along Y
+filter->SetSize(size);
+Finally, we set the output pixel spacing.
+const double spacing[Dimension] = { 4.0, 4.5 };
+filter->SetOutputSpacing(spacing);
+Figure 2.49 shows the analysis of the ﬁlter output under these conditions. First, notice that the origin
+of the output image corresponds to the settings O = (25.0,35.0) millimeters, spacing (4.0,4.5)
+millimeters and size (40,45) pixels. With these parameters the pixel of index I = (10,10) in the
+output image is associated with the spatial point of coordinates P = (10 × 4.0 + 25.0,10 × 4.5 +
+35.0)) = (65.0,80.0). This point is mapped by the transform—identity in this particular case—to
+the point Q = (65.0,80.0) in the input image space. The point Q is then associated with the pixel
+of index I = ((65.0 − 0.0)/2.0 − (80.0 − 0.0)/3.0) = (32.5,26.6). Note that the index does not
+fall on a grid position. For this reason the value to be assigned to the output pixel is computed by
+interpolating values on the input image around the non-integer index I = (32.5,26.6).
+Note also that the discretization of the image is more visible on the output presented on the right
+side of Figure 2.49 due to the choice of a low resolution—just 40 × 45 pixels.
+
+=== page 595 ===
+152 Chapter 2. Filtering
+Figure 2.50: Effect of a rotation on the resampling ﬁlter. Input image at left, output image at right.
+A Complete Example
+The source code for this section can be found in the ﬁle
+ResampleImageFilter3.cxx.
+Previous examples have described the basic principles behind the itk::ResampleImageFilter.
+Now it’s time to have some fun with it.
+Figure 2.51 illustrates the general case of the resampling process. The origin and spacing of the
+output image has been selected to be different from those of the input image. The circles represent
+the center of pixels. They are inscribed in a rectangle representing the coverage of this pixel. The
+spacing speciﬁes the distance between pixel centers along every dimension.
+The transform applied is a rotation of 30 degrees. It is important to note here that the transform
+supplied to the itk::ResampleImageFilter is a clockwise rotation. This transform rotates the
+coordinate system of the output image 30 degrees clockwise. When the two images are relocated in
+a common coordinate system—as in Figure 2.51—the result is that the frame of the output image
+appears rotated 30 degrees clockwise. If the output image is seen with its coordinate system verti-
+cally aligned—as in Figure 2.50—the image content appears rotated 30 degrees counter-clockwise.
+Before continuing to read this section, you may want to meditate a bit on this fact while enjoying a
+cup of (Colombian) coffee.
+The following code implements the conditions illustrated in Figure 2.51 with two differences: the
+output spacing is 40 times smaller and there are 40 times more pixels in both dimensions. Without
+these changes, few details will be recognizable in the images. Note that the spacing and origin of
+the input image should be prepared in advance by using other means since this ﬁlter cannot alter the
+actual content of the input image in any way.
+
+=== page 596 ===
+2.9. Geometric Transformations 153
+0 10050 150 200
+0
+50
+100
+150
+200
+250
+300
+0 10050 150 200 250 300
+0
+50
+100
+150
+200
+250
+300
+30.0
+20.0
+Size=5x4
+Spacing=( 40.0, 30.0 )
+Physical extent=( 200.0, 120.0 )
+Size=7x6
+Spacing=( 20.0, 30.0 )
+Physical extent=( 140.0, 180.0 )
+Rotation 30
+Transform
+Resampled ImageInput Image
+Origin=(60.0,70.0) Origin=(50.0,130.0)
+30.0
+40.0
+Figure 2.51: Input and output image placed in a common reference system.
+In order to facilitate the interpretation of the transform we set the default pixel value to value be
+distinct from the image background.
+filter->SetDefaultPixelValue(100);
+The spacing is selected here to be 40 times smaller than the one illustrated in Figure 2.51.
+double spacing[Dimension];
+spacing[0] = 40.0 / 40.0; // pixel spacing in millimeters along X
+spacing[1] = 30.0 / 40.0; // pixel spacing in millimeters along Y
+filter->SetOutputSpacing(spacing);
+We will preserve the orientation of the input image by using the following call.
+filter->SetOutputDirection(reader->GetOutput()->GetDirection());
+Let us now set up the origin of the output image. Note that the values provided here will be those of
+the space coordinates for the output image pixel of index (0,0).
+double origin[Dimension];
+origin[0] = 50.0; // X space coordinate of origin
+origin[1] = 130.0; // Y space coordinate of origin
+filter->SetOutputOrigin(origin);
+
+=== page 597 ===
+154 Chapter 2. Filtering
+The output image size is deﬁned to be 40 times the one illustrated on the Figure 2.51.
+InputImageType::SizeType size;
+size[0] = 5 * 40; // number of pixels along X
+size[1] = 4 * 40; // number of pixels along Y
+filter->SetSize(size);
+Rotations are performed around the origin of physical coordinates—not the image origin nor the
+image center. Hence, the process of positioning the output image frame as it is shown in Figure 2.51
+requires three steps. First, the image origin must be moved to the origin of the coordinate system.
+This is done by applying a translation equal to the negative values of the image origin.
+TransformType::OutputVectorType translation1;
+translation1[0] = -origin[0];
+translation1[1] = -origin[1];
+transform->Translate(translation1);
+In a second step, a rotation of 30 degrees is performed. In the itk::AffineTransform, angles are
+speciﬁed in radians. Also, a second boolean argument is used to specify if the current modiﬁcation
+of the transform should be pre-composed or post-composed with the current transform content. In
+this case the argument is set to false to indicate that the rotation should be applied after the current
+transform content.
+const double degreesToRadians = std::atan(1.0) / 45.0;
+transform->Rotate2D(-30.0 * degreesToRadians, false);
+The third and ﬁnal step implies translating the image origin back to its previous location. This is be
+done by applying a translation equal to the origin values.
+TransformType::OutputVectorType translation2;
+translation2[0] = origin[0];
+translation2[1] = origin[1];
+transform->Translate(translation2, false);
+filter->SetTransform(transform);
+Figure 2.50 presents the actual input and output images of this example as shown by a correct viewer
+which takes spacing into account. Note the clockwise versus counter-clockwise effect discussed
+previously between the representation in Figure 2.51 and Figure 2.50.
+As a ﬁnal exercise, let’s track the mapping of an individual pixel. Keep in mind that the trans-
+formation is initiated by walking through the pixels of the output image. This is the only way to
+ensure that the image will be generated without holes or redundant values. When you think about
+transformation it is always useful to analyze things from the output image towards the input image.
+Let’s take the pixel with index I = (1,2) from the output image. The physical coordinates of
+
+=== page 598 ===
+2.9. Geometric Transformations 155
+this point in the output image reference system are P = (1 × 40.0 + 50.0,2 × 30.0 + 130.0) =
+(90.0,190.0) millimeters.
+This point P is now mapped through the itk::AffineTransform into the input image space.
+The operation subtracts the origin, applies a 30 degrees rotation and adds the origin back. Let’s
+follow those steps. Subtracting the origin from P leads to P1 = (40.0,60.0), the rotation maps P1 to
+P2 = (40.0 × cos(30.0) + 60.0 × sin(30.0),40.0 × sin(30.0) − 60.0 × cos(30.0)) = (64.64,31.96).
+Finally this point is translated back by the amount of the image origin. This moves P2 to P3 =
+(114.64,161.96).
+The point P3 is now in the coordinate system of the input image. The pixel of the input image
+associated with this physical position is computed using the origin and spacing of the input image.
+I = ((114.64 − 60.0)/20.0,(161− 70.0)/30.0) which results in I = (2.7,3.0). Note that this is a
+non-grid position since the values are non-integers. This means that the gray value to be assigned to
+the output image pixel I = (1,2) must be computed by interpolation of the input image values.
+In this particular code the interpolator used is simply a
+itk::NearestNeighborInterpolateImageFunction which will assign the value of the closest
+pixel. This ends up being the pixel of index I = (3,3) and can be seen from Figure 2.51.
+Rotating an Image
+The source code for this section can be found in the ﬁle
+ResampleImageFilter4.cxx.
+The following example illustrates how to rotate an image around its center. In this particular case an
+itk::AffineTransform is used to map the input space into the output space.
+The header of the afﬁne transform is included below.
+#include "itkAffineTransform.h"
+The transform type is instantiated using the coordinate representation type and the space di-
+mension. Then a transform object is constructed with the New() method and passed to a
+itk::SmartPointer.
+using TransformType = itk::AffineTransform<double, Dimension>;
+auto transform = TransformType::New();
+The parameters of the output image are taken from the input image.
+reader->Update();
+const InputImageType * inputImage = reader->GetOutput();
+const InputImageType::SpacingType & spacing = inputImage->GetSpacing();
+
+=== page 599 ===
+156 Chapter 2. Filtering
+Figure 2.52: Effect of the resample ﬁlter rotating an image.
+const InputImageType::PointType & origin = inputImage->GetOrigin();
+InputImageType::SizeType size =
+inputImage->GetLargestPossibleRegion().GetSize();
+filter->SetOutputOrigin(origin);
+filter->SetOutputSpacing(spacing);
+filter->SetOutputDirection(inputImage->GetDirection());
+filter->SetSize(size);
+Rotations are performed around the origin of physical coordinates—not the image origin nor the
+image center. Hence, the process of positioning the output image frame as it is shown in Figure 2.52
+requires three steps. First, the image origin must be moved to the origin of the coordinate system.
+This is done by applying a translation equal to the negative values of the image origin.
+TransformType::OutputVectorType translation1;
+const double imageCenterX = origin[0] + spacing[0] * size[0] / 2.0;
+const double imageCenterY = origin[1] + spacing[1] * size[1] / 2.0;
+translation1[0] = -imageCenterX;
+translation1[1] = -imageCenterY;
+transform->Translate(translation1);
+In a second step, the rotation is speciﬁed using the method Rotate2D().
+
+=== page 600 ===
+2.9. Geometric Transformations 157
+const double degreesToRadians = std::atan(1.0) / 45.0;
+const double angle = angleInDegrees * degreesToRadians;
+transform->Rotate2D(-angle, false);
+The third and ﬁnal step requires translating the image origin back to its previous location. This is be
+done by applying a translation equal to the origin values.
+TransformType::OutputVectorType translation2;
+translation2[0] = imageCenterX;
+translation2[1] = imageCenterY;
+transform->Translate(translation2, false);
+filter->SetTransform(transform);
+The output of the resampling ﬁlter is connected to a writer and the execution of the pipeline is
+triggered by a writer update.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+Rotating and Scaling an Image
+The source code for this section can be found in the ﬁle
+ResampleImageFilter5.cxx.
+This example illustrates the use of the itk::Similarity2DTransform. A similarity transform
+involves rotation, translation and scaling. Since the parameterization of rotations is difﬁcult to get
+in a generic ND case, a particular implementation is available for 2D.
+The header ﬁle of the transform is included below.
+#include "itkSimilarity2DTransform.h"
+The transform type is instantiated using the coordinate representation type as the single template
+parameter.
+using TransformType = itk::Similarity2DTransform<double>;
+
+=== page 601 ===
+158 Chapter 2. Filtering
+A transform object is constructed by calling New() and passing the result to a itk::SmartPointer.
+auto transform = TransformType::New();
+The parameters of the output image are taken from the input image.
+The Similarity2DTransform allows the user to select the center of rotation. This center is used for
+both rotation and scaling operations.
+TransformType::InputPointType rotationCenter;
+rotationCenter[0] = origin[0] + spacing[0] * size[0] / 2.0;
+rotationCenter[1] = origin[1] + spacing[1] * size[1] / 2.0;
+transform->SetCenter(rotationCenter);
+The rotation is speciﬁed with the method SetAngle().
+const double degreesToRadians = std::atan(1.0) / 45.0;
+const double angle = angleInDegrees * degreesToRadians;
+transform->SetAngle(angle);
+The scale change is deﬁned using the method SetScale().
+transform->SetScale(scale);
+A translation to be applied after the rotation and scaling can be speciﬁed with the method
+SetTranslation().
+TransformType::OutputVectorType translation;
+translation[0] = 13.0;
+translation[1] = 17.0;
+transform->SetTranslation(translation);
+filter->SetTransform(transform);
+Note that the order in which rotation, scaling and translation are deﬁned is irrelevant in this trans-
+form. This is not the case in the Afﬁne transform which is very generic and allows different combi-
+nations for initialization. In the Similarity2DTransform class the rotation and scaling will always be
+applied before the translation.
+Figure 2.53 shows the effect of this rotation, translation and scaling on a slice of a brain MRI. The
+scale applied for producing this ﬁgure was 1.2 and the rotation angle was 10◦.
+
+=== page 602 ===
+2.9. Geometric Transformations 159
+Figure 2.53: Effect of the resample ﬁlter rotating and scaling an image.
+Resampling using a deformation ﬁeld
+The source code for this section can be found in the ﬁle
+WarpImageFilter1.cxx.
+This example illustrates how to use the WarpImageFilter and a deformation ﬁeld for resampling an
+image. This is typically done as the last step of a deformable registration algorithm.
+#include "itkWarpImageFilter.h"
+The deformation ﬁeld is represented as an image of vector pixel types. The dimension of the vectors
+is the same as the dimension of the input image. Each vector in the deformation ﬁeld represents the
+distance between a geometric point in the input space and a point in the output space such that:
+pin = pout + distance (2.21)
+using VectorComponentType = float;
+using VectorPixelType = itk::Vector<VectorComponentType, Dimension>;
+using DisplacementFieldType = itk::Image<VectorPixelType, Dimension>;
+using PixelType = unsigned char;
+using ImageType = itk::Image<PixelType, Dimension>;
+The ﬁeld is read from a ﬁle, through a reader instantiated over the vector pixel types.
+
+=== page 603 ===
+160 Chapter 2. Filtering
+using FieldReaderType = itk::ImageFileReader<DisplacementFieldType>;
+auto fieldReader = FieldReaderType::New();
+fieldReader->SetFileName(argv[2]);
+fieldReader->Update();
+DisplacementFieldType::ConstPointer deformationField =
+fieldReader->GetOutput();
+The itk::WarpImageFilter is templated over the input image type, output image type and the
+deformation ﬁeld type.
+using FilterType =
+itk::WarpImageFilter<ImageType, ImageType, DisplacementFieldType>;
+auto filter = FilterType::New();
+Typically the mapped position does not correspond to an integer pixel position in the input image.
+Interpolation via an image function is used to compute values at non-integer positions. This is done
+via the SetInterpolator() method.
+using InterpolatorType =
+itk::LinearInterpolateImageFunction<ImageType, double>;
+auto interpolator = InterpolatorType::New();
+filter->SetInterpolator(interpolator);
+The output image spacing and origin may be set via SetOutputSpacing(), SetOutputOrigin(). This is
+taken from the deformation ﬁeld.
+filter->SetOutputSpacing(deformationField->GetSpacing());
+filter->SetOutputOrigin(deformationField->GetOrigin());
+filter->SetOutputDirection(deformationField->GetDirection());
+filter->SetDisplacementField(deformationField);
+Subsampling and image in the same space
+The source code for this section can be found in the ﬁle
+SubsampleVolume.cxx.
+
+=== page 604 ===
+2.9. Geometric Transformations 161
+This example illustrates how to perform subsampling of a volume using ITK classes. In order
+to avoid aliasing artifacts, the volume must be processed by a low-pass ﬁlter before resampling.
+Here we use the itk::RecursiveGaussianImageFilter as a low-pass ﬁlter. The image is then
+resampled by using three different factors, one per dimension of the image.
+The most important headers to include here are those corresponding to the resampling image ﬁlter,
+the transform, the interpolator and the smoothing ﬁlter.
+#include "itkResampleImageFilter.h"
+#include "itkIdentityTransform.h"
+#include "itkRecursiveGaussianImageFilter.h"
+We explicitly instantiate the pixel type and dimension of the input image, and the images that will
+be used internally for computing the resampling.
+constexpr unsigned int Dimension = 3;
+using InputPixelType = unsigned char;
+using InternalPixelType = float;
+using OutputPixelType = unsigned char;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+In this particular case we take the factors for resampling directly from the command line arguments.
+const double factorX = std::stod(argv[3]);
+const double factorY = std::stod(argv[4]);
+const double factorZ = std::stod(argv[5]);
+A casting ﬁlter is instantiated in order to convert the pixel type of the input image into the pixel type
+desired for computing the resampling.
+using CastFilterType =
+itk::CastImageFilter<InputImageType, InternalImageType>;
+auto caster = CastFilterType::New();
+caster->SetInput(inputImage);
+The smoothing ﬁlter of choice is the RecursiveGaussianImageFilter. We create three of them
+in order to have the freedom of performing smoothing with different sigma values along each di-
+mension.
+
+=== page 605 ===
+162 Chapter 2. Filtering
+using GaussianFilterType =
+itk::RecursiveGaussianImageFilter<InternalImageType, InternalImageType>;
+auto smootherX = GaussianFilterType::New();
+auto smootherY = GaussianFilterType::New();
+auto smootherZ = GaussianFilterType::New();
+The smoothing ﬁlters are connected in a cascade in the pipeline.
+smootherX->SetInput(caster->GetOutput());
+smootherY->SetInput(smootherX->GetOutput());
+smootherZ->SetInput(smootherY->GetOutput());
+The sigma values to use in the smoothing ﬁlters are computed based on the pixel spacing of the input
+image and the factors provided as arguments.
+const InputImageType::SpacingType & inputSpacing = inputImage->GetSpacing();
+const double sigmaX = inputSpacing[0] * factorX;
+const double sigmaY = inputSpacing[1] * factorY;
+const double sigmaZ = inputSpacing[2] * factorZ;
+smootherX->SetSigma(sigmaX);
+smootherY->SetSigma(sigmaY);
+smootherZ->SetSigma(sigmaZ);
+We instruct each one of the smoothing ﬁlters to act along a particular direction of the image, and set
+them to use normalization across scale space in order to account for the reduction of intensity that
+accompanies the diffusion process associated with the Gaussian smoothing.
+smootherX->SetDirection(0);
+smootherY->SetDirection(1);
+smootherZ->SetDirection(2);
+smootherX->SetNormalizeAcrossScale(false);
+smootherY->SetNormalizeAcrossScale(false);
+smootherZ->SetNormalizeAcrossScale(false);
+The type of the resampling ﬁlter is instantiated using the internal image type and the output image
+type.
+using ResampleFilterType =
+itk::ResampleImageFilter<InternalImageType, OutputImageType>;
+auto resampler = ResampleFilterType::New();
+
+=== page 606 ===
+2.9. Geometric Transformations 163
+Since the resampling is performed in the same physical extent of the input image, we select the
+IdentityTransform as the one to be used by the resampling ﬁlter.
+using TransformType = itk::IdentityTransform<double, Dimension>;
+auto transform = TransformType::New();
+transform->SetIdentity();
+resampler->SetTransform(transform);
+The Linear interpolator is selected because it provides a good run-time performance.
+For applications that require better precision you may want to replace this interpo-
+lator with the itk::BSplineInterpolateImageFunction interpolator or with the
+itk::WindowedSincInterpolateImageFunction interpolator.
+using InterpolatorType =
+itk::LinearInterpolateImageFunction<InternalImageType, double>;
+auto interpolator = InterpolatorType::New();
+resampler->SetInterpolator(interpolator);
+The spacing to be used in the grid of the resampled image is computed using the input image spacing
+and the factors provided in the command line arguments.
+OutputImageType::SpacingType spacing;
+spacing[0] = inputSpacing[0] * factorX;
+spacing[1] = inputSpacing[1] * factorY;
+spacing[2] = inputSpacing[2] * factorZ;
+resampler->SetOutputSpacing(spacing);
+The origin and direction of the input image are both preserved and passed to the output image.
+resampler->SetOutputOrigin(inputImage->GetOrigin());
+resampler->SetOutputDirection(inputImage->GetDirection());
+The number of pixels to use along each direction on the grid of the resampled image is computed
+using the number of pixels in the input image and the sampling factors.
+InputImageType::SizeType inputSize =
+inputImage->GetLargestPossibleRegion().GetSize();
+using SizeValueType = InputImageType::SizeType::SizeValueType;
+InputImageType::SizeType size;
+size[0] = static_cast<SizeValueType>(inputSize[0] / factorX);
+
+=== page 607 ===
+164 Chapter 2. Filtering
+size[1] = static_cast<SizeValueType>(inputSize[1] / factorY);
+size[2] = static_cast<SizeValueType>(inputSize[2] / factorZ);
+resampler->SetSize(size);
+Finally, the input to the resampler is taken from the output of the smoothing ﬁlter.
+resampler->SetInput(smootherZ->GetOutput());
+At this point we can trigger the execution of the resampling by calling the Update() method, or we
+can choose to pass the output of the resampling ﬁlter to another section of pipeline, for example, an
+image writer.
+Resampling an Anisotropic image to make it Isotropic
+The source code for this section can be found in the ﬁle
+ResampleVolumesToBeIsotropic.cxx.
+It is unfortunate that it is still very common to ﬁnd medical image datasets that have been acquired
+with large inter-slice spacings that result in voxels with anisotropic shapes. In many cases these
+voxels have ratios of [1 : 5] or even [1 : 10] between the resolution in the plane (x,y) and the res-
+olution along the z axis. These datasets are close to useless for the purpose of computer-assisted
+image analysis. The abundance of datasets acquired with anisotropic voxel sizes bespeaks a dearth
+of understanding of the third dimension and its importance for medical image analysis in clinical
+settings and radiology reading rooms. Datasets acquired with large anisotropies bring with them the
+regressive message: “I do not think 3D is informative”. They stubbornly insist: “all that you need
+to know, can be known by looking at individual slices, one by one”. However, the fallacy of this
+statement is made evident by simply viewing the slices when reconstructed in any of the orthog-
+onal planes. The rectangular pixel shape is ugly and distorted, and cripples any signal processing
+algorithm not designed speciﬁcally for this type of image.
+Image analysts have a long educational battle to ﬁght in the radiological setting in order to bring the
+message that 3D datasets acquired with anisotropies larger than [1 : 2] are simply dismissive of the
+most fundamental concept of digital signal processing: The Shannon Sampling Theorem [57, 58].
+Facing the inertia of many clinical imaging departments and their blithe insistence that these images
+are “good enough” for image processing, some image analysts have stoically tried to deal with these
+poor datasets. These image analysts usually proceed to subsample the high in-plane resolution and
+to super-sample the inter-slice resolution with the purpose of faking the type of dataset that they
+should have received in the ﬁrst place: an isotropic dataset. This example is an illustration of how
+such an operation can be performed using the ﬁlters available in the Insight Toolkit.
+Note that this example is not presented here as a solution to the problem of anisotropic datasets. On
+the contrary, this is simply a dangerous palliative which will only perpetuate the errant convictions
+
+=== page 608 ===
+2.9. Geometric Transformations 165
+of image acquisition departments. The real solution to the problem of the anisotropic dataset is to
+educate radiologists regarding the principles of image processing. If you really care about the tech-
+nical decency of the medical image processing ﬁeld, and you really care about providing your best
+effort to the patients who will receive health care directly or indirectly affected by your processed
+images, then it is your duty to reject anisotropic datasets and to patiently explain to your radiol-
+ogist why anisotropic data are problematic for processing, and require crude workarounds which
+handicap your ability to draw accurate conclusions from the data and preclude his or her ability to
+provide quality care. Any barbarity such as a [1 : 5] anisotropy ratio should be considered as a mere
+collection of slices, and not an authentic 3D dataset.
+Please, before employing the techniques covered in this section, do kindly invite your fellow radi-
+ologist to see the dataset in an orthogonal slice. Magnify that image in a viewer without any linear
+interpolation until you see the daunting reality of the rectangular pixels. Let her/him know how ab-
+surd it is to process digital data which have been sampled at ratios of [1 : 5] or [1 : 10]. Then, inform
+them that your only option is to throw away all that high in-plane resolution and to make up data
+between the slices in order to compensate for the low resolution. Only then will you be justiﬁed in
+using the following code.
+Let’s now move into the code. It is appropriate for you to experience guilt5, because your use
+the code below is the evidence that we have lost one more battle on the quest for real 3D dataset
+processing.
+This example performs subsampling on the in-plane resolution and performs super-sampling along
+the inter-slices resolution. The subsampling process requires that we preprocess the data with a
+smoothing ﬁlter in order to avoid the occurrence of aliasing effects due to overlap of the spectrum
+in the frequency domain [57, 58]. The smoothing is performed here using the RecursiveGaussian
+ﬁlter, because it provides a convenient run-time performance.
+The ﬁrst thing that you will need to do in order to resample this ugly anisotropic dataset is to include
+the header ﬁles for the itk::ResampleImageFilter, and the Gaussian smoothing ﬁlter.
+#include "itkResampleImageFilter.h"
+#include "itkRecursiveGaussianImageFilter.h"
+The resampling ﬁlter will need a Transform in order to map point coordinates and will need an
+interpolator in order to compute intensity values for the new resampled image. In this particular case
+we use the itk::IdentityTransform because the image is going to be resampled by preserving
+the physical extent of the sampled region. The Linear interpolator is used as a common trade-off6.
+5A feeling of regret or remorse for having committed some improper act; a recognition of one’s own responsibility for
+doing something wrong.
+6Although arguably we should use one type of interpolator for the in-plane subsampling process and another one for
+the inter-slice supersampling. But again, one should wonder why we apply any technical sophistication here, when we are
+covering up for an improper acquisition of medical data, trying to make it look as if it was correctly acquired.
+
+=== page 609 ===
+166 Chapter 2. Filtering
+#include "itkIdentityTransform.h"
+Note that, as part of the preprocessing of the image, in this example we are also rescaling the
+range of intensities. This operation has already been described as Intensity Windowing. In a real
+clinical application, this step requires careful consideration of the range of intensities that contain
+information about the anatomical structures that are of interest for the current clinical application. It
+practice you may want to remove this step of intensity rescaling.
+#include "itkIntensityWindowingImageFilter.h"
+We make explicit now our choices for the pixel type and dimension of the input image to be pro-
+cessed, as well as the pixel type that we intend to use for the internal computation during the smooth-
+ing and resampling.
+constexpr unsigned int Dimension = 3;
+using InputPixelType = unsigned short;
+using InternalPixelType = float;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+We instantiate the smoothing ﬁlter that will be used on the preprocessing for subsampling the in-
+plane resolution of the dataset.
+using GaussianFilterType =
+itk::RecursiveGaussianImageFilter<InternalImageType, InternalImageType>;
+We create two instances of the smoothing ﬁlter: one will smooth along the X direction while the
+other will smooth along the Y direction. They are connected in a cascade in the pipeline, while
+taking their input from the intensity windowing ﬁlter. Note that you may want to skip the intensity
+windowing scale and simply take the input directly from the reader.
+auto smootherX = GaussianFilterType::New();
+auto smootherY = GaussianFilterType::New();
+smootherX->SetInput(intensityWindowing->GetOutput());
+smootherY->SetInput(smootherX->GetOutput());
+We must now provide the settings for the resampling itself. This is done by searching for a value
+of isotropic resolution that will provide a trade-off between the evil of subsampling and the evil
+of supersampling. We advance here the conjecture that the geometrical mean between the in-plane
+and the inter-slice resolutions should be a convenient isotropic resolution to use. This conjecture
+
+=== page 610 ===
+2.9. Geometric Transformations 167
+is supported on nothing other than intuition and common sense. You can rightfully argue that this
+choice deserves a more technical consideration, but then, if you are so concerned about the technical
+integrity of the image sampling process, you should not be using this code, and should discuss these
+issues with the radiologist who acquired this ugly anisotropic dataset.
+We take the image from the input and then request its array of pixel spacing values.
+InputImageType::ConstPointer inputImage = reader->GetOutput();
+const InputImageType::SpacingType & inputSpacing = inputImage->GetSpacing();
+and apply our ad-hoc conjecture that the correct anisotropic resolution to use is the geometrical mean
+of the in-plane and inter-slice resolutions. Then set this spacing as the Sigma value to be used for
+the Gaussian smoothing at the preprocessing stage.
+const double isoSpacing = std::sqrt(inputSpacing[2] * inputSpacing[0]);
+smootherX->SetSigma(isoSpacing);
+smootherY->SetSigma(isoSpacing);
+We instruct the smoothing ﬁlters to act along the X and Y direction respectively.
+smootherX->SetDirection(0);
+smootherY->SetDirection(1);
+Now that we have taken care of the smoothing in-plane, we proceed to instantiate the resampling
+ﬁlter that will reconstruct an isotropic image. We start by declaring the pixel type to be used as the
+output of this ﬁlter, then instantiate the image type and the type for the resampling ﬁlter. Finally we
+construct an instantiation of the ﬁlter.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+using ResampleFilterType =
+itk::ResampleImageFilter<InternalImageType, OutputImageType>;
+auto resampler = ResampleFilterType::New();
+The resampling ﬁlter requires that we provide a Transform, which in this particular case can simply
+be an identity transform.
+using TransformType = itk::IdentityTransform<double, Dimension>;
+auto transform = TransformType::New();
+transform->SetIdentity();
+
+=== page 611 ===
+168 Chapter 2. Filtering
+resampler->SetTransform(transform);
+The ﬁlter also requires an interpolator to be passed to it. In this case we chose to use a linear
+interpolator.
+using InterpolatorType =
+itk::LinearInterpolateImageFunction<InternalImageType, double>;
+auto interpolator = InterpolatorType::New();
+resampler->SetInterpolator(interpolator);
+The pixel spacing of the resampled dataset is loaded in a SpacingType and passed to the resampling
+ﬁlter.
+OutputImageType::SpacingType spacing;
+spacing[0] = isoSpacing;
+spacing[1] = isoSpacing;
+spacing[2] = isoSpacing;
+resampler->SetOutputSpacing(spacing);
+The origin and orientation of the output image is maintained, since we decided to resample the image
+in the same physical extent of the input anisotropic image.
+resampler->SetOutputOrigin(inputImage->GetOrigin());
+resampler->SetOutputDirection(inputImage->GetDirection());
+The number of pixels to use along each dimension in the grid of the resampled image is computed
+using the ratio between the pixel spacings of the input image and those of the output image. Note that
+the computation of the number of pixels along the Z direction is slightly different with the purpose
+of making sure that we don’t attempt to compute pixels that are outside of the original anisotropic
+dataset.
+InputImageType::SizeType inputSize =
+inputImage->GetLargestPossibleRegion().GetSize();
+using SizeValueType = InputImageType::SizeType::SizeValueType;
+const double dx = inputSize[0] * inputSpacing[0] / isoSpacing;
+const double dy = inputSize[1] * inputSpacing[1] / isoSpacing;
+const double dz = (inputSize[2] - 1) * inputSpacing[2] / isoSpacing;

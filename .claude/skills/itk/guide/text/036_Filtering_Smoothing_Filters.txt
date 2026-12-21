@@ -1,0 +1,934 @@
+
+=== page 544 ===
+2.7. Smoothing Filters 101
+filter->SetMajorityThreshold(2);
+Finally we specify the maximum number of iterations for which this ﬁlter should run. The number
+of iterations will determine the maximum size of holes and cavities that this ﬁlter will be able to ﬁll.
+The more iterations you run, the larger the cavities that will be ﬁlled in.
+filter->SetMaximumNumberOfIterations(numberOfIterations);
+The input to the ﬁlter can be taken from any other ﬁlter, for example a reader. The output can be
+passed down the pipeline to other ﬁlters, for example, a writer. An update call on any downstream
+ﬁlter will trigger the execution of the median ﬁlter.
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+writer->Update();
+Figure 2.19 illustrates the effect of the VotingBinaryIterativeHoleFillingImageFilter ﬁlter on a
+thresholded slice of MRI brain image using neighborhood radii of 1,1, 2,2 and 3,3 that corre-
+spond respectively to neighborhoods of size 3 × 3, 5 × 5, 7 × 7. The ﬁltered image demonstrates the
+capability of this ﬁlter for reducing noise both in the background and foreground of the image, as
+well as smoothing the contours of the regions.
+2.7 Smoothing Filters
+Real image data has a level of uncertainty which is manifested in the variability of measures assigned
+to pixels. This uncertainty is usually interpreted as noise and considered an undesirable component
+of the image data. This section describes several methods that can be applied to reduce noise on
+images.
+2.7.1 Blurring
+Blurring is the traditional approach for removing noise from images. It is usually implemented in
+the form of a convolution with a kernel. The effect of blurring on the image spectrum is to attenuate
+high spatial frequencies. Different kernels attenuate frequencies in different ways. One of the most
+commonly used kernels is the Gaussian. Two implementations of Gaussian smoothing are available
+in the toolkit. The ﬁrst one is based on a traditional convolution while the other is based on the
+application of IIR ﬁlters that approximate the convolution with a Gaussian [15, 16].
+
+=== page 545 ===
+102 Chapter 2. Filtering
+Figure 2.19: Effect of the VotingBinaryIterativeHoleFillingImageFilter on a slice from a MRI proton density brain
+image that has been thresholded in order to produce a binary image. The output images have used radius 1,2
+and 3 respectively.
+
+=== page 546 ===
+2.7. Smoothing Filters 103
+Discrete Gaussian
+The source code for this section can be found in the ﬁle
+DiscreteGaussianImageFilter.cxx.
+The itk::DiscreteGaussianImageFilter com-
+KernelWidth
+Error
+0
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+−2 −1.5 −1 −0.5 0 0.5 1 1.5 2
+0.1
+Figure 2.20: Discretized Gaussian.
+putes the convolution of the input image with a Gaus-
+sian kernel. This is done in ND by taking advantage
+of the separability of the Gaussian kernel. A one-
+dimensional Gaussian function is discretized on a con-
+volution kernel. The size of the kernel is extended
+until there are enough discrete points in the Gaussian
+to ensure that a user-provided maximum error is not
+exceeded. Since the size of the kernel is unknown a
+priori, it is necessary to impose a limit to its growth.
+The user can thus provide a value to be the maximum
+admissible size of the kernel. Discretization error is
+deﬁned as the difference between the area under the
+discrete Gaussian curve (which has ﬁnite support) and the area under the continuous Gaussian.
+Gaussian kernels in ITK are constructed according to the theory of Tony Lindeberg [34] so that
+smoothing and derivative operations commute before and after discretization. In other words, ﬁnite
+difference derivatives on an image I that has been smoothed by convolution with the Gaussian are
+equivalent to ﬁnite differences computed on I by convolving with a derivative of the Gaussian.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle. As with other examples, the
+includes here are truncated to those speciﬁc for this example.
+#include "itkDiscreteGaussianImageFilter.h"
+Types should be chosen for the pixels of the input and output images. Image types can be instantiated
+using the pixel type and dimension.
+using InputPixelType = float;
+using OutputPixelType = float;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The discrete Gaussian ﬁlter type is instantiated using the input and output image types. A corre-
+sponding ﬁlter object is created.
+using FilterType =
+itk::DiscreteGaussianImageFilter<InputImageType, OutputImageType>;
+
+=== page 547 ===
+104 Chapter 2. Filtering
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+its input.
+filter->SetInput(reader->GetOutput());
+The ﬁlter requires the user to provide a value for the variance associated with the Gaussian kernel.
+The method SetVariance() is used for this purpose. The discrete Gaussian is constructed as a
+convolution kernel. The maximum kernel size can be set by the user. Note that the combination of
+variance and kernel-size values may result in a truncated Gaussian kernel.
+filter->SetVariance(gaussianVariance);
+filter->SetMaximumKernelWidth(maxKernelWidth);
+Finally, the ﬁlter is executed by invoking the Update() method.
+filter->Update();
+If the output of this ﬁlter has been connected to other ﬁlters down the pipeline, updating any of the
+downstream ﬁlters will trigger the execution of this one. For example, a writer could be used after
+the ﬁlter.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+Figure 2.21 illustrates the effect of this ﬁlter on a MRI proton density image of the brain.
+Note that large Gaussian variances will produce large convolution kernels and correspondingly
+longer computation times. Unless a high degree of accuracy is required, it may be more desirable to
+use the approximating itk::RecursiveGaussianImageFilter with large variances.
+Binomial Blurring
+The source code for this section can be found in the ﬁle
+BinomialBlurImageFilter.cxx.
+The itk::BinomialBlurImageFilter computes a nearest neighbor average along each dimen-
+sion. The process is repeated a number of times, as speciﬁed by the user. In principle, after a large
+number of iterations the result will approach the convolution with a Gaussian.
+
+=== page 548 ===
+2.7. Smoothing Filters 105
+Figure 2.21: Effect of the DiscreteGaussianImageFilter on a slice from a MRI proton density image of the brain.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkBinomialBlurImageFilter.h"
+Types should be chosen for the pixels of the input and output images. Image types can be instantiated
+using the pixel type and dimension.
+using InputPixelType = float;
+using OutputPixelType = float;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types. Then a
+ﬁlter object is created.
+using FilterType =
+itk::BinomialBlurImageFilter<InputImageType, OutputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used
+as the source. The number of repetitions is set with the SetRepetitions() method. Computation
+
+=== page 549 ===
+106 Chapter 2. Filtering
+Figure 2.22: Effect of the BinomialBlurImageFilter on a slice from a MRI proton density image of the brain.
+time will increase linearly with the number of repetitions selected. Finally, the ﬁlter can be executed
+by calling the Update() method.
+filter->SetInput(reader->GetOutput());
+filter->SetRepetitions(repetitions);
+filter->Update();
+Figure 2.22 illustrates the effect of this ﬁlter on a MRI proton density image of the brain.
+Note that the standard deviation σ of the equivalent Gaussian is ﬁxed. In the spatial spectrum, the
+effect of every iteration of this ﬁlter is like a multiplication with a sinus cardinal function.
+Recursive Gaussian IIR
+The source code for this section can be found in the ﬁle
+SmoothingRecursiveGaussianImageFilter.cxx.
+The classical method of smoothing an image by convolution with a Gaussian kernel has the draw-
+back that it is slow when the standard deviation σ of the Gaussian is large. This is due to the larger
+size of the kernel, which results in a higher number of computations per pixel.
+The itk::RecursiveGaussianImageFilter implements an approximation of convolution with
+
+=== page 550 ===
+2.7. Smoothing Filters 107
+the Gaussian and its derivatives by using IIR2 ﬁlters. In practice this ﬁlter requires a constant number
+of operations for approximating the convolution, regardless of the σ value [15, 16].
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkRecursiveGaussianImageFilter.h"
+Types should be selected on the desired input and output pixel types.
+using InputPixelType = float;
+using OutputPixelType = float;
+The input and output image types are instantiated using the pixel types.
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types.
+using FilterType =
+itk::RecursiveGaussianImageFilter<InputImageType, OutputImageType>;
+This ﬁlter applies the approximation of the convolution along a single dimension. It is therefore
+necessary to concatenate several of these ﬁlters to produce smoothing in all directions. In this
+example, we create a pair of ﬁlters since we are processing a 2D image. The ﬁlters are created by
+invoking the New() method and assigning the result to a itk::SmartPointer.
+auto filterX = FilterType::New();
+auto filterY = FilterType::New();
+Since each one of the newly created ﬁlters has the potential to perform ﬁltering along any dimension,
+we have to restrict each one to a particular direction. This is done with the SetDirection() method.
+filterX->SetDirection(0); // 0 --> X direction
+filterY->SetDirection(1); // 1 --> Y direction
+The itk::RecursiveGaussianImageFilter can approximate the convolution with the Gaussian
+or with its ﬁrst and second derivatives. We select one of these options by using the SetOrder()
+method. Note that the argument is an enum whose values can be ZeroOrder, FirstOrder and
+SecondOrder. For example, to compute the x partial derivative we should select FirstOrder for
+x and ZeroOrder for y. Here we want only to smooth in x and y, so we select ZeroOrder in both
+directions.
+2Inﬁnite Impulse Response
+
+=== page 551 ===
+108 Chapter 2. Filtering
+filterX->SetOrder(itk::GaussianOrderEnum::ZeroOrder);
+filterY->SetOrder(itk::GaussianOrderEnum::ZeroOrder);
+There are two typical ways of normalizing Gaussians depending on their application. For scale-
+space analysis it is desirable to use a normalization that will preserve the maximum value of the
+input. This normalization is represented by the following equation.
+1
+σ
+√
+2π (2.4)
+In applications that use the Gaussian as a solution of the diffusion equation it is desirable to use a
+normalization that preserve the integral of the signal. This last approach can be seen as a conserva-
+tion of mass principle. This is represented by the following equation.
+1
+σ2√ 2π (2.5)
+The itk::RecursiveGaussianImageFilter has a boolean ﬂag that allows users to select between
+these two normalization options. Selection is done with the method SetNormalizeAcrossScale().
+Enable this ﬂag to analyzing an image across scale-space. In the current example, this setting has
+no impact because we are actually renormalizing the output to the dynamic range of the reader, so
+we simply disable the ﬂag.
+filterX->SetNormalizeAcrossScale(false);
+filterY->SetNormalizeAcrossScale(false);
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+the source. The image is passed to the x ﬁlter and then to the y ﬁlter. The reason for keeping these
+two ﬁlters separate is that it is usual in scale-space applications to compute not only the smoothing
+but also combinations of derivatives at different orders and smoothing. Some factorization is pos-
+sible when separate ﬁlters are used to generate the intermediate results. Here this capability is less
+interesting, though, since we only want to smooth the image in all directions.
+filterX->SetInput(reader->GetOutput());
+filterY->SetInput(filterX->GetOutput());
+It is now time to select the σ of the Gaussian used to smooth the data. Note that σ must be passed to
+both ﬁlters and that sigma is considered to be in millimeters. That is, at the moment of applying the
+smoothing process, the ﬁlter will take into account the spacing values deﬁned in the image.
+filterX->SetSigma(sigma);
+filterY->SetSigma(sigma);
+
+=== page 552 ===
+2.7. Smoothing Filters 109
+Figure 2.23: Effect of the SmoothingRecursiveGaussianImageFilter on a slice from a MRI proton density image
+of the brain.
+Finally the pipeline is executed by invoking the Update() method.
+filterY->Update();
+Figure 2.23 illustrates the effect of this ﬁlter on a MRI proton density image of the brain using σ
+values of 3 (left) and 5 (right). The ﬁgure shows how the attenuation of noise can be regulated by se-
+lecting the appropriate standard deviation. This type of scale-tunable ﬁlter is suitable for performing
+scale-space analysis.
+The RecursiveGaussianFilters can also be applied on multi-component images. For instance, the
+above ﬁlter could have applied with RGBPixel as the pixel type. Each component is then indepen-
+dently ﬁltered. However the RescaleIntensityImageFilter will not work on RGBPixels since it does
+not mathematically make sense to rescale the output of multi-component images.
+2.7.2 Local Blurring
+In some cases it is desirable to compute smoothing in restricted regions of the image, or to do it
+using different parameters that are computed locally. The following sections describe options for
+applying local smoothing in images.
+
+=== page 553 ===
+110 Chapter 2. Filtering
+Gaussian Blur Image Function
+The source code for this section can be found in the ﬁle
+GaussianBlurImageFunction.cxx.
+2.7.3 Edge Preserving Smoothing
+Introduction to Anisotropic Diffusion
+The drawback of image denoising (smoothing) is that it tends to blur away the sharp boundaries in
+the image that help to distinguish between the larger-scale anatomical structures that one is trying
+to characterize (which also limits the size of the smoothing kernels in most applications). Even in
+cases where smoothing does not obliterate boundaries, it tends to distort the ﬁne structure of the
+image and thereby changes subtle aspects of the anatomical shapes in question.
+Perona and Malik [45] introduced an alternative to linear-ﬁltering that they called anisotropic diffu-
+sion. Anisotropic diffusion is closely related to the earlier work of Grossberg [22], who used similar
+nonlinear diffusion processes to model human vision. The motivation for anisotropic diffusion (also
+called nonuniform or variable conductance diffusion) is that a Gaussian smoothed image is a single
+time slice of the solution to the heat equation, that has the original image as its initial conditions.
+Thus, the solution to
+∂g(x,y,t)
+∂t = ∇ · ∇g(x,y,t), (2.6)
+where g(x,y,0) = f (x,y) is the input image, is g(x,y,t) = G(
+√
+2t) ⊗ f (x,y), where G(σ) is a Gaus-
+sian with standard deviation σ.
+Anisotropic diffusion includes a variable conductance term that, in turn, depends on the differential
+structure of the image. Thus, the variable conductance can be formulated to limit the smoothing at
+“edges” in images, as measured by high gradient magnitude, for example.
+gt = ∇ · c(|∇g|)∇g, (2.7)
+where, for notational convenience, we leave off the independent parameters of g and use the sub-
+scripts with respect to those parameters to indicate partial derivatives. The function c(|∇g|) is a
+fuzzy cutoff that reduces the conductance at areas of large |∇g|, and can be any one of a number of
+functions. The literature has shown
+c(|∇g|) = e− |∇g|2 2k2 (2.8)
+to be quite effective. Notice that conductance term introduces a free parameter k, the conductance
+parameter, that controls the sensitivity of the process to edge contrast. Thus, anisotropic diffu-
+sion entails two free parameters: the conductance parameter, k, and the time parameter, t, that is
+analogous to σ, the effective width of the ﬁlter when using Gaussian kernels.
+Equation 2.7 is a nonlinear partial differential equation that can be solved on a discrete grid using
+ﬁnite forward differences. Thus, the smoothed image is obtained only by an iterative process, not a
+
+=== page 554 ===
+2.7. Smoothing Filters 111
+convolution or non-stationary, linear ﬁlter. Typically, the number of iterations required for practical
+results are small, and large 2D images can be processed in several tens of seconds using carefully
+written code running on modern, general purpose, single-processor computers. The technique ap-
+plies readily and effectively to 3D images, but requires more processing time.
+In the early 1990’s several research groups [21, 67] demonstrated the effectiveness of anisotropic
+diffusion on medical images. In a series of papers on the subject [71, 69, 70, 67, 68, 65], Whitaker
+described a detailed analytical and empirical analysis, introduced a smoothing term in the conduc-
+tance that made the process more robust, invented a numerical scheme that virtually eliminated
+directional artifacts in the original algorithm, and generalized anisotropic diffusion to vector-valued
+images, an image processing technique that can be used on vector-valued medical data (such as the
+color cryosection data of the Visible Human Project).
+For a vector-valued input ⃗F : U ↦→ ℜm the process takes the form
+⃗Ft = ∇ · c(D⃗F)⃗F, (2.9)
+where D⃗F is a dissimilarity measure of ⃗F, a generalization of the gradient magnitude to vector-
+valued images, that can incorporate linear and nonlinear coordinate transformations on the range of
+⃗F. In this way, the smoothing of the multiple images associated with vector-valued data is coupled
+through the conductance term, that fuses the information in the different images. Thus vector-
+valued, nonlinear diffusion can combine low-level image features (e.g. edges) across all “channels”
+of a vector-valued image in order to preserve or enhance those features in all of image “channels”.
+Vector-valued anisotropic diffusion is useful for denoising data from devices that produce multiple
+values such as MRI or color photography. When performing nonlinear diffusion on a color image,
+the color channels are diffused separately, but linked through the conductance term. Vector-valued
+diffusion is also useful for processing registered data from different devices or for denoising higher-
+order geometric or statistical features from scalar-valued images [65, 72].
+The output of anisotropic diffusion is an image or set of images that demonstrates reduced noise and
+texture but preserves, and can also enhance, edges. Such images are useful for a variety of processes
+including statistical classiﬁcation, visualization, and geometric feature extraction. Previous work
+has shown [68] that anisotropic diffusion, over a wide range of conductance parameters, offers
+quantiﬁable advantages over linear ﬁltering for edge detection in medical images.
+Since the effectiveness of nonlinear diffusion was ﬁrst demonstrated, numerous variations of this ap-
+proach have surfaced in the literature [60]. These include alternatives for constructing dissimilarity
+measures [53], directional (i.e., tensor-valued) conductance terms [64, 3] and level set interpretations
+[66].
+Gradient Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+GradientAnisotropicDiffusionImageFilter.cxx.
+
+=== page 555 ===
+112 Chapter 2. Filtering
+The itk::GradientAnisotropicDiffusionImageFilter implements an N-dimensional version
+of the classic Perona-Malik anisotropic diffusion equation for scalar-valued images [45].
+The conductance term for this implementation is chosen as a function of the gradient magnitude of
+the image at each point, reducing the strength of diffusion at edge pixels.
+C(x) = e−( ‖∇U(x)‖ K )2 (2.10)
+The numerical implementation of this equation is similar to that described in the Perona-Malik paper
+[45], but uses a more robust technique for gradient magnitude estimation and has been generalized
+to N-dimensions.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkGradientAnisotropicDiffusionImageFilter.h"
+Types should be selected based on the pixel types required for the input and output images. The
+image types are deﬁned using the pixel type and the dimension.
+using InputPixelType = float;
+using OutputPixelType = float;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types. The ﬁlter
+object is created by the New() method.
+using FilterType =
+itk::GradientAnisotropicDiffusionImageFilter<InputImageType,
+OutputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+filter->SetInput(reader->GetOutput());
+This ﬁlter requires three parameters: the number of iterations to be performed, the time
+step and the conductance parameter used in the computation of the level set evolution.
+These parameters are set using the methods SetNumberOfIterations(), SetTimeStep() and
+SetConductanceParameter() respectively. The ﬁlter can be executed by invoking Update().
+
+=== page 556 ===
+2.7. Smoothing Filters 113
+Figure 2.24: Effect of the GradientAnisotropicDiffusionImageFilter on a slice from a MRI Proton Density image
+of the brain.
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(conductance);
+filter->Update();
+Typical values for the time step are 0.25 in 2D images and 0.125 in 3D images. The number of
+iterations is typically set to 5; more iterations result in further smoothing and will increase the
+computing time linearly.
+Figure 2.24 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. In this
+example the ﬁlter was run with a time step of 0.25, and 5 iterations. The ﬁgure shows how homoge-
+neous regions are smoothed and edges are preserved.
+The following classes provide similar functionality:
+• itk::BilateralImageFilter
+• itk::CurvatureAnisotropicDiffusionImageFilter
+• itk::CurvatureFlowImageFilter
+
+=== page 557 ===
+114 Chapter 2. Filtering
+Curvature Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+CurvatureAnisotropicDiffusionImageFilter.cxx.
+The itk::CurvatureAnisotropicDiffusionImageFilter performs anisotropic diffusion on an
+image using a modiﬁed curvature diffusion equation (MCDE).
+MCDE does not exhibit the edge enhancing properties of classic anisotropic diffusion, which can un-
+der certain conditions undergo a “negative” diffusion, which enhances the contrast of edges. Equa-
+tions of the form of MCDE always undergo positive diffusion, with the conductance term only
+varying the strength of that diffusion.
+Qualitatively, MCDE compares well with other non-linear diffusion techniques. It is less sensitive to
+contrast than classic Perona-Malik style diffusion, and preserves ﬁner detailed structures in images.
+There is a potential speed trade-off for using this function in place of itkGradientNDAnisotrop-
+icDiffusionFunction. Each iteration of the solution takes roughly twice as long. Fewer iterations,
+however, may be required to reach an acceptable solution.
+The MCDE equation is given as:
+ft =| ∇ f | ∇ · c(| ∇ f |) ∇ f | ∇ f | (2.11)
+where the conductance modiﬁed curvature term is
+∇ · ∇ f | ∇ f | (2.12)
+The ﬁrst step required for using this ﬁlter is to include its header ﬁle.
+#include "itkCurvatureAnisotropicDiffusionImageFilter.h"
+Types should be selected based on the pixel types required for the input and output images. The
+image types are deﬁned using the pixel type and the dimension.
+using InputPixelType = float;
+using OutputPixelType = float;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types. The ﬁlter
+object is created by the New() method.
+
+=== page 558 ===
+2.7. Smoothing Filters 115
+using FilterType =
+itk::CurvatureAnisotropicDiffusionImageFilter<InputImageType,
+OutputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+filter->SetInput(reader->GetOutput());
+This ﬁlter requires three parameters: the number of iterations to be performed, the time step used in
+the computation of the level set evolution and the value of conductance. These parameters are set
+using the methods SetNumberOfIterations(), SetTimeStep() and SetConductance() respec-
+tively. The ﬁlter can be executed by invoking Update().
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(conductance);
+if (useImageSpacing)
+{
+filter->UseImageSpacingOn();
+}
+filter->Update();
+Typical values for the time step are 0.125 in 2D images and 0.0625 in 3D images. The number of
+iterations can be usually around 5, more iterations will result in further smoothing and will increase
+the computing time linearly. The conductance parameter is usually around 3.0.
+Figure 2.25 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. In this
+example the ﬁlter was run with a time step of 0.125, 5 iterations and a conductance value of 3.0.
+The ﬁgure shows how homogeneous regions are smoothed and edges are preserved.
+The following classes provide similar functionality:
+• itk::BilateralImageFilter
+• itk::CurvatureFlowImageFilter
+• itk::GradientAnisotropicDiffusionImageFilter
+Curvature Flow
+The source code for this section can be found in the ﬁle
+CurvatureFlowImageFilter.cxx.
+
+=== page 559 ===
+116 Chapter 2. Filtering
+Figure 2.25: Effect of the CurvatureAnisotropicDiffusionImageFilter on a slice from a MRI Proton Density image
+of the brain.
+The itk::CurvatureFlowImageFilter performs edge-preserving smoothing in a similar fashion
+to the classical anisotropic diffusion. The ﬁlter uses a level set formulation where the iso-intensity
+contours in an image are viewed as level sets, where pixels of a particular intensity form one level
+set. The level set function is then evolved under the control of a diffusion equation where the speed
+is proportional to the curvature of the contour:
+It = κ|∇I| (2.13)
+where κ is the curvature.
+Areas of high curvature will diffuse faster than areas of low curvature. Hence, small jagged noise
+artifacts will disappear quickly, while large scale interfaces will be slow to evolve, thereby preserv-
+ing sharp boundaries between objects. However, it should be noted that although the evolution at
+the boundary is slow, some diffusion will still occur. Thus, continual application of this curvature
+ﬂow scheme will eventually result in the removal of information as each contour shrinks to a point
+and disappears.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkCurvatureFlowImageFilter.h"
+Types should be selected based on the pixel types required for the input and output images.
+
+=== page 560 ===
+2.7. Smoothing Filters 117
+using InputPixelType = float;
+using OutputPixelType = float;
+With them, the input and output image types can be instantiated.
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The CurvatureFlow ﬁlter type is now instantiated using both the input image and the output image
+types.
+using FilterType =
+itk::CurvatureFlowImageFilter<InputImageType, OutputImageType>;
+A ﬁlter object is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+filter->SetInput(reader->GetOutput());
+The CurvatureFlow ﬁlter requires two parameters: the number of iterations to be performed and the
+time step used in the computation of the level set evolution. These two parameters are set using
+the methods SetNumberOfIterations() and SetTimeStep() respectively. Then the ﬁlter can be
+executed by invoking Update().
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->Update();
+Typical values for the time step are 0.125 in 2D images and 0.0625 in 3D images. The number
+of iterations can be usually around 10, more iterations will result in further smoothing and will
+increase the computing time linearly. Edge-preserving behavior is not guaranteed by this ﬁlter.
+Some degradation will occur on the edges and will increase as the number of iterations is increased.
+If the output of this ﬁlter has been connected to other ﬁlters down the pipeline, updating any of the
+downstream ﬁlters will trigger the execution of this one. For example, a writer ﬁlter could be used
+after the curvature ﬂow ﬁlter.
+
+=== page 561 ===
+118 Chapter 2. Filtering
+Figure 2.26: Effect of the CurvatureFlowImageFilter on a slice from a MRI proton density image of the brain.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+Figure 2.26 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. In this
+example the ﬁlter was run with a time step of 0.25 and 10 iterations. The ﬁgure shows how homo-
+geneous regions are smoothed and edges are preserved.
+The following classes provide similar functionality:
+• itk::GradientAnisotropicDiffusionImageFilter
+• itk::CurvatureAnisotropicDiffusionImageFilter
+• itk::BilateralImageFilter
+MinMaxCurvature Flow
+The source code for this section can be found in the ﬁle
+MinMaxCurvatureFlowImageFilter.cxx.
+The MinMax curvature ﬂow ﬁlter applies a variant of the curvature ﬂow algorithm where diffusion
+is turned on or off depending of the scale of the noise that one wants to remove. The evolution speed
+is switched between min(κ,0) and max(κ,0) such that:
+
+=== page 562 ===
+2.7. Smoothing Filters 119
+Gradient
+Iso−curves
+Figure 2.27: Elements involved in the computation of min-max curvature ﬂow.
+It = F|∇I| (2.14)
+where F is deﬁned as
+F =
+{ max(κ,0) : Average < T hreshold
+min(κ,0) : Average ≥ T hreshold (2.15)
+The Average is the average intensity computed over a neighborhood of a user-speciﬁed radius of
+the pixel. The choice of the radius governs the scale of the noise to be removed. The T hreshold is
+calculated as the average of pixel intensities along the direction perpendicular to the gradient at the
+extrema of the local neighborhood.
+A speed of F = max(κ,0) will cause small dark regions in a predominantly light region to shrink.
+Conversely, a speed of F = min(κ,0), will cause light regions in a predominantly dark region to
+shrink. Comparison between the neighborhood average and the threshold is used to select the the
+right speed function to use. This switching prevents the unwanted diffusion of the simple curvature
+ﬂow method.
+Figure 2.27 shows the main elements involved in the computation. The set of square pixels represent
+the neighborhood over which the average intensity is being computed. The gray pixels are those ly-
+ing close to the direction perpendicular to the gradient. The pixels which intersect the neighborhood
+bounds are used to compute the threshold value in the equation above. The integer radius of the
+neighborhood is selected by the user.
+
+=== page 563 ===
+120 Chapter 2. Filtering
+The ﬁrst step required to use the itk::MinMaxCurvatureFlowImageFilter is to include its header
+ﬁle.
+#include "itkMinMaxCurvatureFlowImageFilter.h"
+Types should be selected based on the pixel types required for the input and output images. The
+input and output image types are instantiated.
+using InputPixelType = float;
+using OutputPixelType = float;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The itk::MinMaxCurvatureFlowImageFilter type is now instantiated using both the input im-
+age and the output image types. The ﬁlter is then created using the New() method.
+using FilterType =
+itk::MinMaxCurvatureFlowImageFilter<InputImageType, OutputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+filter->SetInput(reader->GetOutput());
+The itk::MinMaxCurvatureFlowImageFilter requires the two normal parameters of the Curva-
+tureFlow image, the number of iterations to be performed and the time step used in the computation
+of the level set evolution. In addition, the radius of the neighborhood is also required. This last
+parameter is passed using the SetStencilRadius() method. Note that the radius is provided as
+an integer number since it is referring to a number of pixels from the center to the border of the
+neighborhood. Then the ﬁlter can be executed by invoking Update().
+filter->SetTimeStep(timeStep);
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetStencilRadius(radius);
+filter->Update();
+Typical values for the time step are 0.125 in 2D images and 0.0625 in 3D images. The number of
+iterations can be usually around 10, more iterations will result in further smoothing and will increase
+the computing time linearly. The radius of the stencil can be typically 1. The edge-preserving
+characteristic is not perfect on this ﬁlter. Some degradation will occur on the edges and will increase
+as the number of iterations is increased.
+
+=== page 564 ===
+2.7. Smoothing Filters 121
+Figure 2.28: Effect of the MinMaxCurvatureFlowImageFilter on a slice from a MRI proton density image of the
+brain.
+If the output of this ﬁlter has been connected to other ﬁlters down the pipeline, updating any of the
+downstream ﬁlters will trigger the execution of this one. For example, a writer ﬁlter can be used
+after the curvature ﬂow ﬁlter.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+Figure 2.28 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. In this
+example the ﬁlter was run with a time step of 0.125, 10 iterations and a radius of 1. The ﬁgure shows
+how homogeneous regions are smoothed and edges are preserved. Notice also, that the result in the
+ﬁgure has sharper edges than the same example using simple curvature ﬂow in Figure 2.26.
+The following classes provide similar functionality:
+• itk::CurvatureFlowImageFilter
+Bilateral Filter
+The source code for this section can be found in the ﬁle
+BilateralImageFilter.cxx.
+
+=== page 565 ===
+122 Chapter 2. Filtering
+The itk::BilateralImageFilter performs smoothing by using both domain and range neigh-
+borhoods. Pixels that are close to a pixel in the image domain and similar to a pixel in the image
+range are used to calculate the ﬁltered value. Two Gaussian kernels (one in the image domain and
+one in the image range) are used to smooth the image. The result is an image that is smoothed in
+homogeneous regions yet has edges preserved. The result is similar to anisotropic diffusion but the
+implementation is non-iterative. Another beneﬁt to bilateral ﬁltering is that any distance metric can
+be used for kernel smoothing the image range. Bilateral ﬁltering is capable of reducing the noise in
+an image by an order of magnitude while maintaining edges. The bilateral operator used here was
+described by Tomasi and Manduchi (Bilateral Filtering for Gray and Color Images. IEEE ICCV.
+1998.)
+The ﬁltering operation can be described by the following equation
+h(x) = k(x)−1
+∫
+ω
+f (w)c(x,w)s( f (x), f (w))dw (2.16)
+where x holds the coordinates of a ND point, f (x) is the input image and h(x) is the output image.
+The convolution kernels c() and s() are associated with the spatial and intensity domain respec-
+tively. The ND integral is computed over ω which is a neighborhood of the pixel located at x. The
+normalization factor k(x) is computed as
+k(x) =
+∫
+ω
+c(x,w)s( f (x), f (w))dw (2.17)
+The default implementation of this ﬁlter uses Gaussian kernels for both c() and s(). The c kernel
+can be described as
+c(x,w) = e
+(− ||x−w||2 σ2c ) (2.18)
+where σc is provided by the user and deﬁnes how close pixel neighbors should be in order to be
+considered for the computation of the output value. The s kernel is given by
+s( f (x), f (w)) = e
+(− ( f (x)− f (w))2 σ2s ) (2.19)
+where σs is provided by the user and deﬁnes how close the neighbor’s intensity be in order to be
+considered for the computation of the output value.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkBilateralImageFilter.h"
+The image types are instantiated using pixel type and dimension.
+
+=== page 566 ===
+2.7. Smoothing Filters 123
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned char;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The bilateral ﬁlter type is now instantiated using both the input image and the output image types
+and the ﬁlter object is created.
+using FilterType =
+itk::BilateralImageFilter<InputImageType, OutputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+a source.
+filter->SetInput(reader->GetOutput());
+The Bilateral ﬁlter requires two parameters. First, we must specify the standard deviation σ to be
+used for the Gaussian kernel on image intensities. Second, the set of σs to be used along each
+dimension in the space domain. This second parameter is supplied as an array of float or double
+values. The array dimension matches the image dimension. This mechanism makes it possible to
+enforce more coherence along some directions. For example, more smoothing can be done along
+the X direction than along the Y direction.
+In the following code example, the σ values are taken from the command line. Note the use of
+ImageType::ImageDimension to get access to the image dimension at compile time.
+const unsigned int Dimension = InputImageType::ImageDimension;
+double domainSigmas[Dimension];
+for (double & domainSigma : domainSigmas)
+{
+domainSigma = std::stod(argv[3]);
+}
+const double rangeSigma = std::stod(argv[4]);
+The ﬁlter parameters are set with the methods SetRangeSigma() and SetDomainSigma().
+filter->SetDomainSigma(domainSigmas);
+filter->SetRangeSigma(rangeSigma);
+The output of the ﬁlter is connected here to an intensity rescaler ﬁlter and then to a writer. Invoking
+Update() on the writer triggers the execution of both ﬁlters.
+
+=== page 567 ===
+124 Chapter 2. Filtering
+Figure 2.29: Effect of the BilateralImageFilter on a slice from a MRI proton density image of the brain.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+Figure 2.29 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. In this
+example the ﬁlter was run with a range σ of 5.0 and a domain σ of 6.0. The ﬁgure shows how
+homogeneous regions are smoothed and edges are preserved.
+The following classes provide similar functionality:
+• itk::GradientAnisotropicDiffusionImageFilter
+• itk::CurvatureAnisotropicDiffusionImageFilter
+• itk::CurvatureFlowImageFilter
+2.7.4 Edge Preserving Smoothing in Vector Images
+Anisotropic diffusion can also be applied to images whose pixels are vectors. In this case the dif-
+fusion is computed independently for each vector component. The following classes implement
+versions of anisotropic diffusion on vector images.
+
+=== page 568 ===
+2.7. Smoothing Filters 125
+Vector Gradient Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+VectorGradientAnisotropicDiffusionImageFilter.cxx.
+The itk::VectorGradientAnisotropicDiffusionImageFilter implements an N-dimensional
+version of the classic Perona-Malik anisotropic diffusion equation for vector-valued images. Typi-
+cally in vector-valued diffusion, vector components are diffused independently of one another using
+a conductance term that is linked across the components. The diffusion equation was illustrated in
+2.7.3.
+This ﬁlter is designed to process images of itk::Vector type. The code relies on various type
+alias and overloaded operators deﬁned in itk::Vector. It is perfectly reasonable, however, to
+apply this ﬁlter to images of other, user-deﬁned types as long as the appropriate type alias and
+operator overloads are in place. As a general rule, follow the example of itk::Vector in deﬁning
+your data types.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkVectorGradientAnisotropicDiffusionImageFilter.h"
+Types should be selected based on required pixel type for the input and output images. The image
+types are deﬁned using the pixel type and the dimension.
+using InputPixelType = float;
+using VectorPixelType = itk::CovariantVector<float, 2>;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using VectorImageType = itk::Image<VectorPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types. The ﬁlter
+object is created by the New() method.
+using FilterType =
+itk::VectorGradientAnisotropicDiffusionImageFilter<VectorImageType,
+VectorImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source and its data is passed through a gradient ﬁlter in order to generate an image of vectors.
+gradient->SetInput(reader->GetOutput());
+filter->SetInput(gradient->GetOutput());
+This ﬁlter requires two parameters: the number of iterations to be performed and the time step
+used in the computation of the level set evolution. These parameters are set using the methods
+
+=== page 569 ===
+126 Chapter 2. Filtering
+Figure 2.30: Effect of the VectorGradientAnisotropicDiffusionImageFilter on the X component of the gradient
+from a MRI proton density brain image.
+SetNumberOfIterations() and SetTimeStep() respectively. The ﬁlter can be executed by in-
+voking Update().
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(1.0);
+filter->Update();
+Typical values for the time step are 0.125 in 2D images and 0.0625 in 3D images. The number of
+iterations can be usually around 5, however more iterations will result in further smoothing and will
+linearly increase the computing time.
+Figure 2.30 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. The images
+show the X component of the gradient before (left) and after (right) the application of the ﬁlter. In
+this example the ﬁlter was run with a time step of 0.25, and 5 iterations.
+Vector Curvature Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+VectorCurvatureAnisotropicDiffusionImageFilter.cxx.
+The itk::VectorCurvatureAnisotropicDiffusionImageFilter performs anisotropic diffu-
+
+=== page 570 ===
+2.7. Smoothing Filters 127
+sion on a vector image using a modiﬁed curvature diffusion equation (MCDE). The MCDE is the
+same described in 2.7.3.
+Typically in vector-valued diffusion, vector components are diffused independently of one another
+using a conductance term that is linked across the components.
+This ﬁlter is designed to process images of itk::Vector type. The code relies on various type
+alias and overloaded operators deﬁned in itk::Vector. It is perfectly reasonable, however, to
+apply this ﬁlter to images of other, user-deﬁned types as long as the appropriate type alias and
+operator overloads are in place. As a general rule, follow the example of the itk::Vector class in
+deﬁning your data types.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkVectorCurvatureAnisotropicDiffusionImageFilter.h"
+Types should be selected based on required pixel type for the input and output images. The image
+types are deﬁned using the pixel type and the dimension.
+using InputPixelType = float;
+using VectorPixelType = itk::CovariantVector<float, 2>;
+using InputImageType = itk::Image<InputPixelType, 2>;
+using VectorImageType = itk::Image<VectorPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types. The ﬁlter
+object is created by the New() method.
+using FilterType =
+itk::VectorCurvatureAnisotropicDiffusionImageFilter<VectorImageType,
+VectorImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source and its data is passed through a gradient ﬁlter in order to generate an image of vectors.
+gradient->SetInput(reader->GetOutput());
+filter->SetInput(gradient->GetOutput());
+This ﬁlter requires two parameters: the number of iterations to be performed and the time step
+used in the computation of the level set evolution. These parameters are set using the methods
+SetNumberOfIterations() and SetTimeStep() respectively. The ﬁlter can be executed by in-
+voking Update().
+
+=== page 571 ===
+128 Chapter 2. Filtering
+Figure 2.31: Effect of the VectorCurvatureAnisotropicDiffusionImageFilter on the X component of the gradient
+from a MRI proton density brain image.
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(1.0);
+filter->Update();
+Typical values for the time step are 0.125 in 2D images and 0.0625 in 3D images. The number of
+iterations can be usually around 5, however more iterations will result in further smoothing and will
+increase the computing time linearly.
+Figure 2.31 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. The images
+show the X component of the gradient before (left) and after (right) the application of the ﬁlter. In
+this example the ﬁlter was run with a time step of 0.25, and 5 iterations.
+2.7.5 Edge Preserving Smoothing in Color Images
+Gradient Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+RGBGradientAnisotropicDiffusionImageFilter.cxx.
+The vector anisotropic diffusion approach applies to color images equally well. As in the vector
+
+=== page 572 ===
+2.7. Smoothing Filters 129
+case, each RGB component is diffused independently. The following example illustrates the use of
+the Vector curvature anisotropic diffusion ﬁlter on an image with itk::RGBPixel type.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkVectorGradientAnisotropicDiffusionImageFilter.h"
+Also the headers for Image and RGBPixel type are required.
+#include "itkRGBPixel.h"
+#include "itkImage.h"
+It is desirable to perform the computation on the RGB image using float representation. However
+for input and output purposes unsigned char RGB components are commonly used. It is nec-
+essary to cast the type of color components along the pipeline before writing them to a ﬁle. The
+itk::CastImageFilter is used to achieve this goal.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkCastImageFilter.h"
+The image type is deﬁned using the pixel type and the dimension.
+using InputPixelType = itk::RGBPixel<float>;
+using InputImageType = itk::Image<InputPixelType, 2>;
+The ﬁlter type is now instantiated and a ﬁlter object is created by the New() method.
+using FilterType =
+itk::VectorGradientAnisotropicDiffusionImageFilter<InputImageType,
+InputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+filter->SetInput(reader->GetOutput());
+This ﬁlter requires two parameters: the number of iterations to be performed and the time step
+used in the computation of the level set evolution. These parameters are set using the methods
+
+=== page 573 ===
+130 Chapter 2. Filtering
+SetNumberOfIterations() and SetTimeStep() respectively. The ﬁlter can be executed by in-
+voking Update().
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(1.0);
+filter->Update();
+The ﬁlter output is now cast to unsigned char RGB components by using the
+itk::CastImageFilter.
+using WritePixelType = itk::RGBPixel<unsigned char>;
+using WriteImageType = itk::Image<WritePixelType, 2>;
+using CasterType = itk::CastImageFilter<InputImageType, WriteImageType>;
+auto caster = CasterType::New();
+Finally, the writer type can be instantiated. One writer is created and connected to the output of the
+cast ﬁlter.
+using WriterType = itk::ImageFileWriter<WriteImageType>;
+auto writer = WriterType::New();
+caster->SetInput(filter->GetOutput());
+writer->SetInput(caster->GetOutput());
+writer->SetFileName(argv[2]);
+writer->Update();
+Figure 2.32 illustrates the effect of this ﬁlter on a RGB image from a cryogenic section of the Visible
+Woman data set. In this example the ﬁlter was run with a time step of 0.125, and 20 iterations. The
+input image has 570 × 670 pixels and the processing took 4 minutes on a Pentium 4 2GHz.
+Curvature Anisotropic Diffusion
+The source code for this section can be found in the ﬁle
+RGBCurvatureAnisotropicDiffusionImageFilter.cxx.
+The vector anisotropic diffusion approach can be applied equally well to color images. As in the
+vector case, each RGB component is diffused independently. The following example illustrates
+the use of the itk::VectorCurvatureAnisotropicDiffusionImageFilter on an image with
+itk::RGBPixel type.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkVectorCurvatureAnisotropicDiffusionImageFilter.h"
+Also the headers for Image and RGBPixel type are required.
+
+=== page 574 ===
+2.7. Smoothing Filters 131
+Figure 2.32: Effect of the VectorGradientAnisotropicDiffusionImageFilter on a RGB image from a cryogenic
+section of the Visible Woman data set.
+#include "itkRGBPixel.h"
+#include "itkImage.h"
+It is desirable to perform the computation on the RGB image using float representation. How-
+ever for input and output purposes unsigned char RGB components are commonly used. It is
+necessary to cast the type of color components in the pipeline before writing them to a ﬁle. The
+itk::CastImageFilter is used to achieve this goal.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkCastImageFilter.h"
+The image type is deﬁned using the pixel type and the dimension.
+using InputPixelType = itk::RGBPixel<float>;
+using InputImageType = itk::Image<InputPixelType, 2>;
+The ﬁlter type is now instantiated and a ﬁlter object is created by the New() method.
+using FilterType =
+itk::VectorCurvatureAnisotropicDiffusionImageFilter<InputImageType,
+
+=== page 575 ===
+132 Chapter 2. Filtering
+InputImageType>;
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+a source.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+filter->SetInput(reader->GetOutput());
+This ﬁlter requires two parameters: the number of iterations to be performed and the time step
+used in the computation of the level set evolution. These parameters are set using the methods
+SetNumberOfIterations() and SetTimeStep() respectively. The ﬁlter can be executed by in-
+voking Update().
+filter->SetNumberOfIterations(numberOfIterations);
+filter->SetTimeStep(timeStep);
+filter->SetConductanceParameter(1.0);
+filter->Update();
+The ﬁlter output is now cast to unsigned char RGB components by using the
+itk::CastImageFilter.
+using WritePixelType = itk::RGBPixel<unsigned char>;
+using WriteImageType = itk::Image<WritePixelType, 2>;
+using CasterType = itk::CastImageFilter<InputImageType, WriteImageType>;
+auto caster = CasterType::New();
+Finally, the writer type can be instantiated. One writer is created and connected to the output of the
+cast ﬁlter.
+using WriterType = itk::ImageFileWriter<WriteImageType>;
+auto writer = WriterType::New();
+caster->SetInput(filter->GetOutput());
+writer->SetInput(caster->GetOutput());
+writer->SetFileName(argv[2]);
+writer->Update();
+Figure 2.33 illustrates the effect of this ﬁlter on a RGB image from a cryogenic section of the Visible
+Woman data set. In this example the ﬁlter was run with a time step of 0.125, and 20 iterations. The
+input image has 570 × 670 pixels and the processing took 4 minutes on a Pentium 4 at 2GHz.
+Figure 2.34 compares the effect of the gradient and curvature anisotropic diffusion ﬁlters on a small
+region of the same cryogenic slice used in Figure 2.33. The region used in this ﬁgure is only 127 ×
+162 pixels and took 14 seconds to compute on the same platform.
+
+=== page 576 ===
+2.7. Smoothing Filters 133
+Figure 2.33: Effect of the VectorCurvatureAnisotropicDiffusionImageFilter on a RGB image from a cryogenic
+section of the Visible Woman data set.
+Figure 2.34: Comparison between the gradient (center) and curvature (right) Anisotropic Diffusion ﬁlters. Orig-
+inal image at left.
