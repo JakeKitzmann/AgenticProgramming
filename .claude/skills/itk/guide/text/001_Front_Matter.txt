@@ -1,0 +1,525 @@
+
+=== page 1 ===
+The ITK Software Guide
+The Insight Toolkit (ITK) is an open-source, cross-platform system for medical image 
+processing. It provides medical imaging researchers with an extensive suite of leading-
+edge algorithms for registering, segmenting, analyzing, and quantifying medical data. It 
+is used in thousands of research and commercial applications, from major labs to 
+individual innovators.
+This ITK Software Guide is the handbook for developing software with ITK. It is 
+divided into two companion books.
+The first book covers building and installation, general architecture and design, as well 
+as the process of contributing in the ITK community.
+The second book covers detailed design and functionality for reading and writing 
+images, filtering, registration, segmentation, and performing statistical analysis.
+NOTICE: This PDF is a concatenation of both Book 1 and Book 2 of the ITK Software 
+Guide into a single document. Additional documentation can be found at docs.itk.org.
+The ITK Software Guide
+Book 1: Introduction and Development Guidelines ……….Pages     2 - 417
+Book 2: Design and Functionality …………………………Pages 418 - 989
+
+
+=== page 2 ===
+The ITK Software Guide
+Book 1: Introduction and Development
+Guidelines
+Fourth Edition
+Updated for ITK version 5.4.0
+Hans J. Johnson, Matthew M. McCormick, Luis Ib´a˜nez,
+and the Insight Software Consortium
+May 21, 2024
+https://itk.org
+https://discourse.itk.org/
+
+=== page 3 ===
+
+
+=== page 4 ===
+The purpose of computing is Insight, not numbers.
+Richard Hamming
+
+=== page 5 ===
+
+
+=== page 6 ===
+ABSTRACT
+The National Library of Medicine Insight Segmentation and Registration Toolkit, shortened as the
+Insight Toolkit (ITK), is an open-source software toolkit for performing registration and segmenta-
+tion. Segmentation is the process of identifying and classifying data found in a digitally sampled
+representation. Typically the sampled representation is an image acquired from such medical instru-
+mentation as CT or MRI scanners. Registration is the task of aligning or developing correspondences
+between data. For example, in the medical environment, a CT scan may be aligned with a MRI scan
+in order to combine the information contained in both.
+ITK is a cross-platform software. It uses a build environment known as CMake to manage platform-
+speciﬁc project generation and compilation process in a platform-independent way. ITK is imple-
+mented in C++. ITK’s implementation style employs generic programming, which involves the
+use of templates to generate, at compile-time, code that can be applied generically to any class or
+data-type that supports the operations used by the template. The use of C++ templating means that
+the code is highly efﬁcient and many issues are discovered at compile-time, rather than at run-time
+during program execution. It also means that many of ITK’s algorithms can be applied to arbitrary
+spatial dimensions and pixel types.
+An automated wrapping system integrated with ITK generates an interface between C++ and a high-
+level programming language Python. This enables rapid prototyping and faster exploration of ideas
+by shortening the edit-compile-execute cycle. In addition to automated wrapping, the SimpleITK
+project provides a streamlined interface to ITK that is available for C++, Python, Java, CSharp, R,
+Tcl and Ruby.
+Developers from around the world can use, debug, maintain, and extend the software because ITK
+is an open-source project. ITK uses a model of software development known as Extreme Program-
+ming. Extreme Programming collapses the usual software development methodology into a simulta-
+neous iterative process of design-implement-test-release. The key features of Extreme Programming
+are communication and testing. Communication among the members of the ITK community is what
+helps manage the rapid evolution of the software. Testing is what keeps the software stable. An
+extensive testing process supported by the system known as CDash measures the quality of ITK
+
+=== page 7 ===
+code on a daily basis. The ITK Testing Dashboard is updated continuously, reﬂecting the quality of
+the code at any moment.
+The most recent version of this document is available online at
+https://itk.org/ItkSoftwareGuide.pdf. This book is a guide for developing software
+with ITK; it is the ﬁrst of two companion books. This book covers building and installation, general
+architecture and design, as well as the process of contributing in the ITK community. The second
+book covers detailed design and functionality for reading and writing images, ﬁltering, registration,
+segmentation, and performing statistical analysis.
+
+=== page 8 ===
+CONTRIBUTORS
+The Insight Toolkit (ITK) has been created by the efforts of many talented individuals and presti-
+gious organizations. It is also due in great part to the vision of the program established by Dr. Terry
+Yoo and Dr. Michael Ackerman at the National Library of Medicine.
+This book lists a few of these contributors in the following paragraphs. Not all developers of ITK are
+credited here, so please visit the Web pages at https://itk.org/ITK/project/parti.html for the names of
+additional contributors, as well as checking the GIT source logs for code contributions.
+The following is a brief description of the contributors to this software guide and their contributions.
+Luis Ib´a˜nez is principal author of this text. He assisted in the design and layout of the text, im-
+plemented the bulk of the LATEX and CMake build process, and was responsible for the bulk of the
+content. He also developed most of the example code found in the Insight/Examples directory.
+Will Schroeder helped design and establish the organization of this text and the Insight/Examples
+directory. He is principal content editor, and has authored several chapters.
+Lydia Ng authored the description for the registration framework and its components, the section
+on the multiresolution framework, and the section on deformable registration methods. She also
+edited the section on the resampling image ﬁlter and the sections on various level set segmentation
+algorithms.
+Joshua Cates authored the iterators chapter and the text and examples describing watershed seg-
+mentation. He also co-authored the level-set segmentation material.
+Jisung Kim authored the chapter on the statistics framework.
+Julien Jomier contributed the chapter on spatial objects and examples on model-based registration
+using spatial objects.
+Karthik Krishnan reconﬁgured the process for automatically generating images from all the exam-
+ples. Added a large number of new examples and updated the Filtering and Segmentation chapters
+
+=== page 9 ===
+vi
+for the second edition.
+Stephen Aylward contributed material describing spatial objects and their application.
+Tessa Sundaram contributed the section on deformable registration using the ﬁnite element method.
+Mark Foskey contributed the examples on the itk::AutomaticTopologyMeshSource class.
+Mathieu Malaterre contributed the entire section on the description and use of DICOM readers and
+writers based on the GDCM library. He also contributed an example on the use of the VTKImageIO
+class.
+Gavin Baker contributed the section on how to write composite ﬁlters. Also known as minipipeline
+ﬁlters.
+Since the software guide is generated in part from the ITK source code itself, many ITK developers
+have been involved in updating and extending the ITK documentation. These include David Doria,
+Bradley Lowekamp, Mark Foskey, Ga¨etan Lehmann, Andreas Schuh, Tom Vercauteren, Cory
+Quammen, Daniel Blezek, Paul Hughett, Matthew McCormick, Josh Cates, Arnaud Gelas,
+Jim Miller, Brad King, Gabe Hart, Hans Johnson.
+Hans Johnson, Kent Williams, Constantine Zakkaroff, Xiaoxiao Liu, Ali Ghayoor, and
+Matthew McCormick updated the documentation for the initial ITK Version 4 release.
+Luis Ib´a˜nez and S´ebastien Barr´e designed the original Book 1 cover. Xiaoxiao Liu, Bill
+Lorensen, Luis Ib´a˜nez, and Matthew McCormick created the 3D printed anatomical objects that
+were photographed by S´ebastien Barr´e for the Book 2 cover. Steve Jordan designed the layout of
+the covers.
+
+=== page 10 ===
+CONTENTS
+I Introduction 1
+1 Welcome 3
+1.1 Organization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+1.2 How to Learn ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+1.3 Software Organization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+1.4 The Insight Community and Support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+1.5 A Brief History of ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+2 Conﬁguring and Building ITK 9
+2.1 Obtaining the Software . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+2.1.1 Downloading Packaged Releases . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+2.1.2 Downloading From Git . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+2.1.3 Data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+2.2 Using CMake for Conﬁguring and Building ITK . . . . . . . . . . . . . . . . . . . . . . . . 11
+2.2.1 Preparing CMake . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+2.2.2 Conﬁguring ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+2.2.3 Advanced Module Conﬁguration . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+2.2.4 Static and Shared Libraries . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+2.2.5 Compiling ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+2.2.6 Installing ITK on Your System . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+
+=== page 11 ===
+viii CONTENTS
+2.3 Cross compiling ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+2.4 Getting Started With ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+2.5 Using ITK as an External Library . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+2.5.1 Hello World! . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+II Architecture 23
+3 System Overview 25
+3.1 System Organization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+3.2 Essential System Concepts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 26
+3.2.1 Generic Programming . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 26
+3.2.2 Include Files and Class Deﬁnitions . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+3.2.3 Object Factories . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+3.2.4 Smart Pointers and Memory Management . . . . . . . . . . . . . . . . . . . . . . . 28
+3.2.5 Error Handling and Exceptions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+3.2.6 Event Handling . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 30
+3.2.7 Multi-Threading . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+3.3 Numerics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+3.4 Data Representation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 34
+3.5 Data Processing Pipeline . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+3.6 Spatial Objects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 36
+3.7 Wrapping . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 37
+3.7.1 Python Setup . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Install Stable Python Packages . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Install Latest Python Packages . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Build Python Packages from Source . . . . . . . . . . . . . . . . . . . . . . . . . . . 40
+4 Data Representation 41
+4.1 Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 41
+4.1.1 Creating an Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 41
+4.1.2 Reading an Image from a File . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 43
+4.1.3 Accessing Pixel Data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 44
+
+=== page 12 ===
+CONTENTS ix
+4.1.4 Deﬁning Origin and Spacing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 45
+4.1.5 RGB Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 51
+4.1.6 Vector Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 53
+4.1.7 Importing Image Data from a Buffer . . . . . . . . . . . . . . . . . . . . . . . . . . 54
+4.2 PointSet . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 57
+4.2.1 Creating a PointSet . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 57
+4.2.2 Getting Access to Points . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 59
+4.2.3 Getting Access to Data in Points . . . . . . . . . . . . . . . . . . . . . . . . . . . . 62
+4.2.4 RGB as Pixel Type . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 64
+4.2.5 Vectors as Pixel Type . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 66
+4.2.6 Normals as Pixel Type . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 68
+4.3 Mesh . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 70
+4.3.1 Creating a Mesh . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 70
+4.3.2 Inserting Cells . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 72
+4.3.3 Managing Data in Cells . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 76
+4.3.4 Customizing the Mesh . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 78
+4.3.5 Topology and the K-Complex . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 81
+4.3.6 Representing a PolyLine . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 88
+4.3.7 Simplifying Mesh Creation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 91
+4.3.8 Iterating Through Cells . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 94
+4.3.9 Visiting Cells . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 96
+4.3.10 More on Visiting Cells . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 98
+4.4 Path . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 102
+4.4.1 Creating a PolyLineParametricPath . . . . . . . . . . . . . . . . . . . . . . . . . . . 102
+5 Spatial Objects 105
+5.1 Introduction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 105
+5.2 Hierarchy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 106
+5.3 Transformations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 108
+5.4 Types of Spatial Objects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 113
+5.4.1 ArrowSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 113
+5.4.2 BlobSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 114
+
+=== page 13 ===
+x CONTENTS
+5.4.3 EllipseSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 115
+5.4.4 GaussianSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 117
+5.4.5 GroupSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 118
+5.4.6 ImageSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 121
+5.4.7 ImageMaskSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 123
+5.4.8 LandmarkSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 124
+5.4.9 LineSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 126
+5.4.10 MeshSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 127
+5.4.11 SurfaceSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 130
+5.4.12 TubeSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 132
+5.4.13 DTITubeSpatialObject . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 134
+5.5 Read/Write SpatialObjects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 137
+5.6 Statistics Computation via SpatialObjects . . . . . . . . . . . . . . . . . . . . . . . . . . . . 138
+6 Iterators 141
+6.1 Introduction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 141
+6.2 Programming Interface . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 142
+6.2.1 Creating Iterators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 142
+6.2.2 Moving Iterators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 142
+6.2.3 Accessing Data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 144
+6.2.4 Iteration Loops . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 145
+6.3 Image Iterators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 146
+6.3.1 ImageRegionIterator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 146
+6.3.2 ImageRegionIteratorWithIndex . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 148
+6.3.3 ImageLinearIteratorWithIndex . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 151
+6.3.4 ImageSliceIteratorWithIndex . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 154
+6.3.5 ImageRandomConstIteratorWithIndex . . . . . . . . . . . . . . . . . . . . . . . . . 158
+6.4 Neighborhood Iterators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 159
+6.4.1 NeighborhoodIterator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 164
+Basic neighborhood techniques: edge detection . . . . . . . . . . . . . . . . . . . . . 164
+Convolution ﬁltering: Sobel operator . . . . . . . . . . . . . . . . . . . . . . . . . . 167
+Optimizing iteration speed . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 169
+
+=== page 14 ===
+CONTENTS xi
+Separable convolution: Gaussian ﬁltering . . . . . . . . . . . . . . . . . . . . . . . . 170
+Slicing the neighborhood . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 172
+Random access iteration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 173
+6.4.2 ShapedNeighborhoodIterator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 175
+Shaped neighborhoods: morphological operations . . . . . . . . . . . . . . . . . . . . 176
+7 Image Adaptors 181
+7.1 Image Casting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 181
+7.2 Adapting RGB Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 183
+7.3 Adapting Vector Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 186
+7.4 Adaptors for Simple Computation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 188
+7.5 Adaptors and Writers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 190
+III Development Guidelines 193
+8 How To Write A Filter 195
+8.1 Terminology . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 195
+8.2 Overview of Filter Creation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 196
+8.3 Streaming Large Data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 197
+8.3.1 Overview of Pipeline Execution . . . . . . . . . . . . . . . . . . . . . . . . . . . . 197
+8.3.2 Details of Pipeline Execution . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 199
+UpdateOutputInformation() . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 199
+PropagateRequestedRegion() . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 200
+UpdateOutputData() . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 201
+8.4 Threaded Filter Execution . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 201
+8.5 Filter Conventions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 202
+8.5.1 Optional . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 203
+8.5.2 Useful Macros . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 203
+8.6 How To Write A Composite Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 204
+8.6.1 Implementing a Composite Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . 204
+8.6.2 A Simple Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 205
+
+=== page 15 ===
+xii CONTENTS
+9 How To Create A Module 209
+9.1 Name and dependencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 209
+9.1.1 CMakeLists.txt . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 210
+9.1.2 itk-module.cmake . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 211
+9.2 Headers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 212
+9.3 Libraries . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 213
+9.4 Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 213
+9.5 Wrapping . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 216
+9.5.1 CMakeLists.txt . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 217
+9.5.2 Class wrap ﬁles . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 217
+Wrapping Variables . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 219
+Wrapping Enumerations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 220
+Wrapping Macros . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 220
+Wrapping Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 226
+9.5.3 Debugging Strategies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 226
+Swig Python Architecture . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 226
+Python Runtime Tracing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 227
+C++ Runtime Tracing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 227
+9.6 Third-Party Dependencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 231
+9.6.1 itk-module-init.cmake . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 231
+9.6.2 CMakeList.txt . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 231
+9.7 Contributing with a Remote Module . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 233
+9.7.1 Policy for Adding and Removing Remote Modules . . . . . . . . . . . . . . . . . . 233
+9.7.2 Procedure for Adding a Remote Module . . . . . . . . . . . . . . . . . . . . . . . . 234
+10 Software Process 235
+10.1 Git Source Code Repository . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 235
+10.2 CDash Regression Testing System . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 236
+10.2.1 Developing tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 238
+10.3 Working The Process . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 238
+10.4 The Effectiveness of the Process . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 239
+
+=== page 16 ===
+CONTENTS xiii
+Appendices 241
+A Licenses 243
+A.1 Insight Toolkit License . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 243
+A.2 Third Party Licenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 248
+A.2.1 DICOM Parser . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 248
+A.2.2 Double Conversion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 249
+A.2.3 Expat . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 249
+A.2.4 GDCM . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 250
+A.2.5 GIFTI . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 251
+A.2.6 HDF5 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 251
+A.2.7 JPEG . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 254
+A.2.8 KWSys . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 255
+A.2.9 MetaIO . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 256
+A.2.10 Netlib’s SLATEC . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 258
+A.2.11 NIFTI . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 258
+A.2.12 NrrdIO . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 259
+A.2.13 OpenJPEG . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 262
+A.2.14 PNG . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+A.2.15 TIFF . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+A.2.16 VNL . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+A.2.17 ZLIB . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 264
+B ITK Git Workﬂow 267
+B.1 Git Setup . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 267
+B.1.1 Windows . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 267
+Git for Windows . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 267
+Cygwin . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+B.1.2 macOS . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+Xcode 4 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+OS X Installer . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+MacPorts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+
+=== page 17 ===
+xiv CONTENTS
+B.1.3 Linux . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 269
+B.2 Workﬂow . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 269
+B.2.1 A Primer . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 269
+B.2.2 A Topic . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 270
+Motivation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 270
+Design . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 270
+Notation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+Published Branches . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+Development . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 272
+Discussion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 282
+Troubleshooting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 285
+Conﬂicts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 294
+B.2.3 Publish . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 302
+Push Access . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 302
+Patches . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 304
+B.2.4 Hooks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 306
+Setup . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 306
+Local . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 307
+Server . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 309
+B.2.5 TipsAndTricks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 309
+Editor support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 309
+Shell Customization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 310
+C Coding Style Guide 311
+C.1 Purpose . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 311
+C.2 Overview . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 311
+C.3 System Overview & Philosophy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 313
+C.3.1 Clang Style . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 313
+C.3.2 Kitware Style . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 314
+C.3.3 Implementation Language . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 314
+C.3.4 Constants . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 314
+C.3.5 Generic Programming and the STL . . . . . . . . . . . . . . . . . . . . . . . . . . . 315
+
+=== page 18 ===
+CONTENTS xv
+C.3.6 Portability . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 315
+C.3.7 Multi-Layer Architecture . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 315
+C.3.8 CMake Build Environment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 316
+C.3.9 Doxygen Documentation System . . . . . . . . . . . . . . . . . . . . . . . . . . . . 316
+C.3.10 vnl Math Library . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 316
+C.3.11 Reference Counting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 316
+C.4 Copyright . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 317
+C.5 Citations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 317
+C.6 Naming Conventions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 319
+C.6.1 ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 319
+C.6.2 Naming Namespaces . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 320
+C.6.3 Naming Classes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 320
+C.6.4 Naming Files . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 322
+Naming Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 323
+C.6.5 Examples . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 324
+C.6.6 Naming Methods and Functions . . . . . . . . . . . . . . . . . . . . . . . . . . . . 324
+C.6.7 Naming Class Data Members . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 325
+C.6.8 Naming Enumerations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 325
+C.6.9 Naming Local Variables . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 327
+Temporary Variable Naming . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 327
+Variable Initialization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 328
+Control Statement Variable Naming . . . . . . . . . . . . . . . . . . . . . . . . . . . 329
+Variable Scope . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 329
+C.6.10 Naming Template Parameters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 330
+C.6.11 Naming Typedefs . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 331
+C.6.12 Naming Constants . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 332
+C.6.13 Using Operators to Pointers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 332
+C.6.14 Using Operators to Arrays . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 332
+C.6.15 Using Underscores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 333
+C.6.16 Include Guards . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 333
+C.6.17 Preprocessor Directives . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 333
+
+=== page 19 ===
+xvi CONTENTS
+C.6.18 Header Includes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 334
+C.6.19 Const Correctness . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 334
+C.6.20 Integer Type Speciﬁers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 335
+C.7 Namespaces . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 335
+C.8 Aliasing Template Parameter Typenames . . . . . . . . . . . . . . . . . . . . . . . . . . . . 336
+C.9 Pipelines . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 336
+C.10 The auto Keyword . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 337
+C.11 Initialization and Assignment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 338
+C.12 Accessing Members . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 339
+C.13 Code Layout and Indentation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 340
+C.13.1 General Layout . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 340
+C.13.2 Class Layout . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 341
+C.13.3 Method Deﬁnition . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 345
+C.13.4 Use of Braces . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 345
+Braces in Control Sequences . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 345
+Braces in Arrays . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 346
+C.13.5 Indentation and Tabs . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 347
+C.13.6 White Spaces . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 348
+C.13.7 Grouping . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 350
+Conditional Expressions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 350
+Assignments . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 350
+Return Statements . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 351
+C.13.8 Alignment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 352
+C.13.9 Line Splitting Policy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 355
+C.13.10 Empty Lines . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 356
+C.13.11 New Line Character . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 362
+C.13.12 End Of File Character . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 362
+C.14 Increment/decrement Operators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 362
+C.15 Trailing Return Types . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 363
+C.16 Empty Arguments in Methods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 363
+C.17 Ternary Operator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 364
+
+=== page 20 ===
+CONTENTS xvii
+C.18 Using Standard Macros . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 365
+C.19 Exception Handling . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 368
+C.19.1 Errors in Pipelines . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 370
+C.20 Messages . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 371
+C.20.1 Messages in Macros . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 371
+C.20.2 Messages in Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 371
+C.21 Concept Checking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 373
+C.22 Printing Variables . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 373
+C.23 Checking for Null . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 374
+C.24 Writing Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 374
+C.24.1 Code Layout in Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 374
+C.24.2 Regressions in Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 375
+C.24.3 Arguments in Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 377
+C.24.4 Testing Enumeration Streaming . . . . . . . . . . . . . . . . . . . . . . . . . . . . 378
+C.24.5 Test Return Value . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 378
+C.25 Writing Examples . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 379
+C.26 Doxygen Documentation System . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 379
+C.26.1 General Principles . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 380
+C.26.2 Documenting Classes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 380
+C.26.3 Documenting Methods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 381
+C.26.4 Documenting Data Members . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 382
+C.26.5 Documenting Macros . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 382
+C.26.6 Documenting Tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 383
+C.27 CMake Style . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 384
+C.28 Documentation Style . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 384
+
+=== page 21 ===
+
+
+=== page 22 ===
+LIST OF FIGURES
+2.1 CMake user interface . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13
+2.2 ITK Group Conﬁguration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+2.3 Default ITK Conﬁguration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+4.1 ITK Image Geometrical Concepts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 46
+4.2 PointSet with Vectors as PixelType . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 66
+6.1 ITK image iteration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 143
+6.2 Copying an image subregion using ImageRegionIterator . . . . . . . . . . . . . . . . . . . . 149
+6.3 Using the ImageRegionIteratorWithIndex . . . . . . . . . . . . . . . . . . . . . . . . . . . . 150
+6.4 Maximum intensity projection using ImageSliceIteratorWithIndex . . . . . . . . . . . . . . . 157
+6.5 Neighborhood iterator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 160
+6.6 Some possible neighborhood iterator shapes . . . . . . . . . . . . . . . . . . . . . . . . . . . 161
+6.7 Sobel edge detection results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 167
+6.8 Gaussian blurring by convolution ﬁltering . . . . . . . . . . . . . . . . . . . . . . . . . . . . 172
+6.9 Finding local minima . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 175
+6.10 Binary image morphology . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 179
+7.1 ImageAdaptor concept . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 182
+7.2 Image Adaptor to RGB Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 186
+7.3 Image Adaptor to Vector Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 189
+
+=== page 23 ===
+xx List of Figures
+7.4 Image Adaptor for performing computations . . . . . . . . . . . . . . . . . . . . . . . . . . . 191
+8.1 Relationship between DataObjects and ProcessObjects . . . . . . . . . . . . . . . . . . . . . 196
+8.2 The Data Pipeline . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 198
+8.3 Sequence of the Data Pipeline updating mechanism . . . . . . . . . . . . . . . . . . . . . . . 199
+8.4 Composite Filter Concept . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 204
+8.5 Composite Filter Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 205
+10.1 CDash Quality Dashboard . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 237
+
+=== page 24 ===
+LIST OF TABLES
+6.1 ImageRandomConstIteratorWithIndex usage . . . . . . . . . . . . . . . . . . . . . . . . . . . 159
+9.1 Wrapping Conﬁguration Variables . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 218
+9.2 Wrapping CMake Mangling Variables for PODs . . . . . . . . . . . . . . . . . . . . . . . . . 221
+9.3 Wrapping CMake Mangling Variables for other ITK pixel types. . . . . . . . . . . . . . . . . 222
+9.4 Wrapping CMake Mangling Variables for Basic ITK types. . . . . . . . . . . . . . . . . . . . 223
+B.1 Git DAG notation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+
+=== page 25 ===

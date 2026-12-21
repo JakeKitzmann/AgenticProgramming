@@ -1,0 +1,149 @@
+---
+spec: itk-skill
+phase: requirements
+status: approved
+approved: 2026-12-21
+---
+
+# Requirements — ITK skill
+
+## Overview
+When writing image analysis or processing code, Claude tends to reach for whatever library is convenient (NumPy, scikit-image, OpenCV, SciPy), which leads to inconsistent, hard-to-validate code that isn't spatially aware. This skill makes **ITK the first line** for all image work, with established libraries such as ANTs and MONAI second and hand-coding a last resort that needs specific approval. Claude's job is to **wire together existing filters**, not to design or re-implement algorithms. Every piece of image-processing work starts with spec-driven development (`/spec`). Every ITK pipeline, meaning a chain of existing ITK filters, is packaged as a **C++ ITK composite filter** in an ITK module, **wrapped for Python** with ITK's wrapping system so they load as `itk.<FilterName>`, and **used from Python** through that wrapping. The Python side is small, plain `.py` scripts that run the algorithm and show the results, each with a companion `.md` that documents it and records its real outputs. Each project's environment is managed with **Pixi**, and a `requirements.txt` records the software versions. The ITK Software Guide in this repo is the reference Claude consults. The skill is for the user (a researcher doing image analysis) working in Claude Code.
+
+## User stories & acceptance criteria
+
+### Story 1 — ITK first, hand-coding last
+As a researcher, I want Claude to build image pipelines by wiring together existing, validated implementations (ITK first, then established libraries such as ANTs and MONAI) and never by hand-coding algorithms those libraries already provide, so that my results rest on tested code and stay spatially correct (origin, spacing, direction).
+
+*Motivating incident:* in a previous project ICP was implemented by hand, although ITK provides it (point-set registration with `itk::EuclideanDistancePointMetric` and an optimizer; Software Guide "Registration › Point Set Registration"). This story exists to prevent that.
+
+- **R1.1** WHEN the user asks for code that reads, writes, processes, segments, registers, filters or measures images THE SYSTEM SHALL activate the ITK skill.
+- **R1.2** WHEN choosing how to implement an image operation THE SYSTEM SHALL follow this order and SHALL NOT move to a later tier until the earlier ones have been checked:
+  1. **ITK:** core ITK classes and filters, plus ITK remote modules (for example ITKElastix `itk-elastix` for registration, TubeTK for tubular structures, and other `itk-*` packages).
+  2. **Established libraries:** the eligible tier-2 list (R1.7), or another library that meets the qualification rule (R1.8). Every use requires manual approval (R1.4).
+  3. **Hand-coding (last resort):** writing the algorithm logic itself. This requires specific approval (R1.5).
+- **R1.3** WHEN checking a tier THE SYSTEM SHALL actually search it (the Software Guide index, ITK class and module names, and the library's API docs), not rely on memory. It SHALL record what it found, including near-matches, in the design document's "Library search" section.
+- **R1.4** WHEN THE SYSTEM proposes using a tier-2 library for any step (whether on the R1.7 list or qualifying under R1.8) THE SYSTEM SHALL get the user's **manual approval** for that specific use, in a separate question rather than as part of a gate approval. The question names the step, the library and function proposed, the ITK candidates that were considered, and why each falls short. Without that approval, THE SYSTEM SHALL NOT use the library. Being on the R1.7 list makes a library eligible, not pre-approved.
+- **R1.5** IF no ITK or tier-2 implementation covers a piece of the work THEN THE SYSTEM SHALL ask for **specific approval** to hand-code it, in a separate question rather than as part of a gate approval. The question names exactly what would be hand-coded, the candidates that were checked, and why none fits. Without that approval, THE SYSTEM SHALL NOT hand-code it.
+- **R1.6** THE SYSTEM SHALL act as an integrator: it wires together existing filters and library calls, and sets their parameters. It SHALL NOT design novel algorithms, and SHALL NOT re-implement standard ones (for example ICP, Otsu, region growing, demons, connected components) that exist in ITK, ANTs or MONAI.
+- **R1.7** The eligible tier-2 libraries are (each use still needs approval under R1.4):
+  - **Registration:** ANTs (ANTsPy), greedy (`picsl-greedy`).
+  - **Deep learning and segmentation:** MONAI, nnU-Net (inference with pretrained models), TotalSegmentator, TorchIO.
+  - **Neuroimaging:** NiBabel, DIPY, SynthSeg / SynthStrip, nilearn.
+  - **Geometry and measurement:** VTK / PyVista, Open3D (point clouds, used only after ITK point-set registration has been ruled out), PyRadiomics.
+  - **DICOM:** pydicom / highdicom (tags, DICOM SEG and SR). Plain DICOM image I/O stays in ITK.
+- **R1.8** A library that isn't on the R1.7 list qualifies as tier 2 only if it is (a) actively maintained, (b) widely used or peer-reviewed, (c) installable through Pixi (conda-forge or PyPI), and (d) keeps physical-space metadata or converts cleanly to and from ITK images. THE SYSTEM SHALL state how it meets each point in the R1.4 approval question and in the design's "Library search" section. A library that fails any point counts as hand-coding (R1.5).
+- **R1.9** THE SYSTEM SHALL NOT use array-only libraries (scikit-image, OpenCV, `scipy.ndimage` and similar) for image operations, because they drop spacing, origin and direction. Using them for non-image math on extracted values (for example statistics on a measurement table) is allowed.
+- **R1.10** THE SYSTEM SHALL use one ITK Python binding, the `itk` package. It SHALL NOT use SimpleITK directly in project code. Tier-2 libraries that use SimpleITK internally (for example PyRadiomics, TorchIO) are fine, with conversion at the boundary under R1.11.
+- **R1.11** WHEN image data moves between ITK and NumPy or a tier-2 library THE SYSTEM SHALL keep image metadata (origin, spacing, direction) intact, for example via `itk.image_view_from_array` plus copying the metadata, `itk.array_view_from_image`, or the library's own ITK conversion functions.
+
+### Story 2 — Always spec-driven
+As a researcher, I want all image-processing work to go through spec-driven development, so that requirements and design are agreed before code is written.
+
+- **R2.1** WHEN the ITK skill activates for new work THE SYSTEM SHALL run it through the skill's built-in spec-driven lifecycle (requirements → design → implementation, with gates). The lifecycle and the ITK rules are **one skill**, not a separate `/spec` skill.
+- **R2.2** WHEN writing the requirements for ITK work THE SYSTEM SHALL capture image-specific details: dimensions, pixel types, input/output formats, and physical-space assumptions.
+- **R2.3** WHEN writing the design for ITK work THE SYSTEM SHALL include a "Library search" section (R1.3) listing the ITK classes and remote modules considered, and any tier-2 library functions considered, with the chosen building block for each step of the pipeline. Any step that uses a tier-2 library SHALL reference its R1.4 approval, and any step marked for hand-coding SHALL reference its R1.5 approval.
+
+### Story 3 — ITK pipelines as C++ composite filters
+As a researcher, I want each ITK pipeline packaged in C++ as a proper ITK filter that wires existing ITK filters together, so that it is fast, pipeline-compatible and reusable.
+
+- **R3.1** WHEN the design calls for an image operation built from ITK (anything beyond I/O) THE SYSTEM SHALL implement it as a templated C++ composite filter that derives from the right ITK base (for example `itk::ImageToImageFilter`), following the guide's "How To Write A Filter" chapter.
+- **R3.2** THE SYSTEM SHALL put new filters in an ITK module created from the ITKModuleTemplate layout (`include/`, `src/` if needed, `test/`, `wrapping/`, `itk-module.cmake`, `CMakeLists.txt`). No `pyproject.toml` or other Python packaging files, following "How To Create A Module".
+- **R3.3** THE SYSTEM SHALL follow the ITK Coding Style Guide: naming, `itkNewMacro`, `itkSetMacro`/`itkGetMacro`, `PrintSelf`, and the `ITK_DISALLOW_COPY_AND_MOVE` macro.
+- **R3.4** THE SYSTEM SHALL write a C++ test for each filter, registered with CTest.
+- **R3.5** WHERE a hand-coded piece has been approved under R1.5 and its pixel work can run in parallel THE SYSTEM SHALL implement it with `DynamicThreadedGenerateData`. Filters without an approved hand-coded piece SHALL contain no custom pixel logic.
+- **R3.6** THE SYSTEM SHALL implement composite filters as an internal mini-pipeline of existing ITK filters that uses `GraftOutput`, following the guide's §8.6 "How To Write A Composite Filter". It SHALL NOT chain the filters in Python.
+
+### Story 4 — Python wrapping built into ITK
+As a researcher, I want my C++ filters wrapped so they load like any other ITK filter, so that I can call them from Python with `itk.MyFilter`.
+
+- **R4.1** WHEN a C++ filter is created THE SYSTEM SHALL add the wrapping configuration (`wrapping/CMakeLists.txt` with `itk_wrap_module`/`itk_auto_load_submodules`, and a `<Class>.wrap` file using `itk_wrap_class`/`itk_wrap_image_filter`) for the pixel types and dimensions in the requirements.
+- **R4.2** THE SYSTEM SHALL build each module directly into the project's SuperBuild ITK (R7.8), so that its wrapping becomes part of that ITK's `itk` package and `import itk; itk.MyFilter` works alongside the stock ITK filters. It SHALL NOT package modules as wheels or use scikit-build-core.
+- **R4.3** IF wrapping emits warnings about unwrapped base classes or types THEN THE SYSTEM SHALL fix them before marking the task done.
+- **R4.4** THE SYSTEM SHALL include a Python test (pytest) that calls each wrapped filter and checks its output against the C++ test or a known result.
+
+### Story 5 — Use from Python
+As a researcher, I want my analysis scripts in Python, calling ITK, my wrapped filters and approved tier-2 libraries, so that I keep Python ergonomics while the heavy lifting runs in C++.
+
+- **R5.1** WHEN writing analysis or application code THE SYSTEM SHALL write it in Python (as `.py` scripts, per Story 6), using the `itk` package for I/O (such as `itk.imread` and `itk.imwrite`), the wrapped composite filters for ITK processing, and tier-2 library APIs (for example `ants.registration`, MONAI transforms) only where the user approved them under R1.4.
+- **R5.2** THE SYSTEM SHALL keep Python to orchestration: I/O, parameters, calling wrapped filters and library functions, and downstream analysis or plotting of results. It SHALL NOT implement image algorithms in Python (no per-pixel loops, no hand-written numerical methods). Chains of ITK filters go into C++ composite filters (Story 3).
+
+### Story 6 — Minimal, documented Python scripts
+As a researcher, I want each Python script to be a short `.py` file that runs the algorithm and shows the result, with a Markdown file next to it recording what it does and what it actually produced, so that the code stays easy to read and the results are on record.
+
+- **R6.1** THE SYSTEM SHALL write Python code as `.py` files only. It SHALL NOT create Jupyter notebooks (`.ipynb`) or generated HTML reports.
+- **R6.2** THE SYSTEM SHALL keep each script to the minimum code needed to (a) load the input, (b) run the algorithm through the wrapped ITK filter(s), and (c) visualize and save the results. Visualization is a simple figure (for example matplotlib `imshow` of the input next to the output) and printed key values. No GUI frameworks, web dashboards, class hierarchies, or argument parsers beyond what's essential.
+- **R6.3** WHEN a script is written THE SYSTEM SHALL also write a companion Markdown file with the same stem (`segment_lungs.py` → `segment_lungs.md`) containing:
+  - **Date implemented** (YYYY-MM-DD).
+  - **Implementation:** what the script does, step by step.
+  - **Algorithms:** each ITK filter it runs, built-in or custom, with its key parameters, and the Software Guide section it comes from.
+  - **Outputs:** the images and values the script produced (R6.4).
+- **R6.4** WHEN the companion `.md` is written THE SYSTEM SHALL first run the script (through `pixi run`), then fill in the Outputs section from that real run: embed the saved output images as relative links (for example `![result](segment_lungs_outputs/result.png)`) and copy the printed values exactly. It SHALL NOT write outputs before the script has run, and SHALL NOT make them up.
+- **R6.5** THE SYSTEM SHALL make scripts save their figures as PNG files in a folder next to the script (`<stem>_outputs/`), so the `.md` can embed them.
+- **R6.6** IF the script fails or produces no output THEN THE SYSTEM SHALL fix it or report the failure, and SHALL NOT fill in the Outputs section.
+- **R6.7** WHEN a script changes THE SYSTEM SHALL re-run it and update its `.md` (Outputs, and a dated entry describing the change).
+
+### Story 7 — Reproducible environments
+As a researcher, I want every project's environment tracked with Pixi and its versions recorded in a `requirements.txt`, so that results are reproducible.
+
+- **R7.1** WHEN starting or touching an ITK project THE SYSTEM SHALL make sure there is a `pixi.toml` (or a `[tool.pixi]` section in `pyproject.toml`) and a committed `pixi.lock`.
+- **R7.2** THE SYSTEM SHALL add every dependency (ITK, the C++ toolchain, CMake, Ninja, Python, test tools) through `pixi add`, and SHALL NOT use bare `pip install`, `conda install` or `brew install` for project dependencies.
+- **R7.3** THE SYSTEM SHALL define Pixi tasks for the common steps, including at least **`SuperBuild`** (build ITK, R7.8), **`Build`** (build the project's ITK filters into the SuperBuild ITK, R4.2), C++ tests, Python tests, running scripts, and regenerating `requirements.txt`.
+- **R7.4** WHEN dependencies change THE SYSTEM SHALL regenerate `requirements.txt` with exact versions (`name==version`) from the Pixi environment.
+- **R7.5** IF `requirements.txt` doesn't match the Pixi environment THEN THE SYSTEM SHALL regenerate it, and SHALL report the mismatch.
+- **R7.6** THE SYSTEM SHALL default to **ITK 6.0**, built from the ITK git repository (`https://github.com/InsightSoftwareConsortium/ITK`) at a pinned tag, with Python wrapping on (`ITK_WRAP_PYTHON=ON`). The default pin is `v6.0rc01` (commit `3b55097`), the newest 6.0 tag as of 2026-12-21.
+- **R7.7** WHEN a `v6.0.0` tag exists in the ITK repository THE SYSTEM SHALL use it as the default pin in place of the release candidate.
+- **R7.8** THE SYSTEM SHALL build ITK per project with a CMake **SuperBuild** run through Pixi (`pixi run SuperBuild`). The SuperBuild fetches ITK from git at the pinned tag (R7.6) and builds it with Python wrapping inside the project's build directory, using only Pixi-managed tools (compiler, CMake, Ninja, SWIG/CastXML, Python). Projects SHALL NOT share an ITK build. A shared compiler cache (ccache) MAY be used to speed up later projects.
+- **R7.9** THE SYSTEM SHALL record the ITK git tag and full commit SHA in `requirements.txt` (in its commented tools section), alongside the Python pins.
+- **R7.10** IF the project's SuperBuild ITK is missing or was built from a different tag or commit than the project pins THEN THE SYSTEM SHALL say so and offer to run `pixi run SuperBuild`, and SHALL NOT silently fall back to another ITK.
+
+### Story 8 — Software Guide as reference
+As a researcher, I want Claude to consult the ITK Software Guide, so that its code follows ITK's documented patterns instead of guesses.
+
+- **R8.1** THE SYSTEM SHALL bundle the guide's section index and plain-text sections (`INDEX.md`, `text/*.txt`, about 1.8 MB) inside the skill folder, so the skill works in any repo. The PDFs SHALL NOT be bundled.
+- **R8.2** WHEN designing or implementing ITK code THE SYSTEM SHALL look up the relevant guide section(s) through the index, and SHALL cite the section in the design document.
+- **R8.3** THE SYSTEM SHALL read only the relevant sections, not load the whole guide into context.
+
+## Non-functional requirements
+- **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
+- **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
+- **NFR3** The skill's `SKILL.md` stays short. Detailed recipes (filter skeleton, wrap files, Pixi setup) go in separate reference files that are read only when needed.
+- **NFR4** Builds have to work without root access or system-wide installs, using Pixi-managed tools only.
+- **NFR5** The first `pixi run SuperBuild` in a project takes up to a few hours and about 10–20 GB of disk (less on later projects with ccache hits). The skill SHALL warn about this before starting, and SHALL run it in the background.
+
+## Out of scope
+- Designing novel algorithms or re-implementing standard ones (R1.6), unless a specific piece has R1.5 approval.
+- Contributing modules upstream to ITK (Remote module index, Gerrit or GitHub PRs to ITK).
+- Wrapping for languages other than Python.
+- Jupyter notebooks, HTML reports and interactive viewers (see R6.1, R6.2).
+- Training deep-learning models. MONAI is in scope as a tier-2 library (pretrained models, transforms, inference) under R1.2.
+- Packaging modules as Python wheels, or publishing anything to PyPI.
+- Visualization tooling beyond basic use of ITK or matplotlib.
+
+## Open questions
+Resolved (2026-12-21): modules use the ITKModuleTemplate layout and build directly into the project's SuperBuild ITK (R3.2, R4.2, R7.8). The earlier scikit-build-core/wheel choice was dropped when ITK moved to a source build. The guide text is bundled in the skill (R8.1). Every algorithm is C++, including compositions of existing filters (R3.6, R5.2).
+
+Still to verify in design: whether SynthSeg / SynthStrip can be installed through Pixi without the full FreeSurfer distribution (R1.9c). If they can't, they drop out of tier 2.
+
+Resolved at approval (2026-12-21, defaults accepted):
+1. **ITK version:** ~~latest ITK 5.4.x~~ changed 2026-12-21 to ITK 6.0 built from ITK git, pinned to `v6.0rc01` until `v6.0.0` is tagged (R7.6–R7.10). Background: 6.0.0 isn't released, conda-forge has no 6.x, and conda-forge's 5.4.8 `libitk-devel` is built with `ITK_WRAP_PYTHON OFF`, so it can't wrap external modules anyway.
+2. **requirements.txt scope:** exact Python package pins, plus the conda-only tools (cmake, compilers, libitk) in a commented section.
+3. **Strictness of "always SDD":** all algorithm work goes through `/spec`. Only pure file-format conversions (I/O only) skip it.
+
+## Changelog
+- 2026-12-21 Initial draft.
+- 2026-12-21 Applied gate answers: ITKModuleTemplate + scikit-build-core build path (R3.2, R4.2), guide text bundled (R8.1), all algorithms in C++ including composite filters (R1.2, R2.3, R3.1, new R3.6, R5.1, R5.2).
+- 2026-12-21 Added Story 6: minimal `.py` scripts, each with a companion `.md` (date, implementation, algorithms, outputs from a real run). Renumbered the environment story to 7 (R7.x) and the guide story to 8 (R8.x).
+- 2026-12-21 Approved. Accepted the defaults for ITK version, requirements.txt scope and SDD strictness.
+- 2026-12-21 Reopened (status back to draft). Default ITK changed to 6.0, built from ITK git at `v6.0rc01` and moving to `v6.0.0` once tagged. Added R7.6–R7.10 and NFR5, and changed R4.2 to build against that ITK instead of prebuilt ITK.
+- 2026-12-21 Rewrote Story 1 as ITK first → tier 2 (ANTs, MONAI, …) → hand-coding as a last resort that needs specific approval (R1.2–R1.6, with ICP as the motivating incident). Claude's role is integrator, not algorithm designer. Story 3 is now composite filters only, with custom pixel logic only when approved (R3.5). Python may call tier-2 libraries (R5.1, R5.2). MONAI moved from out-of-scope to tier 2.
+- 2026-12-21 Added the tier-2 library list (R1.7), the qualification rule for other libraries (R1.8), the array-only library exclusion (R1.9) and the single-ITK-binding rule (R1.10). Metadata preservation is now R1.11. ITK remote modules (ITKElastix, TubeTK) named as tier 1. FSL and FreeSurfer are not on the list.
+- 2026-12-21 R1.4 changed: every proposed use of a tier-2 library needs the user's manual approval in a separate question. The R1.7 list is now "eligible", not pre-approved. R1.2, R1.8, R2.3 and R5.1 updated to match.
+- 2026-12-21 Approved.
+- 2026-12-21 Reopened. Dropped scikit-build-core and wheel packaging, which were left over from the prebuilt-PyPI-ITK plan. Modules now build directly into the shared ITK 6.0 build (R4.2), and `pyproject.toml` is removed from the module layout (R3.2).
+- 2026-12-21 Re-approved after the R3.2/R4.2 change.
+- 2026-12-21 Reopened. ITK is now built per project with a CMake SuperBuild through Pixi: `pixi run SuperBuild` builds ITK, `pixi run Build` builds the filters into it. R7.8 changed from one shared build per version to per-project builds with optional ccache. R4.2, R7.3, R7.10 and NFR5 updated to match.
+- 2026-12-21 Re-approved after the SuperBuild change.
+- 2026-12-21 Reopened. NFR1: the skill moved from `zen-agentic-engineer-config/.claude/` to this repo's `.claude/` (user instruction); zen config is terminal-only.
+- 2026-12-21 Merged the SDD lifecycle into the ITK skill (user: "one skill which requires the exact code writing I desire"). R2.1 and NFR1 updated.
+- 2026-12-21 Approved (final gate).

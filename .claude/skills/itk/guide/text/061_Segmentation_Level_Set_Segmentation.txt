@@ -1,0 +1,1599 @@
+
+=== page 826 ===
+4.3. Level Set Segmentation 383
+4.3 Level Set Segmentation
+The paradigm of the level set is that it is a nu-
+f(x,y) > 0
+Zero Set  f(x,y)=0
+Exterior  f(x,y) < 0
+Interior
+Figure 4.13: Concept of zero set in a level set.
+merical method for tracking the evolution of
+contours and surfaces. Instead of manipulating
+the contour directly, the contour is embedded
+as the zero level set of a higher dimensional
+function called the level-set function, ψ(X,t).
+The level-set function is then evolved under the
+control of a differential equation. At any time,
+the evolving contour can be obtained by ex-
+tracting the zero level-set Γ(X,t) = {ψ(X,t) =
+0} from the output. The main advantages of us-
+ing level sets is that arbitrarily complex shapes
+can be modeled and topological changes such
+as merging and splitting are handled implicitly.
+Level sets can be used for image segmentation by using image-based features such as mean inten-
+sity, gradient and edges in the governing differential equation. In a typical approach, a contour is
+initialized by a user and is then evolved until it ﬁts the form of an anatomical structure in the im-
+age. Many different implementations and variants of this basic concept have been published in the
+literature. An overview of the ﬁeld has been made by Sethian [56].
+The following sections introduce practical examples of some of the level set segmentation methods
+available in ITK. The remainder of this section describes features common to all of these ﬁlters
+except the itk::FastMarchingImageFilter, which is derived from a different code framework.
+Understanding these features will aid in using the ﬁlters more effectively.
+Each ﬁlter makes use of a generic level-set equation to compute the update to the solution ψ of the
+partial differential equation.
+d
+dt ψ = −αA(x) · ∇ψ − βP(x) | ∇ψ | +γZ(x)κ | ∇ψ | (4.3)
+where A is an advection term, P is a propagation (expansion) term, and Z is a spatial modiﬁer term
+for the mean curvature κ. The scalar constants α, β, and γ weight the relative inﬂuence of each of
+the terms on the movement of the interface. A segmentation ﬁlter may use all of these terms in its
+calculations, or it may omit one or more terms. If a term is left out of the equation, then setting the
+corresponding scalar constant weighting will have no effect.
+All of the level-set based segmentation ﬁlters must operate with ﬂoating point precision to produce
+valid results. The third, optional template parameter is the numerical type used for calculations
+and as the output image pixel type. The numerical type is float by default, but can be changed
+to double for extra precision. A user-deﬁned, signed ﬂoating point type that deﬁnes all of the
+necessary arithmetic operators and has sufﬁcient precision is also a valid choice. You should not use
+
+=== page 827 ===
+384 Chapter 4. Segmentation
+(x, t)
+−0.4
+−0.3
+−1.3
+−1.4
+−1.4
+−0.2−1.2
+−1.1 −0.1
+−0.6
+0.6
+0.4 0.3
+−0.7
+1.31.6
+0.8
+−0.3
+0.3
+−0.8
+−0.7
+0.7
+−0.4−1.3
+0.4
+1.3 0.3 0.4 −0.6
+−0.6
+0.2
+1.3
+0.2 −0.8
+−0.8
+1.2
+2.3
+1.2
+1.4
+−0.6
+0.4−0.5−1.5
+0.9
+−0.6
+0.2
+−0.8
+0.7
+−0.6 −1.7
+−1.6
+−0.7
+−1.8
+−1.8
+−1.8−2.4
+−2.4
+−2.4
+−2.5
+−2.5 −1.5
+−1.6
+−1.6
+2.4
+1.7
+1.8
+Ψ
+Figure 4.14: The implicit level set surface Γ is the black line superimposed over the image grid. The location
+of the surface is interpolated by the image pixel values. The grid pixels closest to the implicit surface are shown
+in gray.
+types such as int or unsigned char for the numerical parameter. If the input image pixel types
+do not match the numerical type, those inputs will be cast to an image of appropriate type when the
+ﬁlter is executed.
+Most ﬁlters require two images as input, an initial model ψ(X,t = 0), and a feature image, which is
+either the image you wish to segment or some preprocessed version. You must specify the isovalue
+that represents the surface Γ in your initial model. The single image output of each ﬁlter is the
+function ψ at the ﬁnal time step. It is important to note that the contour representing the surface Γ
+is the zero level-set of the output image, and not the isovalue you speciﬁed for the initial model. To
+represent Γ using the original isovalue, simply add that value back to the output.
+The solution Γ is calculated to subpixel precision. The best discrete approximation of the surface is
+therefore the set of grid positions closest to the zero-crossings in the image, as shown in Figure 4.14.
+The itk::ZeroCrossingImageFilter operates by ﬁnding exactly those grid positions and can be
+used to extract the surface.
+There are two important considerations when analyzing the processing time for any particular level-
+set segmentation task: the surface area of the evolving interface and the total distance that the surface
+must travel. Because the level-set equations are usually solved only at pixels near the surface (fast
+marching methods are an exception), the time taken at each iteration depends on the number of
+points on the surface. This means that as the surface grows, the solver will slow down proportionally.
+Because the surface must evolve slowly to prevent numerical instabilities in the solution, the distance
+the surface must travel in the image dictates the total number of iterations required.
+Some level-set techniques are relatively insensitive to initial conditions and are
+therefore suitable for region-growing segmentation. Other techniques, such as the
+itk::LaplacianSegmentationLevelSetImageFilter, can easily become “stuck” on image
+
+=== page 828 ===
+4.3. Level Set Segmentation 385
+Binary
+Threshold
+Time−Crossing
+Map
+Fast
+Marching
+Sigmoid
+Filter
+Gradient
+Magnitude
+Anisotropic
+Diffusion
+Input
+itk::Image
+Binary
+Image
+Iterations Sigma Alpha,Beta Seeds Threshold
+Figure 4.15: Collaboration diagram of the FastMarchingImageFilter applied to a segmentation task.
+features close to their initialization and should be used only when a reasonable prior segmentation
+is available as the initialization. For best efﬁciency, your initial model of the surface should be the
+best guess possible for the solution. When extending the example applications given here to higher
+dimensional images, for example, you can improve results and dramatically decrease processing
+time by using a multi-scale approach. Start with a downsampled volume and work back to the full
+resolution using the results at each intermediate scale as the initialization for the next scale.
+4.3.1 Fast Marching Segmentation
+The source code for this section can be found in the ﬁle
+FastMarchingImageFilter.cxx.
+When the differential equation governing the level set evolution has a very simple form, a fast
+evolution algorithm called fast marching can be used.
+The following example illustrates the use of the itk::FastMarchingImageFilter. This ﬁlter
+implements a fast marching solution to a simple level set evolution problem. In this example, the
+speed term used in the differential equation is expected to be provided by the user in the form of an
+image. This image is typically computed as a function of the gradient magnitude. Several mappings
+are popular in the literature, for example, the negative exponential exp(−x) and the reciprocal 1/(1+
+x). In the current example we decided to use a Sigmoid function since it offers a good number of
+control parameters that can be customized to shape a nice speed image.
+The mapping should be done in such a way that the propagation speed of the front will be very low
+close to high image gradients while it will move rather fast in low gradient areas. This arrangement
+will make the contour propagate until it reaches the edges of anatomical structures in the image
+and then slow down in front of those edges. The output of the FastMarchingImageFilter is a time-
+crossing map that indicates, for each pixel, how much time it would take for the front to arrive at the
+pixel location.
+The application of a threshold in the output image is then equivalent to taking a snapshot of the
+contour at a particular time during its evolution. It is expected that the contour will take a longer
+time to cross over the edges of a particular anatomical structure. This should result in large changes
+on the time-crossing map values close to the structure edges. Segmentation is performed with this
+ﬁlter by locating a time range in which the contour was contained for a long time in a region of the
+image space.
+Figure 4.15 shows the major components involved in the application of the FastMarchingIm-
+
+=== page 829 ===
+386 Chapter 4. Segmentation
+ageFilter to a segmentation task. It involves an initial stage of smoothing using the
+itk::CurvatureAnisotropicDiffusionImageFilter. The smoothed image is passed as
+the input to the itk::GradientMagnitudeRecursiveGaussianImageFilter and then to the
+itk::SigmoidImageFilter. Finally, the output of the FastMarchingImageFilter is passed to a
+itk::BinaryThresholdImageFilter in order to produce a binary mask representing the seg-
+mented object.
+The code in the following example illustrates the typical setup of a pipeline for performing segmen-
+tation with fast marching. First, the input image is smoothed using an edge-preserving ﬁlter. Then
+the magnitude of its gradient is computed and passed to a sigmoid ﬁlter. The result of the sigmoid
+ﬁlter is the image potential that will be used to affect the speed term of the differential equation.
+Let’s start by including the following headers. First we include the header of the Curvature-
+AnisotropicDiffusionImageFilter that will be used for removing noise from the input image.
+#include "itkCurvatureAnisotropicDiffusionImageFilter.h"
+The headers of the GradientMagnitudeRecursiveGaussianImageFilter and SigmoidImageFilter are
+included below. Together, these two ﬁlters will produce the image potential for regulating the speed
+term in the differential equation describing the evolution of the level set.
+#include "itkGradientMagnitudeRecursiveGaussianImageFilter.h"
+#include "itkSigmoidImageFilter.h"
+Of course, we will need the itk::Image class and the FastMarchingImageFilter class. Hence we
+include their headers.
+#include "itkFastMarchingImageFilter.h"
+The time-crossing map resulting from the FastMarchingImageFilter will be thresholded using the
+BinaryThresholdImageFilter. We include its header here.
+#include "itkBinaryThresholdImageFilter.h"
+Reading and writing images will be done with the itk::ImageFileReader and
+itk::ImageFileWriter.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+We now deﬁne the image type using a pixel type and a particular dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+
+=== page 830 ===
+4.3. Level Set Segmentation 387
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The output image, on the other hand, is declared to be binary.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The type of the BinaryThresholdImageFilter ﬁlter is instantiated below using the internal image type
+and the output image type.
+using ThresholdingFilterType =
+itk::BinaryThresholdImageFilter<InternalImageType, OutputImageType>;
+auto thresholder = ThresholdingFilterType::New();
+The upper threshold passed to the BinaryThresholdImageFilter will deﬁne the time snapshot that we
+are taking from the time-crossing map. In an ideal application the user should be able to select this
+threshold interactively using visual feedback. Here, since it is a minimal example, the value is taken
+from the command line arguments.
+thresholder->SetLowerThreshold(0.0);
+thresholder->SetUpperThreshold(timeThreshold);
+thresholder->SetOutsideValue(0);
+thresholder->SetInsideValue(255);
+We instantiate reader and writer types in the following lines.
+using ReaderType = itk::ImageFileReader<InternalImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+The CurvatureAnisotropicDiffusionImageFilter type is instantiated using the internal image type.
+using SmoothingFilterType =
+itk::CurvatureAnisotropicDiffusionImageFilter<InternalImageType,
+InternalImageType>;
+Then, the ﬁlter is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+
+=== page 831 ===
+388 Chapter 4. Segmentation
+auto smoothing = SmoothingFilterType::New();
+The types of the GradientMagnitudeRecursiveGaussianImageFilter and SigmoidImageFilter are in-
+stantiated using the internal image type.
+using GradientFilterType =
+itk::GradientMagnitudeRecursiveGaussianImageFilter<InternalImageType,
+InternalImageType>;
+using SigmoidFilterType =
+itk::SigmoidImageFilter<InternalImageType, InternalImageType>;
+The corresponding ﬁlter objects are instantiated with the New() method.
+auto gradientMagnitude = GradientFilterType::New();
+auto sigmoid = SigmoidFilterType::New();
+The minimum and maximum values of the SigmoidImageFilter output are deﬁned with the methods
+SetOutputMinimum() and SetOutputMaximum(). In our case, we want these two values to be
+0.0 and 1.0 respectively in order to get a nice speed image to feed to the FastMarchingImageFilter.
+Additional details on the use of the SigmoidImageFilter are presented in Section 2.3.2.
+sigmoid->SetOutputMinimum(0.0);
+sigmoid->SetOutputMaximum(1.0);
+We now declare the type of the FastMarchingImageFilter.
+using FastMarchingFilterType =
+itk::FastMarchingImageFilter<InternalImageType, InternalImageType>;
+Then, we construct one ﬁlter of this class using the New() method.
+auto fastMarching = FastMarchingFilterType::New();
+The ﬁlters are now connected in a pipeline shown in Figure 4.15 using the following lines.
+smoothing->SetInput(reader->GetOutput());
+gradientMagnitude->SetInput(smoothing->GetOutput());
+sigmoid->SetInput(gradientMagnitude->GetOutput());
+fastMarching->SetInput(sigmoid->GetOutput());
+thresholder->SetInput(fastMarching->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+
+=== page 832 ===
+4.3. Level Set Segmentation 389
+The CurvatureAnisotropicDiffusionImageFilter class requires a couple of parameters to be deﬁned.
+The following are typical values for 2D images. However they may have to be adjusted depending
+on the amount of noise present in the input image. This ﬁlter has been discussed in Section 2.7.3.
+smoothing->SetTimeStep(0.125);
+smoothing->SetNumberOfIterations(5);
+smoothing->SetConductanceParameter(9.0);
+The GradientMagnitudeRecursiveGaussianImageFilter performs the equivalent of a convolution
+with a Gaussian kernel followed by a derivative operator. The sigma of this Gaussian can be used to
+control the range of inﬂuence of the image edges. This ﬁlter has been discussed in Section 2.4.2.
+gradientMagnitude->SetSigma(sigma);
+The SigmoidImageFilter class requires two parameters to deﬁne the linear transformation to be ap-
+plied to the sigmoid argument. These parameters are passed using the SetAlpha() and SetBeta()
+methods. In the context of this example, the parameters are used to intensify the differences between
+regions of low and high values in the speed image. In an ideal case, the speed value should be 1.0 in
+the homogeneous regions of anatomical structures and the value should decay rapidly to 0.0 around
+the edges of structures. The heuristic for ﬁnding the values is the following: From the gradient
+magnitude image, let’s call K1 the minimum value along the contour of the anatomical structure to
+be segmented. Then, let’s call K2 an average value of the gradient magnitude in the middle of the
+structure. These two values indicate the dynamic range that we want to map to the interval [0 : 1] in
+the speed image. We want the sigmoid to map K1 to 0.0 and K2 to 1.0. Given that K1 is expected to
+be higher than K2 and we want to map those values to 0.0 and 1.0 respectively, we want to select a
+negative value for alpha so that the sigmoid function will also do an inverse intensity mapping. This
+mapping will produce a speed image such that the level set will march rapidly on the homogeneous
+region and will deﬁnitely stop on the contour. The suggested value for beta is (K1+K2)/2 while the
+suggested value for alpha is (K2− K1)/6, which must be a negative number. In our simple example
+the values are provided by the user from the command line arguments. The user can estimate these
+values by observing the gradient magnitude image.
+sigmoid->SetAlpha(alpha);
+sigmoid->SetBeta(beta);
+The FastMarchingImageFilter requires the user to provide a seed point from which the contour will
+expand. The user can actually pass not only one seed point but a set of them. A good set of seed
+points increases the chances of segmenting a complex object without missing parts. The use of
+multiple seeds also helps to reduce the amount of time needed by the front to visit a whole object
+and hence reduces the risk of leaks on the edges of regions visited earlier. For example, when
+segmenting an elongated object, it is undesirable to place a single seed at one extreme of the object
+since the front will need a long time to propagate to the other end of the object. Placing several
+seeds along the axis of the object will probably be the best strategy to ensure that the entire object
+
+=== page 833 ===
+390 Chapter 4. Segmentation
+is captured early in the expansion of the front. One of the important properties of level sets is their
+natural ability to fuse several fronts implicitly without any extra bookkeeping. The use of multiple
+seeds takes good advantage of this property.
+The seeds are passed stored in a container. The type of this container is deﬁned as NodeContainer
+among the FastMarchingImageFilter traits.
+using NodeContainer = FastMarchingFilterType::NodeContainer;
+using NodeType = FastMarchingFilterType::NodeType;
+auto seeds = NodeContainer::New();
+Nodes are created as stack variables and initialized with a value and an itk::Index position.
+NodeType node;
+constexpr double seedValue = 0.0;
+node.SetValue(seedValue);
+node.SetIndex(seedPosition);
+The list of nodes is initialized and then every node is inserted using the InsertElement().
+seeds->Initialize();
+seeds->InsertElement(0, node);
+The set of seed nodes is now passed to the FastMarchingImageFilter with the method
+SetTrialPoints().
+fastMarching->SetTrialPoints(seeds);
+The FastMarchingImageFilter requires the user to specify the size of the image to be produced as
+output. This is done using the SetOutputSize() method. Note that the size is obtained here from
+the output image of the smoothing ﬁlter. The size of this image is valid only after the Update()
+method of this ﬁlter has been called directly or indirectly.
+fastMarching->SetOutputSize(
+reader->GetOutput()->GetBufferedRegion().GetSize());
+Since the front representing the contour will propagate continuously over time, it is desirable to stop
+the process once a certain time has been reached. This allows us to save computation time under
+the assumption that the region of interest has already been computed. The value for stopping the
+process is deﬁned with the method SetStoppingValue(). In principle, the stopping value should
+be a little bit higher than the threshold value.
+
+=== page 834 ===
+4.3. Level Set Segmentation 391
+Structure Seed Index σ α β Threshold Output Image from left
+Left Ventricle (81,114) 1.0 -0.5 3.0 100 First
+Right Ventricle (99,114) 1.0 -0.5 3.0 100 Second
+White matter (56,92) 1.0 -0.3 2.0 200 Third
+Gray matter (40,90) 0.5 -0.3 2.0 200 Fourth
+Table 4.3: Parameters used for segmenting some brain structures shown in Figure 4.17 using the ﬁlter Fast-
+MarchingImageFilter. All of them used a stopping value of 100.
+fastMarching->SetStoppingValue(stoppingTime);
+The invocation of the Update() method on the writer triggers the execution of the pipeline. As
+usual, the call is placed in a try/catch block should any errors occur or exceptions be thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Now let’s run this example using the input image BrainProtonDensitySlice.png provided in
+the directory Examples/Data. We can easily segment the major anatomical structures by provid-
+ing seeds in the appropriate locations. The following table presents the parameters used for some
+structures.
+Figure 4.16 presents the intermediate outputs of the pipeline illustrated in Figure 4.15. They are from
+left to right: the output of the anisotropic diffusion ﬁlter, the gradient magnitude of the smoothed
+image and the sigmoid of the gradient magnitude which is ﬁnally used as the speed image for the
+FastMarchingImageFilter.
+Notice that the gray matter is not being completely segmented. This illustrates the vulnerability
+of the level set methods when the anatomical structures to be segmented do not occupy extended
+regions of the image. This is especially true when the width of the structure is comparable to the size
+of the attenuation bands generated by the gradient ﬁlter. A possible workaround for this limitation is
+to use multiple seeds distributed along the elongated object. However, note that white matter versus
+gray matter segmentation is not a trivial task, and may require a more elaborate approach than the
+one used in this basic example.
+
+=== page 835 ===
+392 Chapter 4. Segmentation
+Figure 4.16: Images generated by the segmentation process based on the FastMarchingImageFilter. From left
+to right and top to bottom: input image to be segmented, image smoothed with an edge-preserving smoothing
+ﬁlter, gradient magnitude of the smoothed image, sigmoid of the gradient magnitude. This last image, the
+sigmoid, is used to compute the speed term for the front propagation.
+
+=== page 836 ===
+4.3. Level Set Segmentation 393
+Figure 4.17: Images generated by the segmentation process based on the FastMarchingImageFilter. From left
+to right: segmentation of the left ventricle, segmentation of the right ventricle, segmentation of the white matter,
+attempt of segmentation of the gray matter.
+4.3.2 Shape Detection Segmentation
+The source code for this section can be found in the ﬁle
+ShapeDetectionLevelSetFilter.cxx.
+The use of the itk::ShapeDetectionLevelSetImageFilter is illustrated in the following exam-
+ple. The implementation of this ﬁlter in ITK is based on the paper by Malladi et al [38]. In this im-
+plementation, the governing differential equation has an additional curvature-based term. This term
+acts as a smoothing term where areas of high curvature, assumed to be due to noise, are smoothed
+out. Scaling parameters are used to control the tradeoff between the expansion term and the smooth-
+ing term. One consequence of this additional curvature term is that the fast marching algorithm is
+no longer applicable, because the contour is no longer guaranteed to always be expanding. Instead,
+the level set function is updated iteratively.
+The ShapeDetectionLevelSetImageFilter expects two inputs, the ﬁrst being an initial Level Set in
+the form of an itk::Image, and the second being a feature image. For this algorithm, the feature
+image is an edge potential image that basically follows the same rules applicable to the speed image
+used for the FastMarchingImageFilter discussed in Section 4.3.1.
+In this example we use an FastMarchingImageFilter to produce the initial level set as the distance
+function to a set of user-provided seeds. The FastMarchingImageFilter is run with a constant speed
+value which enables us to employ this ﬁlter as a distance map calculator.
+Figure 4.18 shows the major components involved in the application of the ShapeDetection-
+LevelSetImageFilter to a segmentation task. The ﬁrst stage involves smoothing using the
+itk::CurvatureAnisotropicDiffusionImageFilter. The smoothed image is passed as the
+input for the itk::GradientMagnitudeRecursiveGaussianImageFilter and then to the
+itk::SigmoidImageFilter in order to produce the edge potential image. A set of user-provided
+seeds is passed to an FastMarchingImageFilter in order to compute the distance map. A constant
+value is subtracted from this map in order to obtain a level set in which the zero set represents the
+
+=== page 837 ===
+394 Chapter 4. Segmentation
+Sigmoid
+Filter
+Gradient
+Magnitude
+Anisotropic
+Diffusion
+Input
+itk::Image
+Iterations Sigma Alpha,Beta
+Edge
+Image
+Fast
+Marching
+Input
+LevelSet
+Distance
+Seeds
+Binary
+Threshold
+Binary
+Image
+Threshold
+Output
+LevelSet
+Input
+LevelSet
+Edge
+Potential
+Shape
+Detection
+Figure 4.18: Collaboration diagram for the ShapeDetectionLevelSetImageFilter applied to a segmentation task.
+
+=== page 838 ===
+4.3. Level Set Segmentation 395
+initial contour. This level set is also passed as input to the ShapeDetectionLevelSetImageFilter.
+Finally, the level set at the output of the ShapeDetectionLevelSetImageFilter is passed to an Binary-
+ThresholdImageFilter in order to produce a binary mask representing the segmented object.
+Let’s start by including the headers of the main ﬁlters involved in the preprocessing.
+#include "itkCurvatureAnisotropicDiffusionImageFilter.h"
+#include "itkGradientMagnitudeRecursiveGaussianImageFilter.h"
+#include "itkSigmoidImageFilter.h"
+The edge potential map is generated using these ﬁlters as in the previous example.
+We will need the Image class, the FastMarchingImageFilter class and the ShapeDetectionLevelSe-
+tImageFilter class. Hence we include their headers here.
+#include "itkFastMarchingImageFilter.h"
+#include "itkShapeDetectionLevelSetImageFilter.h"
+The level set resulting from the ShapeDetectionLevelSetImageFilter will be thresholded at the zero
+level in order to get a binary image representing the segmented object. The BinaryThresholdImage-
+Filter is used for this purpose.
+#include "itkBinaryThresholdImageFilter.h"
+We now deﬁne the image type using a particular pixel type and a dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The output image, on the other hand, is declared to be binary.
+using OutputPixelType = unsigned char;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The type of the BinaryThresholdImageFilter ﬁlter is instantiated below using the internal image type
+and the output image type.
+using ThresholdingFilterType =
+itk::BinaryThresholdImageFilter<InternalImageType, OutputImageType>;
+auto thresholder = ThresholdingFilterType::New();
+
+=== page 839 ===
+396 Chapter 4. Segmentation
+The upper threshold of the BinaryThresholdImageFilter is set to 0.0 in order to display the zero set
+of the resulting level set. The lower threshold is set to a large negative number in order to ensure
+that the interior of the segmented object will appear inside the binary region.
+thresholder->SetLowerThreshold(-1000.0);
+thresholder->SetUpperThreshold(0.0);
+thresholder->SetOutsideValue(0);
+thresholder->SetInsideValue(255);
+The CurvatureAnisotropicDiffusionImageFilter type is instantiated using the internal image type.
+using SmoothingFilterType =
+itk::CurvatureAnisotropicDiffusionImageFilter<InternalImageType,
+InternalImageType>;
+The ﬁlter is instantiated by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto smoothing = SmoothingFilterType::New();
+The types of the GradientMagnitudeRecursiveGaussianImageFilter and SigmoidImageFilter are in-
+stantiated using the internal image type.
+using GradientFilterType =
+itk::GradientMagnitudeRecursiveGaussianImageFilter<InternalImageType,
+InternalImageType>;
+using SigmoidFilterType =
+itk::SigmoidImageFilter<InternalImageType, InternalImageType>;
+The corresponding ﬁlter objects are created with the method New().
+auto gradientMagnitude = GradientFilterType::New();
+auto sigmoid = SigmoidFilterType::New();
+The minimum and maximum values of the SigmoidImageFilter output are deﬁned with the methods
+SetOutputMinimum() and SetOutputMaximum(). In our case, we want these two values to be
+0.0 and 1.0 respectively in order to get a nice speed image to feed to the FastMarchingImageFilter.
+Additional details on the use of the SigmoidImageFilter are presented in Section 2.3.2.
+sigmoid->SetOutputMinimum(0.0);
+sigmoid->SetOutputMaximum(1.0);
+
+=== page 840 ===
+4.3. Level Set Segmentation 397
+We now declare the type of the FastMarchingImageFilter that will be used to generate the initial
+level set in the form of a distance map.
+using FastMarchingFilterType =
+itk::FastMarchingImageFilter<InternalImageType, InternalImageType>;
+Next we construct one ﬁlter of this class using the New() method.
+auto fastMarching = FastMarchingFilterType::New();
+In the following lines we instantiate the type of the ShapeDetectionLevelSetImageFilter and create
+an object of this type using the New() method.
+using ShapeDetectionFilterType =
+itk::ShapeDetectionLevelSetImageFilter<InternalImageType,
+InternalImageType>;
+auto shapeDetection = ShapeDetectionFilterType::New();
+The ﬁlters are now connected in a pipeline indicated in Figure 4.18 with the following code.
+smoothing->SetInput(reader->GetOutput());
+gradientMagnitude->SetInput(smoothing->GetOutput());
+sigmoid->SetInput(gradientMagnitude->GetOutput());
+shapeDetection->SetInput(fastMarching->GetOutput());
+shapeDetection->SetFeatureImage(sigmoid->GetOutput());
+thresholder->SetInput(shapeDetection->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+The CurvatureAnisotropicDiffusionImageFilter requires a couple of parameters to be deﬁned. The
+following are typical values for 2D images. However they may have to be adjusted depending on
+the amount of noise present in the input image. This ﬁlter has been discussed in Section 2.7.3.
+smoothing->SetTimeStep(0.125);
+smoothing->SetNumberOfIterations(5);
+smoothing->SetConductanceParameter(9.0);
+The GradientMagnitudeRecursiveGaussianImageFilter performs the equivalent of a convolution
+with a Gaussian kernel followed by a derivative operator. The sigma of this Gaussian can be used to
+control the range of inﬂuence of the image edges. This ﬁlter has been discussed in Section 2.4.2.
+
+=== page 841 ===
+398 Chapter 4. Segmentation
+gradientMagnitude->SetSigma(sigma);
+The SigmoidImageFilter requires two parameters that deﬁne the linear transformation to be applied
+to the sigmoid argument. These parameters have been discussed in Sections 2.3.2 and 4.3.1.
+sigmoid->SetAlpha(alpha);
+sigmoid->SetBeta(beta);
+The FastMarchingImageFilter requires the user to provide a seed point from which the level set
+will be generated. The user can actually pass not only one seed point but a set of them. Note the
+FastMarchingImageFilter is used here only as a helper in the determination of an initial level set.
+We could have used the itk::DanielssonDistanceMapImageFilter in the same way.
+The seeds are stored in a container. The type of this container is deﬁned as NodeContainer among
+the FastMarchingImageFilter traits.
+using NodeContainer = FastMarchingFilterType::NodeContainer;
+using NodeType = FastMarchingFilterType::NodeType;
+auto seeds = NodeContainer::New();
+Nodes are created as stack variables and initialized with a value and an itk::Index position. Note
+that we assign the negative of the value of the user-provided distance to the unique node of the
+seeds passed to the FastMarchingImageFilter. In this way, the value will increment as the front is
+propagated, until it reaches the zero value corresponding to the contour. After this, the front will
+continue propagating until it ﬁlls up the entire image. The initial distance is taken from the command
+line arguments. The rule of thumb for the user is to select this value as the distance from the seed
+points at which the initial contour should be.
+NodeType node;
+const double seedValue = -initialDistance;
+node.SetValue(seedValue);
+node.SetIndex(seedPosition);
+The list of nodes is initialized and then every node is inserted using InsertElement().
+seeds->Initialize();
+seeds->InsertElement(0, node);
+The set of seed nodes is now passed to the FastMarchingImageFilter with the method
+SetTrialPoints().
+
+=== page 842 ===
+4.3. Level Set Segmentation 399
+fastMarching->SetTrialPoints(seeds);
+Since the FastMarchingImageFilter is used here only as a distance map generator, it does not require
+a speed image as input. Instead, the constant value 1.0 is passed using the SetSpeedConstant()
+method.
+fastMarching->SetSpeedConstant(1.0);
+The FastMarchingImageFilter requires the user to specify the size of the image to be produced as
+output. This is done using the SetOutputSize(). Note that the size is obtained here from the output
+image of the smoothing ﬁlter. The size of this image is valid only after the Update() methods of
+this ﬁlter have been called directly or indirectly.
+fastMarching->SetOutputSize(
+reader->GetOutput()->GetBufferedRegion().GetSize());
+ShapeDetectionLevelSetImageFilter provides two parameters to control the competition be-
+tween the propagation or expansion term and the curvature smoothing term. The methods
+SetPropagationScaling() and SetCurvatureScaling() deﬁnes the relative weighting between
+the two terms. In this example, we will set the propagation scaling to one and let the curvature scal-
+ing be an input argument. The larger the the curvature scaling parameter the smoother the resulting
+segmentation. However, the curvature scaling parameter should not be set too large, as it will draw
+the contour away from the shape boundaries.
+shapeDetection->SetPropagationScaling(propagationScaling);
+shapeDetection->SetCurvatureScaling(curvatureScaling);
+Once activated, the level set evolution will stop if the convergence criteria or the maximum number
+of iterations is reached. The convergence criteria are deﬁned in terms of the root mean squared
+(RMS) change in the level set function. The evolution is said to have converged if the RMS change
+is below a user-speciﬁed threshold. In a real application, it is desirable to couple the evolution of
+the zero set to a visualization module, allowing the user to follow the evolution of the zero set. With
+this feedback, the user may decide when to stop the algorithm before the zero set leaks through the
+regions of low gradient in the contour of the anatomical structure to be segmented.
+shapeDetection->SetMaximumRMSError(0.02);
+shapeDetection->SetNumberOfIterations(800);
+The invocation of the Update() method on the writer triggers the execution of the pipeline. As
+usual, the call is placed in a try/catch block should any errors occur or exceptions be thrown.
+
+=== page 843 ===
+400 Chapter 4. Segmentation
+Structure Seed Index Distance σ α β Output Image
+Left Ventricle (81,114) 5.0 1.0 -0.5 3.0 First in Figure 4.20
+Right Ventricle (99,114) 5.0 1.0 -0.5 3.0 Second in Figure 4.20
+White matter (56,92) 5.0 1.0 -0.3 2.0 Third in Figure 4.20
+Gray matter (40,90) 5.0 0.5 -0.3 2.0 Fourth in Figure 4.20
+Table 4.4: Parameters used for segmenting some brain structures shown in Figure 4.19 using the ﬁlter Sha-
+peDetectionLevelSetFilter. All of them used a propagation scaling of 1.0 and curvature scaling of 0.05.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Let’s now run this example using as input the image BrainProtonDensitySlice.png provided in
+the directory Examples/Data. We can easily segment the major anatomical structures by providing
+seeds in the appropriate locations. Table 4.4 presents the parameters used for some structures. For
+all of the examples illustrated in this table, the propagation scaling was set to 1.0, and the curvature
+scaling set to 0.05.
+Figure 4.19 presents the intermediate outputs of the pipeline illustrated in Figure 4.18. They are from
+left to right: the output of the anisotropic diffusion ﬁlter, the gradient magnitude of the smoothed
+image and the sigmoid of the gradient magnitude which is ﬁnally used as the edge potential for the
+ShapeDetectionLevelSetImageFilter.
+Notice that in Figure 4.20 the segmented shapes are rounder than in Figure 4.17 due to the effects of
+the curvature term in the driving equation. As with the previous example, segmentation of the gray
+matter is still problematic.
+A larger number of iterations is required for segmenting large structures since it takes longer for the
+front to propagate and cover the structure. This drawback can be easily mitigated by setting many
+seed points in the initialization of the FastMarchingImageFilter. This will generate an initial level
+set much closer in shape to the object to be segmented and hence require fewer iterations to ﬁll and
+reach the edges of the anatomical structure.
+
+=== page 844 ===
+4.3. Level Set Segmentation 401
+Figure 4.19: Images generated by the segmentation process based on the ShapeDetectionLevelSetImage-
+Filter. From left to right and top to bottom: input image to be segmented, image smoothed with an edge-
+preserving smoothing ﬁlter, gradient magnitude of the smoothed image, sigmoid of the gradient magnitude. This
+last image, the sigmoid, is used to compute the speed term for the front propagation.
+
+=== page 845 ===
+402 Chapter 4. Segmentation
+Figure 4.20: Images generated by the segmentation process based on the ShapeDetectionLevelSetImage-
+Filter. From left to right: segmentation of the left ventricle, segmentation of the right ventricle, segmentation of
+the white matter, attempt of segmentation of the gray matter.
+4.3.3 Geodesic Active Contours Segmentation
+The source code for this section can be found in the ﬁle
+GeodesicActiveContourImageFilter.cxx.
+The use of the itk::GeodesicActiveContourLevelSetImageFilter is illustrated in the follow-
+ing example. The implementation of this ﬁlter in ITK is based on the paper by Caselles [11]. This
+implementation extends the functionality of the itk::ShapeDetectionLevelSetImageFilter by
+the addition of a third advection term which attracts the level set to the object boundaries.
+GeodesicActiveContourLevelSetImageFilter expects two inputs. The ﬁrst is an initial level set in
+the form of an itk::Image. The second input is a feature image. For this algorithm, the feature
+image is an edge potential image that basically follows the same rules used for the ShapeDetection-
+LevelSetImageFilter discussed in Section 4.3.2. The conﬁguration of this example is quite similar to
+the example on the use of the ShapeDetectionLevelSetImageFilter. We omit most of the redundant
+description. A look at the code will reveal the great degree of similarity between both examples.
+Figure 4.21 shows the major components involved in the application of the GeodesicActiveCon-
+tourLevelSetImageFilter to a segmentation task. This pipeline is quite similar to the one used by the
+ShapeDetectionLevelSetImageFilter in section 4.3.2.
+The pipeline involves a ﬁrst stage of smoothing using the
+itk::CurvatureAnisotropicDiffusionImageFilter. The smoothed image is passed as
+the input to the itk::GradientMagnitudeRecursiveGaussianImageFilter and then to the
+itk::SigmoidImageFilter in order to produce the edge potential image. A set of user-provided
+seeds is passed to a itk::FastMarchingImageFilter in order to compute the distance map. A
+constant value is subtracted from this map in order to obtain a level set in which the zero set repre-
+sents the initial contour. This level set is also passed as input to the GeodesicActiveContourLevelSe-
+tImageFilter.
+Finally, the level set generated by the GeodesicActiveContourLevelSetImageFilter is passed to a
+
+=== page 846 ===
+4.3. Level Set Segmentation 403
+Sigmoid
+Filter
+Gradient
+Magnitude
+Anisotropic
+Diffusion
+Input
+itk::Image
+Iterations Sigma Alpha,Beta
+Edge
+Image
+Fast
+Marching
+Input
+LevelSet
+Distance
+Seeds
+Binary
+Threshold
+Binary
+Image
+Output
+LevelSet
+Geodesic
+Active
+ContoursLength
+Penalty
+Inflation
+Strength
+Figure 4.21: Collaboration diagram for the GeodesicActiveContourLevelSetImageFilter applied to a segmen-
+tation task.
+
+=== page 847 ===
+404 Chapter 4. Segmentation
+itk::BinaryThresholdImageFilter in order to produce a binary mask representing the seg-
+mented object.
+Let’s start by including the headers of the main ﬁlters involved in the preprocessing.
+#include "itkGeodesicActiveContourLevelSetImageFilter.h"
+We now deﬁne the image type using a particular pixel type and dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+In the following lines we instantiate the type of the GeodesicActiveContourLevelSetImageFilter and
+create an object of this type using the New() method.
+using GeodesicActiveContourFilterType =
+itk::GeodesicActiveContourLevelSetImageFilter<InternalImageType,
+InternalImageType>;
+auto geodesicActiveContour = GeodesicActiveContourFilterType::New();
+For the GeodesicActiveContourLevelSetImageFilter, scaling parameters are used to trade off be-
+tween the propagation (inﬂation), the curvature (smoothing) and the advection terms. These
+parameters are set using methods SetPropagationScaling(), SetCurvatureScaling() and
+SetAdvectionScaling(). In this example, we will set the curvature and advection scales to one
+and let the propagation scale be a command-line argument.
+geodesicActiveContour->SetPropagationScaling(propagationScaling);
+geodesicActiveContour->SetCurvatureScaling(1.0);
+geodesicActiveContour->SetAdvectionScaling(1.0);
+The ﬁlters are now connected in a pipeline indicated in Figure 4.21 using the following lines:
+smoothing->SetInput(reader->GetOutput());
+gradientMagnitude->SetInput(smoothing->GetOutput());
+sigmoid->SetInput(gradientMagnitude->GetOutput());
+geodesicActiveContour->SetInput(fastMarching->GetOutput());
+geodesicActiveContour->SetFeatureImage(sigmoid->GetOutput());
+thresholder->SetInput(geodesicActiveContour->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+The invocation of the Update() method on the writer triggers the execution of the pipeline. As
+usual, the call is placed in a try/catch block should any errors occur or exceptions be thrown.
+
+=== page 848 ===
+4.3. Level Set Segmentation 405
+Structure Seed Index Distance σ α β Propag. Output Image
+Left Ventricle (81,114) 5.0 1.0 -0.5 3.0 2.0 First
+Right Ventricle (99,114) 5.0 1.0 -0.5 3.0 2.0 Second
+White matter (56,92) 5.0 1.0 -0.3 2.0 10.0 Third
+Gray matter (40,90) 5.0 0.5 -0.3 2.0 10.0 Fourth
+Table 4.5: Parameters used for segmenting some brain structures shown in Figure 4.23 using the ﬁlter Geodesi-
+cActiveContourLevelSetImageFilter.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Let’s now run this example using as input the image BrainProtonDensitySlice.png provided in
+the directory Examples/Data. We can easily segment the major anatomical structures by providing
+seeds in the appropriate locations. Table 4.5 presents the parameters used for some structures.
+Figure 4.22 presents the intermediate outputs of the pipeline illustrated in Figure 4.21. They are from
+left to right: the output of the anisotropic diffusion ﬁlter, the gradient magnitude of the smoothed
+image and the sigmoid of the gradient magnitude which is ﬁnally used as the edge potential for the
+GeodesicActiveContourLevelSetImageFilter.
+Segmentations of the main brain structures are presented in Figure 4.23. The results are quite similar
+to those obtained with the ShapeDetectionLevelSetImageFilter in Section 4.3.2.
+Note that a relatively larger propagation scaling value was required to segment the white matter. This
+is due to two factors: the lower contrast at the border of the white matter and the complex shape of
+the structure. Unfortunately the optimal value of these scaling parameters can only be determined
+by experimentation. In a real application we could imagine an interactive mechanism by which a
+user supervises the contour evolution and adjusts these parameters accordingly.
+4.3.4 Threshold Level Set Segmentation
+The source code for this section can be found in the ﬁle
+ThresholdSegmentationLevelSetImageFilter.cxx.
+The itk::ThresholdSegmentationLevelSetImageFilter is an extension of the threshold
+
+=== page 849 ===
+406 Chapter 4. Segmentation
+Figure 4.22: Images generated by the segmentation process based on the GeodesicActiveContourLevelSe-
+tImageFilter. From left to right and top to bottom: input image to be segmented, image smoothed with an
+edge-preserving smoothing ﬁlter, gradient magnitude of the smoothed image, sigmoid of the gradient magni-
+tude. This last image, the sigmoid, is used to compute the speed term for the front propagation.
+
+=== page 850 ===
+4.3. Level Set Segmentation 407
+Figure 4.23: Images generated by the segmentation process based on the GeodesicActiveContourImageFilter.
+From left to right: segmentation of the left ventricle, segmentation of the right ventricle, segmentation of the white
+matter, attempt of segmentation of the gray matter.
+connected-component segmentation to the level set framework. The goal is to deﬁne a range of in-
+tensity values that classify the tissue type of interest and then base the propagation term on the level
+set equation for that intensity range. Using the level set approach, the smoothness of the evolving
+surface can be constrained to prevent some of the “leaking” that is common in connected-component
+schemes.
+The propagation term P from Equation 4.3 is calculated from the FeatureImage input g with
+UpperThreshold U and LowerThreshold L according to the following formula.
+P(x) =
+{ g(x) − L if g(x) < (U − L)/2 + L
+U − g(x) otherwise (4.4)
+Figure 4.25 illustrates the propagation term function. Intensity values in g between L and H yield
+positive values in P, while outside intensities yield negative values in P.
+The threshold segmentation ﬁlter expects two inputs. The ﬁrst is an initial level set in the form of
+an itk::Image. The second input is the feature image g. For many applications, this ﬁlter requires
+little or no preprocessing of its input. Smoothing the input image is not usually required to produce
+reasonable solutions, though it may still be warranted in some cases.
+Figure 4.24 shows how the image processing pipeline is constructed. The initial surface is
+generated using the fast marching ﬁlter. The output of the segmentation ﬁlter is passed to a
+itk::BinaryThresholdImageFilter to create a binary representation of the segmented object.
+Let’s start by including the appropriate header ﬁle.
+#include "itkThresholdSegmentationLevelSetImageFilter.h"
+We deﬁne the image type using a particular pixel type and dimension. In this case we will use 2D
+float images.
+
+=== page 851 ===
+408 Chapter 4. Segmentation
+Feature
+Fast
+Marching
+Input
+LevelSet
+Distance
+Seeds
+Binary
+Threshold
+Binary
+Image
+Input
+itk::Image
+LevelSet
+OutputThreshold
+Level−set
+Segmentation
+Weight
+Curvature
+Weight
+Figure 4.24: Collaboration diagram for the ThresholdSegmentationLevelSetImageFilter applied to a segmen-
+tation task.
+Expands
+ModelModel
+Contracts Contracts
+Model
+UL
+g(x)
+P
+P=0
+Figure 4.25: Propagation term for threshold-based level set segmentation. From Equation 4.4.
+
+=== page 852 ===
+4.3. Level Set Segmentation 409
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The following lines instantiate a ThresholdSegmentationLevelSetImageFilter using the New()
+method.
+using ThresholdSegmentationLevelSetImageFilterType =
+itk::ThresholdSegmentationLevelSetImageFilter<InternalImageType,
+InternalImageType>;
+ThresholdSegmentationLevelSetImageFilterType::Pointer
+thresholdSegmentation =
+ThresholdSegmentationLevelSetImageFilterType::New();
+For the ThresholdSegmentationLevelSetImageFilter, scaling parameters are used to balance the in-
+ﬂuence of the propagation (inﬂation) and the curvature (surface smoothing) terms from Equation 4.3.
+The advection term is not used in this ﬁlter. Set the terms with methods SetPropagationScaling()
+and SetCurvatureScaling(). Both terms are set to 1.0 in this example.
+thresholdSegmentation->SetPropagationScaling(1.0);
+if (argc > 8)
+{
+thresholdSegmentation->SetCurvatureScaling(std::stod(argv[8]));
+}
+else
+{
+thresholdSegmentation->SetCurvatureScaling(1.0);
+}
+The convergence criteria MaximumRMSError and MaximumIterations are set as in previous exam-
+ples. We now set the upper and lower threshold values U and L, and the isosurface value to use in
+the initial model.
+thresholdSegmentation->SetUpperThreshold(std::stod(argv[7]));
+thresholdSegmentation->SetLowerThreshold(std::stod(argv[6]));
+thresholdSegmentation->SetIsoSurfaceValue(0.0);
+The ﬁlters are now connected in a pipeline indicated in Figure 4.24. Remember that before calling
+Update() on the ﬁle writer object, the fast marching ﬁlter must be initialized with the seed points
+and the output from the reader object. See previous examples and the source code for this section
+for details.
+thresholdSegmentation->SetInput(fastMarching->GetOutput());
+thresholdSegmentation->SetFeatureImage(reader->GetOutput());
+
+=== page 853 ===
+410 Chapter 4. Segmentation
+Figure 4.26: Images generated by the segmentation process based on the ThresholdSegmentationLevelSetIm-
+ageFilter. From left to right: segmentation of the left ventricle, segmentation of the right ventricle, segmentation
+of the white matter, attempt of segmentation of the gray matter. The parameters used in this segmentations are
+presented in Table 4.6.
+thresholder->SetInput(thresholdSegmentation->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+Invoking the Update() method on the writer triggers the execution of the pipeline. As usual, the
+call is placed in a try/catch block should any errors occur or exceptions be thrown.
+try
+{
+reader->Update();
+const InternalImageType * inputImage = reader->GetOutput();
+fastMarching->SetOutputRegion(inputImage->GetBufferedRegion());
+fastMarching->SetOutputSpacing(inputImage->GetSpacing());
+fastMarching->SetOutputOrigin(inputImage->GetOrigin());
+fastMarching->SetOutputDirection(inputImage->GetDirection());
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Let’s run this application with the same data and parameters as the example given for
+itk::ConnectedThresholdImageFilter in Section 4.1.1. We will use a value of 5 as the initial
+distance of the surface from the seed points. The algorithm is relatively insensitive to this initial-
+ization. Compare the results in Figure 4.26 with those in Figure 4.1. Notice how the smoothness
+constraint on the surface prevents leakage of the segmentation into both ventricles, but also localizes
+the segmentation to a smaller portion of the gray matter.
+
+=== page 854 ===
+4.3. Level Set Segmentation 411
+Structure Seed Index Lower Upper Output Image
+White matter (60,116) 150 180 Second from left
+Ventricle (81,112) 210 250 Third from left
+Gray matter (107,69) 180 210 Fourth from left
+Table 4.6: Segmentation results using the ThresholdSegmentationLevelSetImageFilter for various seed points.
+The resulting images are shown in Figure 4.26 .
+4.3.5 Canny-Edge Level Set Segmentation
+The source code for this section can be found in the ﬁle
+CannySegmentationLevelSetImageFilter.cxx.
+The itk::CannySegmentationLevelSetImageFilter deﬁnes a speed term that minimizes dis-
+tance to the Canny edges in an image. The initial level set model moves through a gradient advection
+ﬁeld until it locks onto those edges. This ﬁlter is more suitable for reﬁning existing segmentations
+than as a region-growing algorithm.
+The two terms deﬁned for the CannySegmentationLevelSetImageFilter are the advection term and
+the propagation term from Equation 4.3. The advection term is constructed by minimizing the
+squared distance transform from the Canny edges.
+min
+∫
+D2 ⇒ D∇D (4.5)
+where the distance transform D is calculated using a itk::DanielssonDistanceMapImageFilter
+applied to the output of the itk::CannyEdgeDetectionImageFilter.
+For cases in which some surface expansion is to be allowed, a non-zero value may be set for the
+propagation term. The propagation term is simply D. As with all ITK level set segmentation ﬁlters,
+the curvature term controls the smoothness of the surface.
+CannySegmentationLevelSetImageFilter expects two inputs. The ﬁrst is an initial level set in the
+form of an itk::Image. The second input is the feature image g from which propagation and
+advection terms are calculated. It is generally a good idea to do some preprocessing of the feature
+image to remove noise.
+Figure 4.27 shows how the image processing pipeline is constructed. We read two images: the image
+to segment and the image that contains the initial implicit surface. The goal is to reﬁne the initial
+model from the second input and not to grow a new segmentation from seed points. The feature
+image is preprocessed with a few iterations of an anisotropic diffusion ﬁlter.
+Let’s start by including the appropriate header ﬁle.
+
+=== page 855 ===
+412 Chapter 4. Segmentation
+Threshold
+Binary
+Threshold
+Binary
+Image
+Advection
+Weight
+ Maximum
+Iterations
+Input
+itk::Image
+Initial
+Model
+itk::Image
+Anisotropic
+Diffusion
+ Gradient
+LevelSet
+OutputThreshold
+Level−set
+Segmentation
+Canny
+Variance
+Canny
+Figure 4.27: Collaboration diagram for the CannySegmentationLevelSetImageFilter applied to a segmentation
+task.
+#include "itkCannySegmentationLevelSetImageFilter.h"
+#include "itkGradientAnisotropicDiffusionImageFilter.h"
+We deﬁne the image type using a particular pixel type and dimension. In this case we will use 2D
+float images.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The input image will be processed with a few iterations of feature-preserving diffusion. We create a
+ﬁlter and set the appropriate parameters.
+using DiffusionFilterType =
+itk::GradientAnisotropicDiffusionImageFilter<InternalImageType,
+InternalImageType>;
+auto diffusion = DiffusionFilterType::New();
+diffusion->SetNumberOfIterations(5);
+diffusion->SetTimeStep(0.125);
+diffusion->SetConductanceParameter(1.0);
+The following lines deﬁne and instantiate a CannySegmentationLevelSetImageFilter.
+
+=== page 856 ===
+4.3. Level Set Segmentation 413
+using CannySegmentationLevelSetImageFilterType =
+itk::CannySegmentationLevelSetImageFilter<InternalImageType,
+InternalImageType>;
+auto cannySegmentation = CannySegmentationLevelSetImageFilterType::New();
+As with the other ITK level set segmentation ﬁlters, the terms of the CannySegmentationLevelSe-
+tImageFilter level set equation can be weighted by scalars. For this application we will modify the
+relative weight of the advection term. The propagation and curvature term weights are set to their
+defaults of 0 and 1, respectively.
+cannySegmentation->SetAdvectionScaling(std::stod(argv[6]));
+cannySegmentation->SetCurvatureScaling(1.0);
+cannySegmentation->SetPropagationScaling(0.0);
+The maximum number of iterations is speciﬁed from the command line. It may not be desirable in
+some applications to run the ﬁlter to convergence. Only a few iterations may be required.
+cannySegmentation->SetMaximumRMSError(0.01);
+cannySegmentation->SetNumberOfIterations(std::stoi(argv[8]));
+There are two important parameters in the CannySegmentationLevelSetImageFilter to control the
+behavior of the Canny edge detection. The variance parameter controls the amount of Gaussian
+smoothing on the input image. The threshold parameter indicates the lowest allowed value in the
+output image. Thresholding is used to suppress Canny edges whose gradient magnitudes fall below
+a certain value.
+cannySegmentation->SetThreshold(std::stod(argv[4]));
+cannySegmentation->SetVariance(std::stod(argv[5]));
+Finally, it is very important to specify the isovalue of the surface in the initial model input image. In a
+binary image, for example, the isosurface is found midway between the foreground and background
+values.
+cannySegmentation->SetIsoSurfaceValue(std::stod(argv[7]));
+The ﬁlters are now connected in a pipeline indicated in Figure 4.27.
+diffusion->SetInput(reader1->GetOutput());
+cannySegmentation->SetInput(reader2->GetOutput());
+cannySegmentation->SetFeatureImage(diffusion->GetOutput());
+thresholder->SetInput(cannySegmentation->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+
+=== page 857 ===
+414 Chapter 4. Segmentation
+Figure 4.28: Results of applying the CannySegmentationLevelSetImageFilter to a prior ventricle segmentation.
+Shown from left to right are the original image, the prior segmentation of the ventricle from Figure 4.26, 15
+iterations of the CannySegmentationLevelSetImageFilter, and the CannySegmentationLevelSetImageFilter run
+to convergence.
+Invoking the Update() method on the writer triggers the execution of the pipeline. As usual, the
+call is placed in a try/catch block to handle any exceptions that may be thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+We can use this ﬁlter to make some subtle reﬁnements to the ventricle segmentation from
+the previous example that used the itk::ThresholdSegmentationLevelSetImageFilter.
+The application was run using Examples/Data/BrainProtonDensitySlice.png and
+Examples/Data/VentricleModel.png as inputs, a threshold of 7.0, variance of 0.1,
+advection weight of 10.0, and an initial isosurface value of 127.5. One case was run for 15
+iterations and the second was run to convergence. Compare the results in the two rightmost images
+of Figure 4.28 with the ventricle segmentation from Figure 4.26 shown in the middle. Jagged edges
+are straightened and the small spur at the upper right-hand side of the mask has been removed.
+The free parameters of this ﬁlter can be adjusted to achieve a wide range of shape variations from the
+original model. Finding the right parameters for your particular application is usually a process of
+trial and error. As with most ITK level set segmentation ﬁlters, examining the propagation (speed)
+and advection images can help the process of tuning parameters. These images are available using
+Set/Get methods from the ﬁlter after it has been updated.
+In some cases it is interesting to take a direct look at the speed image used internally by this ﬁlter.
+
+=== page 858 ===
+4.3. Level Set Segmentation 415
+This may help for setting the correct parameters for driving the segmentation. In order to obtain such
+speed image, the method GenerateSpeedImage() should be invoked ﬁrst. Then we can recover the
+speed image with the GetSpeedImage() method as illustrated in the following lines.
+cannySegmentation->GenerateSpeedImage();
+using SpeedImageType =
+CannySegmentationLevelSetImageFilterType::SpeedImageType;
+using SpeedWriterType = itk::ImageFileWriter<SpeedImageType>;
+auto speedWriter = SpeedWriterType::New();
+speedWriter->SetInput(cannySegmentation->GetSpeedImage());
+4.3.6 Laplacian Level Set Segmentation
+The source code for this section can be found in the ﬁle
+LaplacianSegmentationLevelSetImageFilter.cxx.
+The itk::LaplacianSegmentationLevelSetImageFilter deﬁnes a speed term based on second
+derivative features in the image. The speed term is calculated as the Laplacian of the image values.
+The goal is to attract the evolving level set surface to local zero-crossings in the Laplacian image.
+Like itk::CannySegmentationLevelSetImageFilter, this ﬁlter is more suitable for reﬁning
+existing segmentations than as a stand-alone, region growing algorithm. It is possible to perform
+region growing segmentation, but be aware that the growing surface may tend to become “stuck” at
+local edges.
+The propagation (speed) term for the LaplacianSegmentationLevelSetImageFilter is constructed by
+applying the itk::LaplacianImageFilter to the input feature image. One nice property of using
+the Laplacian is that there are no free parameters in the calculation.
+LaplacianSegmentationLevelSetImageFilter expects two inputs. The ﬁrst is an initial level set in the
+form of an itk::Image. The second input is the feature image g from which the propagation term
+is calculated (see Equation 4.3). Because the ﬁlter performs a second derivative calculation, it is
+generally a good idea to do some preprocessing of the feature image to remove noise.
+Figure 4.29 shows how the image processing pipeline is constructed. We read two images: the image
+to segment and the image that contains the initial implicit surface. The goal is to reﬁne the initial
+model from the second input to better match the structure represented by the initial implicit surface
+(a prior segmentation). The feature image is preprocessed using an anisotropic diffusion ﬁlter.
+Let’s start by including the appropriate header ﬁles.
+#include "itkLaplacianSegmentationLevelSetImageFilter.h"
+#include "itkGradientAnisotropicDiffusionImageFilter.h"
+We deﬁne the image type using a particular pixel type and dimension. In this case we will use 2D
+
+=== page 859 ===
+416 Chapter 4. Segmentation
+Laplacian Binary
+Threshold
+Binary
+Image
+Input
+itk::Image
+Initial
+Model
+itk::Image
+Anisotropic
+Diffusion
+ Gradient
+Propagation
+Weight
+ Maximum
+Iterations
+LevelSet
+Output
+Level−set
+Segmentation
+Figure 4.29: An image processing pipeline using LaplacianSegmentationLevelSetImageFilter for segmenta-
+tion.
+float images.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The input image will be processed with a few iterations of feature-preserving diffusion. We create
+a ﬁlter and set the parameters. The number of iterations and the conductance parameter are taken
+from the command line.
+using DiffusionFilterType =
+itk::GradientAnisotropicDiffusionImageFilter<InternalImageType,
+InternalImageType>;
+auto diffusion = DiffusionFilterType::New();
+diffusion->SetNumberOfIterations(std::stoi(argv[4]));
+diffusion->SetTimeStep(0.125);
+diffusion->SetConductanceParameter(std::stod(argv[5]));
+The following lines deﬁne and instantiate a LaplacianSegmentationLevelSetImageFilter.
+using LaplacianSegmentationLevelSetImageFilterType =
+itk::LaplacianSegmentationLevelSetImageFilter<InternalImageType,
+InternalImageType>;
+LaplacianSegmentationLevelSetImageFilterType::Pointer
+laplacianSegmentation =
+LaplacianSegmentationLevelSetImageFilterType::New();
+As with the other ITK level set segmentation ﬁlters, the terms of the LaplacianSegmentationLevelSe-
+tImageFilter level set equation can be weighted by scalars. For this application we will modify the
+
+=== page 860 ===
+4.3. Level Set Segmentation 417
+relative weight of the propagation term. The curvature term weight is set to its default of 1. The
+advection term is not used in this ﬁlter.
+laplacianSegmentation->SetCurvatureScaling(1.0);
+laplacianSegmentation->SetPropagationScaling(std::stod(argv[6]));
+The maximum number of iterations is set from the command line. It may not be desirable in some
+applications to run the ﬁlter to convergence. Only a few iterations may be required.
+laplacianSegmentation->SetMaximumRMSError(0.002);
+laplacianSegmentation->SetNumberOfIterations(std::stoi(argv[8]));
+Finally, it is very important to specify the isovalue of the surface in the initial model input image. In a
+binary image, for example, the isosurface is found midway between the foreground and background
+values.
+laplacianSegmentation->SetIsoSurfaceValue(std::stod(argv[7]));
+The ﬁlters are now connected in a pipeline indicated in Figure 4.29.
+diffusion->SetInput(reader1->GetOutput());
+laplacianSegmentation->SetInput(reader2->GetOutput());
+laplacianSegmentation->SetFeatureImage(diffusion->GetOutput());
+thresholder->SetInput(laplacianSegmentation->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+Invoking the Update() method on the writer triggers the execution of the pipeline. As usual, the
+call is placed in a try/catch block to handle any exceptions that may be thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+We can use this ﬁlter to make some subtle reﬁnements to the ventricle segmentation
+from the example using the ﬁlter itk::ThresholdSegmentationLevelSetImageFilter.
+This application was run using Examples/Data/BrainProtonDensitySlice.png and
+Examples/Data/VentricleModel.png as inputs. We used 10 iterations of the diffusion ﬁl-
+ter with a conductance of 2.0. The propagation scaling was set to 1.0 and the ﬁlter was run
+
+=== page 861 ===
+418 Chapter 4. Segmentation
+Figure 4.30: Results of applying LaplacianSegmentationLevelSetImageFilter to a prior ventricle segmentation.
+Shown from left to right are the original image, the prior segmentation of the ventricle from Figure 4.26, and the
+reﬁnement of the prior using LaplacianSegmentationLevelSetImageFilter.
+until convergence. Compare the results in the rightmost images of Figure 4.30 with the ventricle
+segmentation from Figure 4.26 shown in the middle. Jagged edges are straightened and the small
+spur at the upper right-hand side of the mask has been removed.
+4.3.7 Geodesic Active Contours Segmentation With Shape Guidance
+The source code for this section can be found in the ﬁle
+GeodesicActiveContourShapePriorLevelSetImageFilter.cxx.
+In medical imaging applications, the general shape, location and orientation of an anatomical struc-
+ture of interest is typically known a priori. This information can be used to aid the segmentation
+process especially when image contrast is low or when the object boundary is not distinct.
+In [33], Leventon et al. extended the geodesic active contours method
+with an additional shape-inﬂuenced term in the driving PDE. The
+itk::GeodesicActiveContourShapePriorLevelSetImageFilter is a generalization of
+Leventon’s approach and its use is illustrated in the following example.
+To support shape-guidance, the generic level set equation (Eqn( 4.3)) is extended to incorporate a
+shape guidance term:
+ξ(ψ∗(x) − ψ(x)) (4.6)
+where ψ∗ is the signed distance function of the “best-ﬁt” shape with respect to a shape model. The
+new term has the effect of driving the contour towards the best-ﬁt shape. The scalar ξ weights the
+
+=== page 862 ===
+4.3. Level Set Segmentation 419
+inﬂuence of the shape term in the overall evolution. In general, the best-ﬁt shape is not known ahead
+of time and has to be iteratively estimated in conjunction with the contour evolution.
+As with the itk::GeodesicActiveContourLevelSetImageFilter, the GeodesicActiveContour-
+ShapePriorLevelSetImageFilter expects two input images: the ﬁrst is an initial level set and the sec-
+ond a feature image that represents the image edge potential. The conﬁguration of this example is
+quite similar to the example in Section 4.3.3 and hence the description will focus on the new objects
+involved in the segmentation process as shown in Figure 4.31.
+The process pipeline begins with centering the input image using the the
+itk::ChangeInformationImageFilter to simplify the estimation of the pose of the shape,
+to be explained later. The centered image is then smoothed using non-linear diffusion to remove
+noise and the gradient magnitude is computed from the smoothed image. For simplicity, this
+example uses the itk::BoundedReciprocalImageFilter to produce the edge potential image.
+The itk::FastMarchingImageFilter creates an initial level set using three user speciﬁed
+seed positions and an initial contour radius. Three seeds are used in this example to facilitate
+the segmentation of long narrow objects in a smaller number of iterations. The output of the
+FastMarchingImageFilter is passed as the input to the GeodesicActiveContourShapePriorLevelSe-
+tImageFilter. At then end of the segmentation process, the output level set is passed to the
+itk::BinaryThresholdImageFilter to produce a binary mask representing the segmented ob-
+ject.
+The remaining objects in Figure 4.31 are used for shape modeling and estimation. The
+itk::PCAShapeSignedDistanceFunction represents a statistical shape model deﬁned by a mean
+signed distance and the ﬁrst K principal components modes; while the itk::Euler2DTransform is
+used to represent the pose of the shape. In this implementation, the best-ﬁt shape estimation problem
+is reformulated as a minimization problem where the itk::ShapePriorMAPCostFunction is the
+cost function to be optimized using the itk::OnePlusOneEvolutionaryOptimizer.
+It should be noted that, although particular shape model, transform cost function, and optimizer
+are used in this example, the implementation is generic, allowing different instances of these com-
+ponents to be plugged in. This ﬂexibility allows a user to tailor the behavior of the segmentation
+process to suit the circumstances of the targeted application.
+Let’s start the example by including the headers of the new ﬁlters involved in the segmentation.
+#include "itkGeodesicActiveContourShapePriorLevelSetImageFilter.h"
+#include "itkChangeInformationImageFilter.h"
+#include "itkBoundedReciprocalImageFilter.h"
+Next, we include the headers of the objects involved in shape modeling and estimation.
+#include "itkPCAShapeSignedDistanceFunction.h"
+#include "itkEuler2DTransform.h"
+#include "itkOnePlusOneEvolutionaryOptimizer.h"
+#include "itkNormalVariateGenerator.h"
+#include "itkNumericSeriesFileNames.h"
+
+=== page 863 ===
+420 Chapter 4. Segmentation
+Anisotropic 
+Diffusion 
+Change 
+Information 
+(Center Image) 
+Gradient 
+Magnitude 
+Fast 
+Marching 
+Bounded 
+Reciprocal 
+Geodesic 
+ActiveContour 
+ShapePrior 
+Input 
+Image 
+Edge 
+Image 
+Output 
+Binary 
+Image 
+Seeds/ 
+Distance 
+Sigma 
+Binary 
+Threshold 
+Prop./ 
+Shape 
+Scaling 
+PCAShape 
+SignedDistance Euler2DTransform 
+ShapePriorMAP 
+CostFunction 
+OnePlusOne 
+Evolutionary 
+Optimizer 
+NormalVariate 
+Generator 
+Initial 
+LevelSet 
+Mean 
+Shape 
+Image 
+Shape 
+Mode 
+Images 
+Figure 4.31: Collaboration diagram for the GeodesicActiveContourShapePriorLevelSetImageFilter applied to
+a segmentation task.
+
+=== page 864 ===
+4.3. Level Set Segmentation 421
+Given the numerous parameters involved in tuning this segmentation method it is not uncommon
+for a segmentation process to run for several minutes and still produce an unsatisfactory result. For
+debugging purposes it is quite helpful to track the evolution of the segmentation as it progresses.
+The following deﬁnes a custom itk::Command class for monitoring the RMS change and shape
+parameters at each iteration.
+#include "itkCommand.h"
+template <class TFilter>
+class CommandIterationUpdate : public itk::Command
+{
+public:
+using Self = CommandIterationUpdate;
+using Superclass = itk::Command;
+using Pointer = itk::SmartPointer<Self>;
+itkNewMacro(Self);
+protected:
+CommandIterationUpdate() = default;
+public:
+void
+Execute(itk::Object * caller, const itk::EventObject & event) override
+{
+Execute((const itk::Object *)caller, event);
+}
+void
+Execute(const itk::Object * object, const itk::EventObject & event) override
+{
+const auto * filter = static_cast<const TFilter *>(object);
+if (typeid(event) != typeid(itk::IterationEvent))
+{
+return;
+}
+std::cout << filter->GetElapsedIterations() << ": ";
+std::cout << filter->GetRMSChange() << " ";
+std::cout << filter->GetCurrentParameters() << std::endl;
+}
+};
+We deﬁne the image type using a particular pixel type and dimension. In this case we will use 2D
+float images.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The following line instantiate a itk::GeodesicActiveContourShapePriorLevelSetImageFilter
+using the New() method.
+
+=== page 865 ===
+422 Chapter 4. Segmentation
+using GeodesicActiveContourFilterType =
+itk::GeodesicActiveContourShapePriorLevelSetImageFilter<
+InternalImageType,
+InternalImageType>;
+auto geodesicActiveContour = GeodesicActiveContourFilterType::New();
+The itk::ChangeInformationImageFilter is the ﬁrst ﬁlter in the preprocessing stage and is
+used to force the image origin to the center of the image.
+using CenterFilterType =
+itk::ChangeInformationImageFilter<InternalImageType>;
+auto center = CenterFilterType::New();
+center->CenterImageOn();
+In this example, we will use the bounded reciprocal 1/(1 + x) of the image gradient magnitude as
+the edge potential feature image.
+using ReciprocalFilterType =
+itk::BoundedReciprocalImageFilter<InternalImageType, InternalImageType>;
+auto reciprocal = ReciprocalFilterType::New();
+In the GeodesicActiveContourShapePriorLevelSetImageFilter, scaling parameters are used to
+trade off between the propagation (inﬂation), the curvature (smoothing), the advection, and the
+shape inﬂuence terms. These parameters are set using methods SetPropagationScaling(),
+SetCurvatureScaling(), SetAdvectionScaling() and SetShapePriorScaling(). In this ex-
+ample, we will set the curvature and advection scales to one and let the propagation and shape prior
+scale be command-line arguments.
+geodesicActiveContour->SetPropagationScaling(propagationScaling);
+geodesicActiveContour->SetShapePriorScaling(shapePriorScaling);
+geodesicActiveContour->SetCurvatureScaling(1.0);
+geodesicActiveContour->SetAdvectionScaling(1.0);
+Each iteration, the current “best-ﬁt” shape is estimated from the edge potential image and the current
+contour. To increase speed, only information within the sparse ﬁeld layers of the current contour is
+used in the estimation. The default number of sparse ﬁeld layers is the same as the ImageDimen-
+sion which does not contain enough information to get a reliable best-ﬁt shape estimate. Thus, we
+override the default and set the number of layers to 4.
+geodesicActiveContour->SetNumberOfLayers(4);
+The ﬁlters are then connected in a pipeline as illustrated in Figure 4.31.
+
+=== page 866 ===
+4.3. Level Set Segmentation 423
+center->SetInput(reader->GetOutput());
+smoothing->SetInput(center->GetOutput());
+gradientMagnitude->SetInput(smoothing->GetOutput());
+reciprocal->SetInput(gradientMagnitude->GetOutput());
+geodesicActiveContour->SetInput(fastMarching->GetOutput());
+geodesicActiveContour->SetFeatureImage(reciprocal->GetOutput());
+thresholder->SetInput(geodesicActiveContour->GetOutput());
+writer->SetInput(thresholder->GetOutput());
+Next, we deﬁne the shape model. In this example, we use an implicit shape model based on the
+principal components such that:
+ψ∗(x) = µ(x) +∑
+k
+αkuk(x) (4.7)
+where µ(x) is the mean signed distance computed from training set of segmented objects and uk(x)
+are the ﬁrst K principal components of the offset (signed distance - mean). The coefﬁcients {αk}
+form the set of shape parameters.
+Given a set of training data, the itk::ImagePCAShapeModelEstimator can be used to obtain the
+mean and principal mode shape images required by PCAShapeSignedDistanceFunction.
+using ShapeFunctionType =
+itk::PCAShapeSignedDistanceFunction<double, Dimension, InternalImageType>;
+auto shape = ShapeFunctionType::New();
+shape->SetNumberOfPrincipalComponents(numberOfPCAModes);
+In this example, we will read the mean shape and principal mode images from ﬁle. We will assume
+that the ﬁlenames of the mode images form a numeric series starting from index 0.
+auto meanShapeReader = ReaderType::New();
+meanShapeReader->SetFileName(argv[13]);
+meanShapeReader->Update();
+std::vector<InternalImageType::Pointer> shapeModeImages(numberOfPCAModes);
+auto fileNamesCreator = itk::NumericSeriesFileNames::New();
+fileNamesCreator->SetStartIndex(0);
+fileNamesCreator->SetEndIndex(numberOfPCAModes - 1);
+fileNamesCreator->SetSeriesFormat(argv[15]);
+const std::vector<std::string> & shapeModeFileNames =
+fileNamesCreator->GetFileNames();
+for (unsigned int k = 0; k < numberOfPCAModes; ++k)
+
+=== page 867 ===
+424 Chapter 4. Segmentation
+{
+auto shapeModeReader = ReaderType::New();
+shapeModeReader->SetFileName(shapeModeFileNames[k].c_str());
+shapeModeReader->Update();
+shapeModeImages[k] = shapeModeReader->GetOutput();
+}
+shape->SetMeanImage(meanShapeReader->GetOutput());
+shape->SetPrincipalComponentImages(shapeModeImages);
+Further we assume that the shape modes have been normalized by multiplying with the correspond-
+ing singular value. Hence, we can set the principal component standard deviations to all ones.
+ShapeFunctionType::ParametersType pcaStandardDeviations(numberOfPCAModes);
+pcaStandardDeviations.Fill(1.0);
+shape->SetPrincipalComponentStandardDeviations(pcaStandardDeviations);
+Next, we instantiate a itk::Euler2DTransform and connect it to the PCASignedDistanceFunc-
+tion. The transform represent the pose of the shape. The parameters of the transform forms the set
+of pose parameters.
+using TransformType = itk::Euler2DTransform<double>;
+auto transform = TransformType::New();
+shape->SetTransform(transform);
+Before updating the level set at each iteration, the parameters of the current best-ﬁt shape is estimated
+by minimizing the itk::ShapePriorMAPCostFunction. The cost function is composed of four
+terms: contour ﬁt, image ﬁt, shape prior and pose prior. The user can specify the weights applied to
+each term.
+using CostFunctionType =
+itk::ShapePriorMAPCostFunction<InternalImageType, InternalPixelType>;
+auto costFunction = CostFunctionType::New();
+CostFunctionType::WeightsType weights;
+weights[0] = 1.0; // weight for contour fit term
+weights[1] = 20.0; // weight for image fit term
+weights[2] = 1.0; // weight for shape prior term
+weights[3] = 1.0; // weight for pose prior term
+costFunction->SetWeights(weights);
+Contour ﬁt measures the likelihood of seeing the current evolving contour for a given set of shape/-
+pose parameters. This is computed by counting the number of pixels inside the current contour but
+
+=== page 868 ===
+4.3. Level Set Segmentation 425
+outside the current shape.
+Image ﬁt measures the likelihood of seeing certain image features for a given set of shape/pose
+parameters. This is computed by assuming that ( 1 - edge potential ) approximates a zero-mean,
+unit variance Gaussian along the normal of the evolving contour. Image ﬁt is then computed by
+computing the Laplacian goodness of ﬁt of the Gaussian:
+∑ (G(ψ(x)) − |1 − g(x)|)2 (4.8)
+where G is a zero-mean, unit variance Gaussian and g is the edge potential feature image.
+The pose parameters are assumed to have a uniform distribution and hence do not contribute to the
+cost function. The shape parameters are assumed to have a Gaussian distribution. The parameters
+of the distribution are user-speciﬁed. Since we assumed the principal modes have already been
+normalized, we set the distribution to zero mean and unit variance.
+CostFunctionType::ArrayType mean(shape->GetNumberOfShapeParameters());
+CostFunctionType::ArrayType stddev(shape->GetNumberOfShapeParameters());
+mean.Fill(0.0);
+stddev.Fill(1.0);
+costFunction->SetShapeParameterMeans(mean);
+costFunction->SetShapeParameterStandardDeviations(stddev);
+In this example, we will use the itk::OnePlusOneEvolutionaryOptimizer to optimize the cost
+function.
+using OptimizerType = itk::OnePlusOneEvolutionaryOptimizer;
+auto optimizer = OptimizerType::New();
+The evolutionary optimization algorithm is based on testing random permutations of the parameters.
+As such, we need to provide the optimizer with a random number generator. In the following lines,
+we create a itk::NormalVariateGenerator, seed it, and connect it to the optimizer.
+using GeneratorType = itk::Statistics::NormalVariateGenerator;
+auto generator = GeneratorType::New();
+generator->Initialize(20020702);
+optimizer->SetNormalVariateGenerator(generator);
+The cost function has K + 3 parameters. The ﬁrst K parameters are the principal component multi-
+pliers, followed by the 2D rotation parameter (in radians) and the x- and y- translation parameters (in
+mm). We need to carefully scale the different types of parameters to compensate for the differences
+in the dynamic ranges of the parameters.
+
+=== page 869 ===
+426 Chapter 4. Segmentation
+OptimizerType::ScalesType scales(shape->GetNumberOfParameters());
+scales.Fill(1.0);
+for (unsigned int k = 0; k < numberOfPCAModes; ++k)
+{
+scales[k] = 20.0; // scales for the pca mode multiplier
+}
+scales[numberOfPCAModes] = 350.0; // scale for 2D rotation
+optimizer->SetScales(scales);
+Next, we specify the initial radius, the shrink and grow mutation factors and termination criteria of
+the optimizer. Since the best-ﬁt shape is re-estimated each iteration of the curve evolution, we do
+not need to spend too much time ﬁnding the true minimizing solution each time; we only need to
+head towards it. As such, we only require a small number of optimizer iterations.
+double initRadius = 1.05;
+double grow = 1.1;
+double shrink = pow(grow, -0.25);
+optimizer->Initialize(initRadius, grow, shrink);
+optimizer->SetEpsilon(1.0e-6); // minimal search radius
+optimizer->SetMaximumIteration(15);
+Before starting the segmentation process we need to also supply the initial best-ﬁt shape estimate. In
+this example, we start with the unrotated mean shape with the initial x- and y- translation speciﬁed
+through command-line arguments.
+ShapeFunctionType::ParametersType parameters(
+shape->GetNumberOfParameters());
+parameters.Fill(0.0);
+parameters[numberOfPCAModes + 1] = std::stod(argv[16]); // startX
+parameters[numberOfPCAModes + 2] = std::stod(argv[17]); // startY
+Finally, we connect all the components to the ﬁlter and add our observer.
+geodesicActiveContour->SetShapeFunction(shape);
+geodesicActiveContour->SetCostFunction(costFunction);
+geodesicActiveContour->SetOptimizer(optimizer);
+geodesicActiveContour->SetInitialParameters(parameters);
+using CommandType = CommandIterationUpdate<GeodesicActiveContourFilterType>;
+auto observer = CommandType::New();
+geodesicActiveContour->AddObserver(itk::IterationEvent(), observer);
+The invocation of the Update() method on the writer triggers the execution of the pipeline. As
+usual, the call is placed in a try/catch block to handle exceptions should errors occur.
+
+=== page 870 ===
+4.3. Level Set Segmentation 427
+Figure 4.32: The input image to the GeodesicActiveContourShapePriorLevelSetImageFilter is a synthesized
+MR-T1 mid-sagittal slice (217 × 180 pixels, 1 × 1 mm spacing) of the brain (left) and the initial best-ﬁt shape
+(right) chosen to roughly overlap the corpus callosum in the image to be segmented.
+−3σ mean +3σ
+mode 0:
+mode 1:
+mode 2:
+Figure 4.33: First three PCA modes of a low-resolution (58 × 31 pixels, 2 × 2 mm spacing) corpus callosum
+model used in the shape guided geodesic active contours example.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+return EXIT_FAILURE;
+}
+Deviating from previous examples, we will demonstrate this example using
+BrainMidSagittalSlice.png (Figure 4.32, left) from the Examples/Data directory.
+The aim here is to segment the corpus callosum from the image using a shape model
+deﬁned by CorpusCallosumMeanShape.mha and the ﬁrst three principal components
+CorpusCallosumMode0.mha, CorpusCallosumMode1.mha and CorpusCallosumMode12.mha.
+As shown in Figure 4.33, the ﬁrst mode captures scaling, the second mode captures the shifting of
+mass between the rostrum and the splenium and the third mode captures the degree of curvature.
+Segmentation results with and without shape guidance are shown in Figure 4.34.

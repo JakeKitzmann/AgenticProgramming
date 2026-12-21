@@ -1,0 +1,662 @@
+
+=== page 798 ===
+CHAPTER
+FOUR
+SEGMENTATION
+Segmentation of medical images is a challenging task. A myriad of different methods have been
+proposed and implemented in recent years. In spite of the huge effort invested in this problem, there
+is no single approach that can generally solve the problem of segmentation for the large variety of
+image modalities existing today.
+The most effective segmentation algorithms are obtained by carefully customizing combinations of
+components. The parameters of these components are tuned for the characteristics of the image
+modality used as input and the features of the anatomical structure to be segmented.
+The Insight Toolkit provides a basic set of algorithms that can be used to develop and customize
+a full segmentation application. Some of the most commonly used segmentation components are
+described in the following sections.
+4.1 Region Growing
+Region growing algorithms have proven to be an effective approach for image segmentation. The
+basic approach of a region growing algorithm is to start from a seed region (typically one or more
+pixels) that are considered to be inside the object to be segmented. The pixels neighboring this
+region are evaluated to determine if they should also be considered part of the object. If so, they are
+added to the region and the process continues as long as new pixels are added to the region. Region
+growing algorithms vary depending on the criteria used to decide whether a pixel should be included
+in the region or not, the type connectivity used to determine neighbors, and the strategy used to visit
+neighboring pixels.
+Several implementations of region growing are available in ITK. This section describes some of the
+most commonly used.
+
+=== page 799 ===
+356 Chapter 4. Segmentation
+4.1.1 Connected Threshold
+A simple criterion for including pixels in a growing region is to evaluate intensity value inside a
+speciﬁc interval.
+The source code for this section can be found in the ﬁle
+ConnectedThresholdImageFilter.cxx.
+The following example illustrates the use of the itk::ConnectedThresholdImageFilter. This
+ﬁlter uses the ﬂood ﬁll iterator. Most of the algorithmic complexity of a region growing method
+comes from visiting neighboring pixels. The ﬂood ﬁll iterator assumes this responsibility and greatly
+simpliﬁes the implementation of the region growing algorithm. Thus the algorithm is left to establish
+a criterion to decide whether a particular pixel should be included in the current region or not.
+The criterion used by the ConnectedThresholdImageFilter is based on an interval of intensity
+values provided by the user. Lower and upper threshold values should be provided. The region-
+growing algorithm includes those pixels whose intensities are inside the interval.
+I(X) ∈ [lower,upper] (4.1)
+Let’s look at the minimal code required to use this algorithm. First, the following header deﬁning
+the ConnectedThresholdImageFilter class must be included.
+#include "itkConnectedThresholdImageFilter.h"
+Noise present in the image can reduce the capacity of this ﬁlter to grow large regions. When faced
+with noisy images, it is usually convenient to pre-process the image by using an edge-preserving
+smoothing ﬁlter. Any of the ﬁlters discussed in Section 2.7.3 could be used to this end. In this
+particular example we use the itk::CurvatureFlowImageFilter, so we need to include its header
+ﬁle.
+#include "itkCurvatureFlowImageFilter.h"
+We declare the image type based on a particular pixel type and dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The smoothing ﬁlter is instantiated using the image type as a template parameter.
+
+=== page 800 ===
+4.1. Region Growing 357
+using CurvatureFlowImageFilterType =
+itk::CurvatureFlowImageFilter<InternalImageType, InternalImageType>;
+Then the ﬁlter is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto smoothing = CurvatureFlowImageFilterType::New();
+We now declare the type of the region growing ﬁlter. In this case it is the
+ConnectedThresholdImageFilter.
+using ConnectedFilterType =
+itk::ConnectedThresholdImageFilter<InternalImageType, InternalImageType>;
+Then we construct one ﬁlter of this class using the New() method.
+auto connectedThreshold = ConnectedFilterType::New();
+Now it is time to connect a simple, linear pipeline. A ﬁle reader is added at the beginning of the
+pipeline and a cast ﬁlter and writer are added at the end. The cast ﬁlter is required to convert float
+pixel types to integer types since only a few image ﬁle formats support float types.
+smoothing->SetInput(reader->GetOutput());
+connectedThreshold->SetInput(smoothing->GetOutput());
+caster->SetInput(connectedThreshold->GetOutput());
+writer->SetInput(caster->GetOutput());
+CurvatureFlowImageFilter requires a couple of parameters. The following are typical values
+for 2D images. However, these values may have to be adjusted depending on the amount of noise
+present in the input image.
+smoothing->SetNumberOfIterations(5);
+smoothing->SetTimeStep(0.125);
+We now set the lower and upper threshold values. Any pixel whose value is between
+lowerThreshold and upperThreshold will be included in the region, and any pixel whose value is
+outside will be excluded. Setting these values too close together will be too restrictive for the region
+to grow; setting them too far apart will cause the region to engulf the image.
+connectedThreshold->SetLower(lowerThreshold);
+connectedThreshold->SetUpper(upperThreshold);
+
+=== page 801 ===
+358 Chapter 4. Segmentation
+Structure Seed Index Lower Upper Output Image
+White matter (60,116) 150 180 Second from left in Figure 4.1
+Ventricle (81,112) 210 250 Third from left in Figure 4.1
+Gray matter (107,69) 180 210 Fourth from left in Figure 4.1
+Table 4.1: Parameters used for segmenting some brain structures shown in Figure 4.1 with the ﬁlter
+itk::ConnectedThresholdImageFilter.
+The output of this ﬁlter is a binary image with zero-value pixels everywhere except on the extracted
+region. The intensity value set inside the region is selected with the method SetReplaceValue().
+connectedThreshold->SetReplaceValue(255);
+The algorithm must be initialized by setting a seed point (i.e., the itk::Index of the pixel from
+which the region will grow) using the SetSeed() method. It is convenient to initialize with a point
+in a typical region of the anatomical structure to be segmented.
+connectedThreshold->SetSeed(index);
+Invocation of the Update() method on the writer triggers execution of the pipeline. It is usually
+wise to put update calls in a try/catch block in case errors occur and exceptions are thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+Let’s run this example using as input the image BrainProtonDensitySlice.png provided in the
+directory Examples/Data. We can easily segment the major anatomical structures by providing
+seeds in the appropriate locations and deﬁning values for the lower and upper thresholds. Figure 4.1
+illustrates several examples of segmentation. The parameters used are presented in Table 4.1.
+Notice that the gray matter is not being completely segmented. This illustrates the vulnerability of
+the region-growing methods when the anatomical structures to be segmented do not have a homo-
+geneous statistical distribution over the image space. You may want to experiment with different
+values of the lower and upper thresholds to verify how the accepted region will extend.
+Another option for segmenting regions is to take advantage of the functionality provided by the
+ConnectedThresholdImageFilter for managing multiple seeds. The seeds can be passed one-
+
+=== page 802 ===
+4.1. Region Growing 359
+Figure 4.1: Segmentation results for the ConnectedThreshold ﬁlter for various seed points.
+by-one to the ﬁlter using the AddSeed() method. You could imagine a user interface in which an
+operator clicks on multiple points of the object to be segmented and each selected point is passed as
+a seed to this ﬁlter.
+4.1.2 Otsu Segmentation
+Another criterion for classifying pixels is to minimize the error of misclassiﬁcation. The goal is to
+ﬁnd a threshold that classiﬁes the image into two clusters such that we minimize the area under the
+histogram for one cluster that lies on the other cluster’s side of the threshold. This is equivalent to
+minimizing the within class variance or equivalently maximizing the between class variance.
+The source code for this section can be found in the ﬁle
+OtsuThresholdImageFilter.cxx.
+This example illustrates how to use the itk::OtsuThresholdImageFilter.
+#include "itkOtsuThresholdImageFilter.h"
+The next step is to decide which pixel types to use for the input and output images, and to deﬁne the
+image dimension.
+using InputPixelType = unsigned char;
+using OutputPixelType = unsigned char;
+constexpr unsigned int Dimension = 2;
+The input and output image types are now deﬁned using their respective pixel types and dimensions.
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The ﬁlter type can be instantiated using the input and output image types deﬁned above.
+
+=== page 803 ===
+360 Chapter 4. Segmentation
+using FilterType =
+itk::OtsuThresholdImageFilter<InputImageType, OutputImageType>;
+An itk::ImageFileReader class is also instantiated in order to read image data from a ﬁle. (See
+Section 1 on page 1 for more information about reading and writing data.)
+using ReaderType = itk::ImageFileReader<InputImageType>;
+An itk::ImageFileWriter is instantiated in order to write the output image to a ﬁle.
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+Both the ﬁlter and the reader are created by invoking their New() methods and assigning the result
+to itk::SmartPointers.
+auto reader = ReaderType::New();
+auto filter = FilterType::New();
+The image obtained with the reader is passed as input to the OtsuThresholdImageFilter.
+filter->SetInput(reader->GetOutput());
+The method SetOutsideValue() deﬁnes the intensity value to be assigned to those pixels
+whose intensities are outside the range deﬁned by the lower and upper thresholds. The method
+SetInsideValue() deﬁnes the intensity value to be assigned to pixels with intensities falling in-
+side the threshold range.
+filter->SetOutsideValue(outsideValue);
+filter->SetInsideValue(insideValue);
+Execution of the ﬁlter is triggered by invoking the Update() method, which we wrap in a
+try/catch block. If the ﬁlter’s output has been passed as input to subsequent ﬁlters, the Update()
+call on any downstream ﬁlters in the pipeline will indirectly trigger the update of this ﬁlter.
+try
+{
+filter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Exception thrown " << excp << std::endl;
+}
+
+=== page 804 ===
+4.1. Region Growing 361
+Figure 4.2: Effect of the OtsuThresholdImageFilter on a slice from a MRI proton density image of the brain.
+We can now retrieve the internally-computed threshold value with the GetThreshold() method and
+print it to the console.
+int threshold = filter->GetThreshold();
+std::cout << "Threshold = " << threshold << std::endl;
+Figure 4.2 illustrates the effect of this ﬁlter on a MRI proton density image of the brain. This
+ﬁgure shows the limitations of this ﬁlter for performing segmentation by itself. These limitations
+are particularly noticeable in noisy images and in images lacking spatial uniformity as is the case
+with MRI due to ﬁeld bias.
+The following classes provide similar functionality:
+• itk::ThresholdImageFilter
+The source code for this section can be found in the ﬁle
+OtsuMultipleThresholdImageFilter.cxx.
+This example illustrates how to use the itk::OtsuMultipleThresholdsCalculator.
+#include "itkOtsuMultipleThresholdsCalculator.h"
+OtsuMultipleThresholdsCalculator calculates thresholds for a given histogram so as to max-
+imize the between-class variance. We use ScalarImageToHistogramGenerator to generate his-
+
+=== page 805 ===
+362 Chapter 4. Segmentation
+tograms. The histogram type deﬁned by the generator is then used to instantiate the type of the Otsu
+threshold calculator.
+using ScalarImageToHistogramGeneratorType =
+itk::Statistics::ScalarImageToHistogramGenerator<InputImageType>;
+using HistogramType = ScalarImageToHistogramGeneratorType::HistogramType;
+using CalculatorType = itk::OtsuMultipleThresholdsCalculator<HistogramType>;
+Once thresholds are computed we will use BinaryThresholdImageFilter to segment the input
+image.
+using FilterType =
+itk::BinaryThresholdImageFilter<InputImageType, OutputImageType>;
+Create a histogram generator and calculator using the standard New() method.
+ScalarImageToHistogramGeneratorType::Pointer
+scalarImageToHistogramGenerator =
+ScalarImageToHistogramGeneratorType::New();
+auto calculator = CalculatorType::New();
+auto filter = FilterType::New();
+Set the following properties for the histogram generator and the calculators, in this case grabbing
+the number of thresholds from the command line.
+scalarImageToHistogramGenerator->SetNumberOfBins(128);
+calculator->SetNumberOfThresholds(std::stoi(argv[4]));
+The pipeline will look as follows:
+scalarImageToHistogramGenerator->SetInput(reader->GetOutput());
+calculator->SetInputHistogram(scalarImageToHistogramGenerator->GetOutput());
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+Here we obtain a const reference to the thresholds by calling the GetOutput() method.
+const CalculatorType::OutputType & thresholdVector =
+calculator->GetOutput();
+We now iterate through thresholdVector, printing each value to the console and writing an image
+thresholded with adjacent values from the container. (In the edge cases, the minimum and maximum
+values of the InternalPixelType are used).
+
+=== page 806 ===
+4.1. Region Growing 363
+for (auto itNum = thresholdVector.begin(); itNum != thresholdVector.end();
+++itNum)
+{
+std::cout
+<< "OtsuThreshold[" << static_cast<int>(itNum - thresholdVector.begin())
+<< "] = "
+<< static_cast<
+itk::NumericTraits<CalculatorType::MeasurementType>::PrintType>(
+*itNum)
+<< std::endl;
+Also write out the image thresholded between the upper threshold and the max intensity.
+upperThreshold = itk::NumericTraits<InputPixelType>::max();
+filter->SetLowerThreshold(lowerThreshold);
+filter->SetUpperThreshold(upperThreshold);
+4.1.3 Neighborhood Connected
+The source code for this section can be found in the ﬁle
+NeighborhoodConnectedImageFilter.cxx.
+The following example illustrates the use of the itk::NeighborhoodConnectedImageFilter.
+This ﬁlter is a close variant of the itk::ConnectedThresholdImageFilter. On one hand, the
+ConnectedThresholdImageFilter considers only the value of the pixel itself when determining
+whether it belongs to the region: if its value is within the interval [lowerThreshold,upperThreshold]
+it is included, otherwise it is excluded. NeighborhoodConnectedImageFilter, on the other hand,
+considers a user-deﬁned neighborhood surrounding the pixel, requiring that the intensity of each
+neighbor be within the interval for it to be included.
+The reason for considering the neighborhood intensities instead of only the current pixel intensity
+is that small structures are less likely to be accepted in the region. The operation of this ﬁlter
+is equivalent to applying ConnectedThresholdImageFilter followed by mathematical morphol-
+ogy erosion using a structuring element of the same shape as the neighborhood provided to the
+NeighborhoodConnectedImageFilter.
+#include "itkNeighborhoodConnectedImageFilter.h"
+The itk::CurvatureFlowImageFilter is used here to smooth the image while preserving edges.
+#include "itkCurvatureFlowImageFilter.h"
+We now deﬁne the image type using a particular pixel type and image dimension. In this case the
+float type is used for the pixels due to the requirements of the smoothing ﬁlter.
+
+=== page 807 ===
+364 Chapter 4. Segmentation
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The smoothing ﬁlter type is instantiated using the image type as a template parameter.
+using CurvatureFlowImageFilterType =
+itk::CurvatureFlowImageFilter<InternalImageType, InternalImageType>;
+Then, the ﬁlter is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto smoothing = CurvatureFlowImageFilterType::New();
+We now declare the type of the region growing ﬁlter. In this case it is the NeighborhoodConnected-
+ImageFilter.
+using ConnectedFilterType =
+itk::NeighborhoodConnectedImageFilter<InternalImageType,
+InternalImageType>;
+One ﬁlter of this class is constructed using the New() method.
+auto neighborhoodConnected = ConnectedFilterType::New();
+Now it is time to create a simple, linear data processing pipeline. A ﬁle reader is added at the
+beginning of the pipeline and a cast ﬁlter and writer are added at the end. The cast ﬁlter is required
+to convert float pixel types to integer types since only a few image ﬁle formats support float
+types.
+smoothing->SetInput(reader->GetOutput());
+neighborhoodConnected->SetInput(smoothing->GetOutput());
+caster->SetInput(neighborhoodConnected->GetOutput());
+writer->SetInput(caster->GetOutput());
+CurvatureFlowImageFilter requires a couple of parameters. The following are typical values for
+2D images. However, they may have to be adjusted depending on the amount of noise present in the
+input image.
+smoothing->SetNumberOfIterations(5);
+smoothing->SetTimeStep(0.125);
+
+=== page 808 ===
+4.1. Region Growing 365
+NeighborhoodConnectedImageFilter requires that two main parameters are speciﬁed. They are
+the lower and upper thresholds of the interval in which intensity values must fall to be included in
+the region. Setting these two values too close will not allow enough ﬂexibility for the region to grow.
+Setting them too far apart will result in a region that engulfs the image.
+neighborhoodConnected->SetLower(lowerThreshold);
+neighborhoodConnected->SetUpper(upperThreshold);
+Here, we add the crucial parameter that deﬁnes the neighborhood size used to determine whether a
+pixel lies in the region. The larger the neighborhood, the more stable this ﬁlter will be against noise
+in the input image, but also the longer the computing time will be. Here we select a ﬁlter of radius
+2 along each dimension. This results in a neighborhood of 5 × 5 pixels.
+InternalImageType::SizeType radius;
+radius[0] = 2; // two pixels along X
+radius[1] = 2; // two pixels along Y
+neighborhoodConnected->SetRadius(radius);
+As in the ConnectedThresholdImageFilter example, we must provide the intensity value to be
+used for the output pixels accepted in the region and at least one seed point to deﬁne the starting
+point.
+neighborhoodConnected->SetSeed(index);
+neighborhoodConnected->SetReplaceValue(255);
+Invocation of the Update() method on the writer triggers the execution of the pipeline. It is usually
+wise to put update calls in a try/catch block in case errors occur and exceptions are thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+Now we’ll run this example using the image BrainProtonDensitySlice.png as input available
+from the directory Examples/Data. We can easily segment the major anatomical structures by
+providing seeds in the appropriate locations and deﬁning values for the lower and upper thresholds.
+For example
+
+=== page 809 ===
+366 Chapter 4. Segmentation
+Figure 4.3: Segmentation results of the NeighborhoodConnectedImageFilter for various seed points.
+Structure Seed Index Lower Upper Output Image
+White matter (60,116) 150 180 Second from left in Figure 4.3
+Ventricle (81,112) 210 250 Third from left in Figure 4.3
+Gray matter (107,69) 180 210 Fourth from left in Figure 4.3
+As with the ConnectedThresholdImageFilter example, several seeds could be provided to
+the ﬁlter by repeatedly calling the AddSeed() method with different indices. Compare Figures
+4.3 and 4.1, demonstrating the outputs of NeighborhoodConnectedThresholdImageFilter and
+ConnectedThresholdImageFilter, respectively. It is instructive to adjust the neighborhood radii
+and observe its effect on the smoothness of segmented object borders, size of the segmented region,
+and computing time.
+4.1.4 Conﬁdence Connected
+The source code for this section can be found in the ﬁle
+ConfidenceConnected.cxx.
+The following example illustrates the use of the itk::ConfidenceConnectedImageFilter. The
+criterion used by the ConﬁdenceConnectedImageFilter is based on simple statistics of the current
+region. First, the algorithm computes the mean and standard deviation of intensity values for all
+the pixels currently included in the region. A user-provided factor is used to multiply the standard
+deviation and deﬁne a range around the mean. Neighbor pixels whose intensity values fall inside the
+range are accepted and included in the region. When no more neighbor pixels are found that satisfy
+the criterion, the algorithm is considered to have ﬁnished its ﬁrst iteration. At that point, the mean
+and standard deviation of the intensity levels are recomputed using all the pixels currently included
+in the region. This mean and standard deviation deﬁnes a new intensity range that is used to visit
+current region neighbors and evaluate whether their intensity falls inside the range. This iterative
+process is repeated until no more pixels are added or the maximum number of iterations is reached.
+The following equation illustrates the inclusion criterion used by this ﬁlter,
+
+=== page 810 ===
+4.1. Region Growing 367
+I(X) ∈ [m − f σ,m + f σ] (4.2)
+where m and σ are the mean and standard deviation of the region intensities, f is a factor deﬁned by
+the user, I() is the image and X is the position of the particular neighbor pixel being considered for
+inclusion in the region.
+Let’s look at the minimal code required to use this algorithm. First, the following header deﬁning
+the itk::ConfidenceConnectedImageFilter class must be included.
+#include "itkConfidenceConnectedImageFilter.h"
+Noise present in the image can reduce the capacity of this ﬁlter to grow large regions. When faced
+with noisy images, it is usually convenient to pre-process the image by using an edge-preserving
+smoothing ﬁlter. Any of the ﬁlters discussed in Section 2.7.3 can be used to this end. In this
+particular example we use the itk::CurvatureFlowImageFilter, hence we need to include its
+header ﬁle.
+#include "itkCurvatureFlowImageFilter.h"
+We now deﬁne the image type using a pixel type and a particular dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The smoothing ﬁlter type is instantiated using the image type as a template parameter.
+using CurvatureFlowImageFilterType =
+itk::CurvatureFlowImageFilter<InternalImageType, InternalImageType>;
+Next the ﬁlter is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto smoothing = CurvatureFlowImageFilterType::New();
+We now declare the type of the region growing ﬁlter. In this case it is the
+ConfidenceConnectedImageFilter.
+using ConnectedFilterType =
+itk::ConfidenceConnectedImageFilter<InternalImageType, InternalImageType>;
+
+=== page 811 ===
+368 Chapter 4. Segmentation
+Then, we construct one ﬁlter of this class using the New() method.
+auto confidenceConnected = ConnectedFilterType::New();
+Now it is time to create a simple, linear pipeline. A ﬁle reader is added at the beginning of the
+pipeline and a cast ﬁlter and writer are added at the end. The cast ﬁlter is required here to convert
+float pixel types to integer types since only a few image ﬁle formats support float types.
+smoothing->SetInput(reader->GetOutput());
+confidenceConnected->SetInput(smoothing->GetOutput());
+caster->SetInput(confidenceConnected->GetOutput());
+writer->SetInput(caster->GetOutput());
+CurvatureFlowImageFilter requires two parameters. The following are typical values for 2D
+images. However they may have to be adjusted depending on the amount of noise present in the
+input image.
+smoothing->SetNumberOfIterations(5);
+smoothing->SetTimeStep(0.125);
+ConfidenceConnectedImageFilter also requires two parameters. First, the factor f deﬁnes how
+large the range of intensities will be. Small values of the multiplier will restrict the inclusion of
+pixels to those having very similar intensities to those in the current region. Larger values of the
+multiplier will relax the accepting condition and will result in more generous growth of the region.
+Values that are too large will cause the region to grow into neighboring regions which may belong
+to separate anatomical structures. This is not desirable behavior.
+confidenceConnected->SetMultiplier(2.5);
+The number of iterations is speciﬁed based on the homogeneity of the intensities of the anatomical
+structure to be segmented. Highly homogeneous regions may only require a couple of iterations. Re-
+gions with ramp effects, like MRI images with inhomogeneous ﬁelds, may require more iterations.
+In practice, it seems to be more important to carefully select the multiplier factor than the number
+of iterations. However, keep in mind that there is no guarantee that this algorithm will converge on
+a stable region. It is possible that by letting the algorithm run for more iterations the region will end
+up engulﬁng the entire image.
+confidenceConnected->SetNumberOfIterations(5);
+The output of this ﬁlter is a binary image with zero-value pixels everywhere except on the ex-
+tracted region. The intensity value to be set inside the region is selected with the method
+SetReplaceValue().
+
+=== page 812 ===
+4.1. Region Growing 369
+confidenceConnected->SetReplaceValue(255);
+The initialization of the algorithm requires the user to provide a seed point. It is convenient to select
+this point to be placed in a typical region of the anatomical structure to be segmented. A small
+neighborhood around the seed point will be used to compute the initial mean and standard deviation
+for the inclusion criterion. The seed is passed in the form of an itk::Index to the SetSeed()
+method.
+confidenceConnected->SetSeed(index);
+The size of the initial neighborhood around the seed is deﬁned with the method
+SetInitialNeighborhoodRadius(). The neighborhood will be deﬁned as an N-dimensional rect-
+angular region with 2r + 1 pixels on the side, where r is the value passed as initial neighborhood
+radius.
+confidenceConnected->SetInitialNeighborhoodRadius(2);
+The invocation of the Update() method on the writer triggers the execution of the pipeline. It is
+recommended to place update calls in a try/catch block in case errors occur and exceptions are
+thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+Let’s now run this example using as input the image BrainProtonDensitySlice.png provided in
+the directory Examples/Data. We can easily segment the major anatomical structures by providing
+seeds in the appropriate locations. For example
+Structure Seed Index Output Image
+White matter (60,116) Second from left in Figure 4.4
+Ventricle (81,112) Third from left in Figure 4.4
+Gray matter (107,69) Fourth from left in Figure 4.4
+Note that the gray matter is not being completely segmented. This illustrates the vulnerability of the
+region growing methods when the anatomical structures to be segmented do not have a homogeneous
+statistical distribution over the image space. You may want to experiment with different numbers of
+iterations to verify how the accepted region will extend.
+
+=== page 813 ===
+370 Chapter 4. Segmentation
+Figure 4.4: Segmentation results for the ConﬁdenceConnected ﬁlter for various seed points.
+Application of the Conﬁdence Connected ﬁlter on the Brain Web Data
+This section shows some results obtained by applying the Conﬁdence Connected ﬁlter on the Brain-
+Web database. The ﬁlter was applied on a 181 × 217 × 181 crosssection of the brainweb165a10f17
+dataset. The data is a MR T1 acquisition, with an intensity non-uniformity of 20% and a slice thick-
+ness 1mm. The dataset may be obtained from https://www.bic.mni.mcgill.ca/brainweb/ or
+https://data.kitware.com/#folder/5882712d8d777f4f3f3072df
+The previous code was used in this example replacing the image dimension by 3. Gradient
+Anistropic diffusion was applied to smooth the image. The ﬁlter used 2 iterations, a time step of
+0.05 and a conductance value of 3. The smoothed volume was then segmented using the Conﬁdence
+Connected approach. Five seed points were used at coordinate locations (118,85,92), (63,87,94),
+(63,157,90), (111,188,90), (111,50,88). The ConﬁdenceConnnected ﬁlter used the parameters, a
+neighborhood radius of 2, 5 iterations and an f of 2.5 (the same as in the previous example). The
+results were then rendered using VolView.
+Figure 4.5 shows the rendered volume. Figure 4.6 shows an axial, saggital and a coronal slice of the
+volume.
+4.1.5 Isolated Connected
+The source code for this section can be found in the ﬁle
+IsolatedConnectedImageFilter.cxx.
+The following example illustrates the use of the itk::IsolatedConnectedImageFilter. This
+ﬁlter is a close variant of the itk::ConnectedThresholdImageFilter. In this ﬁlter two seeds
+and a lower threshold are provided by the user. The ﬁlter will grow a region connected to the ﬁrst
+seed and not connected to the second one. In order to do this, the ﬁlter ﬁnds an intensity value that
+could be used as upper threshold for the ﬁrst seed. A binary search is used to ﬁnd the value that
+separates both seeds.
+This example closely follows the previous ones. Only the relevant pieces of code are highlighted
+
+=== page 814 ===
+4.1. Region Growing 371
+Figure 4.5: White matter segmented using Conﬁdence Connected region growing.
+Figure 4.6: Axial, sagittal and coronal slice segmented using Conﬁdence Connected region growing.
+
+=== page 815 ===
+372 Chapter 4. Segmentation
+here.
+The header of the IsolatedConnectedImageFilter is included below.
+#include "itkIsolatedConnectedImageFilter.h"
+We deﬁne the image type using a pixel type and a particular dimension.
+using InternalPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InternalImageType = itk::Image<InternalPixelType, Dimension>;
+The IsolatedConnectedImageFilter is instantiated in the lines below.
+using ConnectedFilterType =
+itk::IsolatedConnectedImageFilter<InternalImageType, InternalImageType>;
+One ﬁlter of this class is constructed using the New() method.
+auto isolatedConnected = ConnectedFilterType::New();
+Now it is time to connect the pipeline.
+smoothing->SetInput(reader->GetOutput());
+isolatedConnected->SetInput(smoothing->GetOutput());
+caster->SetInput(isolatedConnected->GetOutput());
+writer->SetInput(caster->GetOutput());
+The IsolatedConnectedImageFilter expects the user to specify a threshold and two seeds. In
+this example, we take all of them from the command line arguments.
+isolatedConnected->SetLower(lowerThreshold);
+isolatedConnected->AddSeed1(indexSeed1);
+isolatedConnected->AddSeed2(indexSeed2);
+As in the itk::ConnectedThresholdImageFilter we must now specify the intensity value to be
+set on the output pixels and at least one seed point to deﬁne the initial region.
+isolatedConnected->SetReplaceValue(255);
+The invocation of the Update() method on the writer triggers the execution of the pipeline.
+
+=== page 816 ===
+4.1. Region Growing 373
+Adjacent Structures Seed1 Seed2 Lower Isolated value found
+Gray matter vs White matter (61,140) (63,43) 150 183.31
+Table 4.2: Parameters used for separating white matter from gray matter in Figure 4.7 using the IsolatedCon-
+nectedImageFilter.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+The intensity value allowing us to separate both regions can be recovered with the method
+GetIsolatedValue().
+std::cout << "Isolated Value Found = ";
+std::cout << isolatedConnected->GetIsolatedValue() << std::endl;
+Let’s now run this example using the image BrainProtonDensitySlice.png provided in the di-
+rectory Examples/Data. We can easily segment the major anatomical structures by providing seed
+pairs in the appropriate locations and deﬁning values for the lower threshold. It is important to
+keep in mind in this and the previous examples that the segmentation is being performed using the
+smoothed version of the image. The selection of threshold values should therefore be performed
+in the smoothed image since the distribution of intensities could be quite different from that of the
+input image. As a reminder of this fact, Figure 4.7 presents, from left to right, the input image and
+the result of smoothing with the itk::CurvatureFlowImageFilter followed by segmentation
+results.
+This ﬁlter is intended to be used in cases where adjacent anatomical structures are difﬁcult to sep-
+arate. Selecting one seed in one structure and the other seed in the adjacent structure creates the
+appropriate setup for computing the threshold that will separate both structures. Table 4.2 presents
+the parameters used to obtain the images shown in Figure 4.7.
+4.1.6 Conﬁdence Connected in Vector Images
+The source code for this section can be found in the ﬁle
+VectorConfidenceConnected.cxx.
+This example illustrates the use of the conﬁdence connected concept applied to images with
+
+=== page 817 ===
+374 Chapter 4. Segmentation
+Figure 4.7: Segmentation results of the IsolatedConnectedImageFilter.
+vector pixel types. The conﬁdence connected algorithm is implemented for vector images
+in the class itk::VectorConfidenceConnected. The basic difference between the scalar
+and vector version is that the vector version uses the covariance matrix instead of a vari-
+ance, and a vector mean instead of a scalar mean. The membership of a vector pixel
+value to the region is measured using the Mahalanobis distance as implemented in the class
+itk::Statistics::MahalanobisDistanceThresholdImageFunction.
+#include "itkVectorConfidenceConnectedImageFilter.h"
+We now deﬁne the image type using a particular pixel type and dimension. In this case the float
+type is used for the pixels due to the requirements of the smoothing ﬁlter.
+constexpr unsigned int Dimension = 2;
+using PixelComponentType = unsigned char;
+using InputPixelType = itk::RGBPixel<PixelComponentType>;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+We now declare the type of the region-growing ﬁlter. In this case it is the
+itk::VectorConfidenceConnectedImageFilter.
+using ConnectedFilterType =
+itk::VectorConfidenceConnectedImageFilter<InputImageType,
+OutputImageType>;
+Then, we construct one ﬁlter of this class using the New() method.
+
+=== page 818 ===
+4.1. Region Growing 375
+auto confidenceConnected = ConnectedFilterType::New();
+Next we create a simple, linear data processing pipeline.
+confidenceConnected->SetInput(reader->GetOutput());
+writer->SetInput(confidenceConnected->GetOutput());
+VectorConfidenceConnectedImageFilter requires two parameters. First, the multiplier factor
+f deﬁnes how large the range of intensities will be. Small values of the multiplier will restrict the
+inclusion of pixels to those having similar intensities to those already in the current region. Larger
+values of the multiplier relax the accepting condition and result in more generous growth of the
+region. Values that are too large will cause the region to grow into neighboring regions which may
+actually belong to separate anatomical structures.
+confidenceConnected->SetMultiplier(multiplier);
+The number of iterations is typically determined based on the homogeneity of the image intensity
+representing the anatomical structure to be segmented. Highly homogeneous regions may only
+require a couple of iterations. Regions with ramp effects, like MRI images with inhomogeneous
+ﬁelds, may require more iterations. In practice, it seems to be more relevant to carefully select
+the multiplier factor than the number of iterations. However, keep in mind that there is no reason
+to assume that this algorithm should converge to a stable region. It is possible that by letting the
+algorithm run for more iterations the region will end up engulﬁng the entire image.
+confidenceConnected->SetNumberOfIterations(iterations);
+The output of this ﬁlter is a binary image with zero-value pixels everywhere except on the ex-
+tracted region. The intensity value to be put inside the region is selected with the method
+SetReplaceValue().
+confidenceConnected->SetReplaceValue(255);
+The initialization of the algorithm requires the user to provide a seed point. This point should be
+placed in a typical region of the anatomical structure to be segmented. A small neighborhood around
+the seed point will be used to compute the initial mean and standard deviation for the inclusion
+criterion. The seed is passed in the form of an itk::Index to the SetSeed() method.
+confidenceConnected->SetSeed(index);
+The size of the initial neighborhood around the seed is deﬁned with the method
+SetInitialNeighborhoodRadius(). The neighborhood will be deﬁned as an N-Dimensional rect-
+
+=== page 819 ===
+376 Chapter 4. Segmentation
+Figure 4.8: Segmentation results of the VectorConﬁdenceConnected ﬁlter for various seed points.
+angular region with 2r + 1 pixels on the side, where r is the value passed as initial neighborhood
+radius.
+confidenceConnected->SetInitialNeighborhoodRadius(3);
+The invocation of the Update() method on the writer triggers the execution of the pipeline. It is
+usually wise to put update calls in a try/catch block in case errors occur and exceptions are thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & excep)
+{
+std::cerr << "Exception caught !" << std::endl;
+std::cerr << excep << std::endl;
+}
+Now let’s run this example using as input the image VisibleWomanEyeSlice.png provided in the
+directory Examples/Data. We can easily segment the major anatomical structures by providing
+seeds in the appropriate locations. For example,
+Structure Seed Index Multiplier Iterations Output Image
+Rectum (70,120) 7 1 Second from left in Figure 4.8
+Rectum (23,93) 7 1 Third from left in Figure 4.8
+Vitreo (66,66) 3 1 Fourth from left in Figure 4.8
+The coloration of muscular tissue makes it easy to distinguish them from the surrounding anatomical
+structures. The optic vitrea on the other hand has a coloration that is not very homogeneous inside
+the eyeball and does not facilitate a full segmentation based only on color.

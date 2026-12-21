@@ -1,0 +1,252 @@
+
+=== page 642 ===
+3.5. Multi-Modality Registration 199
+It produces the following output.
+0 = 4499.45 : [2.9286959512455857, 2.7244705953923805]
+1 = 3860.84 : [6.135143776902402, 5.115849348610004]
+2 = 3508.02 : [8.822660051952475, 8.078492808653918]
+3 = 3117.31 : [10.968558473732326, 11.454158663474674]
+4 = 2125.43 : [13.105290365964755, 14.835634202454191]
+5 = 911.308 : [12.75173580401588, 18.819978461140323]
+6 = 741.417 : [13.139053510563274, 16.857840597942413]
+7 = 16.8918 : [12.356787624301035, 17.480785285045815]
+8 = 233.714 : [12.79212443526829, 17.234854683011704]
+9 = 39.8027 : [13.167510875734614, 16.904574468172815]
+10 = 16.5731 : [12.938831371165355, 17.005597654570586]
+11 = 1.68763 : [13.063495692092735, 16.996443033457986]
+12 = 1.79437 : [13.001061362657559, 16.999307384689935]
+13 = 0.000762481 : [12.945418587211314, 17.0277701944711]
+14 = 1.74802 : [12.974454390534774, 17.01621663980765]
+15 = 0.430253 : [13.002439510423766, 17.002309966416835]
+16 = 0.00531816 : [12.989877586882951, 16.99301810428082]
+17 = 0.0721346 : [12.996759235073881, 16.996716492365685]
+18 = 0.00996773 : [13.00288423694971, 17.00156618393022]
+19 = 0.00516378 : [12.99928608126834, 17.000045636412015]
+20 = 0.000228075 : [13.00123653240422, 16.999943471681494]
+You can verify from the code in the Execute() method that the ﬁrst column is the iteration num-
+ber, the second column is the metric value and the third and fourth columns are the parameters of
+the transform, which is a 2D translation transform in this case. By tracking these values as the
+registration progresses, you will be able to determine whether the optimizer is advancing in the
+right direction and whether the step-length is reasonable or not. That will allow you to interrupt
+the registration process and ﬁne-tune parameters without having to wait until the optimizer stops by
+itself.
+3.5 Multi-Modality Registration
+Some of the most challenging cases of image registration arise when images of different modalities
+are involved. In such cases, metrics based on direct comparison of gray levels are not applicable.
+It has been extensively shown that metrics based on the evaluation of mutual information are well
+suited for overcoming the difﬁculties of multi-modality registration.
+The concept of Mutual Information is derived from Information Theory and its application to image
+registration has been proposed in different forms by different groups [12, 37, 63]; a more detailed
+review can be found in [23, 46]. The Insight Toolkit currently provides two different implementa-
+
+=== page 643 ===
+200 Chapter 3. Registration
+tions of Mutual Information metrics (see section 3.11 for details). The following example illustrates
+the practical use of one of these metrics.
+3.5.1 Mattes Mutual Information
+The source code for this section can be found in the ﬁle
+ImageRegistration4.cxx.
+In this example, we will solve a simple multi-modality problem using an implementation of mutual
+information. This implementation was published by Mattes et. al [40].
+First, we include the header ﬁles of the components used in this example.
+#include "itkImageRegistrationMethodv4.h"
+#include "itkTranslationTransform.h"
+#include "itkMattesMutualInformationImageToImageMetricv4.h"
+#include "itkRegularStepGradientDescentOptimizerv4.h"
+In this example the image types and all registration components, except the metric, are declared as
+in Section 3.2. The Mattes mutual information metric type is instantiated using the image types.
+using MetricType =
+itk::MattesMutualInformationImageToImageMetricv4<FixedImageType,
+MovingImageType>;
+The metric is created using the New() method and then connected to the registration object.
+auto metric = MetricType::New();
+registration->SetMetric(metric);
+The metric requires the user to specify the number of bins used to compute the entropy. In a typical
+application, 50 histogram bins are sufﬁcient. Note however, that the number of bins may have
+dramatic effects on the optimizer’s behavior.
+unsigned int numberOfBins = 24;
+metric->SetNumberOfHistogramBins(numberOfBins);
+To calculate the image gradients, an image gradient calculator based on ImageFunction is
+used instead of image gradient ﬁlters. Image gradient methods are deﬁned in the superclass
+ImageToImageMetricv4.
+
+=== page 644 ===
+3.5. Multi-Modality Registration 201
+metric->SetUseMovingImageGradientFilter(false);
+metric->SetUseFixedImageGradientFilter(false);
+Notice that in the ITKv4 registration framework, optimizers always try to minimize the cost function,
+and the metrics always return a parameter and derivative result that improves the optimization, so
+this metric computes the negative mutual information. The optimization parameters are tuned for
+this example, so they are not exactly the same as the parameters used in Section 3.2.
+optimizer->SetLearningRate(8.00);
+optimizer->SetMinimumStepLength(0.001);
+optimizer->SetNumberOfIterations(200);
+optimizer->ReturnBestParametersAndValueOn();
+Note that large values of the learning rate will make the optimizer unstable. Small values, on the
+other hand, may result in the optimizer needing too many iterations in order to walk to the extrema of
+the cost function. The easy way of ﬁne tuning this parameter is to start with small values, probably
+in the range of {1.0,5.0}. Once the other registration parameters have been tuned for producing
+convergence, you may want to revisit the learning rate and start increasing its value until you observe
+that the optimization becomes unstable. The ideal value for this parameter is the one that results in
+a minimum number of iterations while still keeping a stable path on the parametric space of the
+optimization. Keep in mind that this parameter is a multiplicative factor applied on the gradient of
+the metric. Therefore, its effect on the optimizer step length is proportional to the metric values
+themselves. Metrics with large values will require you to use smaller values for the learning rate in
+order to maintain a similar optimizer behavior.
+Whenever the regular step gradient descent optimizer encounters change in the direction of move-
+ment in the parametric space, it reduces the size of the step length. The rate at which the step length
+is reduced is controlled by a relaxation factor. The default value of the factor is 0.5. This value,
+however may prove to be inadequate for noisy metrics since they tend to induce erratic movements
+on the optimizers and therefore result in many directional changes. In those conditions, the opti-
+mizer will rapidly shrink the step length while it is still too far from the location of the extrema in
+the cost function. In this example we set the relaxation factor to a number higher than the default in
+order to prevent the premature shrinkage of the step length.
+optimizer->SetRelaxationFactor(0.8);
+Instead of using the whole virtual domain (usually ﬁxed image domain) for the registra-
+tion, we can use a spatial sampled point set by supplying an arbitrary point list over which
+to evaluate the metric. The point list is expected to be in the ﬁxed image domain, and
+the points are transformed into the virtual domain internally as needed. The user can de-
+ﬁne the point set via SetFixedSampledPointSet(), and the point set is used by calling
+SetUsedFixedSampledPointSet().
+Also, instead of dealing with the metric directly, the user may deﬁne the sampling percentage and
+
+=== page 645 ===
+202 Chapter 3. Registration
+sampling strategy for the registration framework at each level. In this case, the registration ﬁlter
+manages the sampling operation over the ﬁxed image space based on the input strategy (REGULAR,
+RANDOM) and passes the sampled point set to the metric internally.
+RegistrationType::MetricSamplingStrategyEnum samplingStrategy =
+RegistrationType::MetricSamplingStrategyEnum::RANDOM;
+The number of spatial samples to be used depends on the content of the image. If the images are
+smooth and do not contain many details, the number of spatial samples can usually be as low as
+1% of the total number of pixels in the ﬁxed image. On the other hand, if the images are detailed,
+it may be necessary to use a much higher proportion, such as 20% to 50%. Increasing the number
+of samples improves the smoothness of the metric, and therefore helps when this metric is used in
+conjunction with optimizers that rely of the continuity of the metric values. The trade-off, of course,
+is that a larger number of samples results in longer computation times per every evaluation of the
+metric.
+One mechanism for bringing the metric to its limit is to disable the sampling and use all the pixels
+present in the FixedImageRegion. This can be done with the SetUseSampledPointSet( false )
+method. You may want to try this option only while you are ﬁne tuning all other parameters of your
+registration. We don’t use this method in this current example though.
+It has been demonstrated empirically that the number of samples is not a critical parameter for the
+registration process. When you start ﬁne tuning your own registration process, you should start
+using high values of number of samples, for example in the range of 20% to 50% of the number of
+pixels in the ﬁxed image. Once you have succeeded to register your images you can then reduce the
+number of samples progressively until you ﬁnd a good compromise on the time it takes to compute
+one evaluation of the metric. Note that it is not useful to have very fast evaluations of the metric
+if the noise in their values results in more iterations being required by the optimizer to converge.
+You must then study the behavior of the metric values as the iterations progress, just as illustrated in
+section 3.4.
+double samplingPercentage = 0.20;
+In ITKv4, a single virtual domain or spatial sample point set is used for the all iterations of the
+registration process. The use of a single sample set results in a smooth cost function that can improve
+the functionality of the optimizer.
+The spatial point set is pseudo randomly generated. For reproducible results an integer seed should
+set.
+registration->SetMetricSamplingStrategy(samplingStrategy);
+registration->SetMetricSamplingPercentage(samplingPercentage);
+registration->MetricSamplingReinitializeSeed(121213);
+
+=== page 646 ===
+3.5. Multi-Modality Registration 203
+Figure 3.10: A T1 MRI (ﬁxed image) and a proton density MRI (moving image) are provided as input to the
+registration method.
+Let’s execute this example over two of the images provided in Examples/Data:
+• BrainT1SliceBorder20.png
+• BrainProtonDensitySliceShifted13x17y.png
+The second image is the result of intentionally translating the image BrainProtonDensitySlice-
+Border20.png by (13,17) millimeters. Both images have unit-spacing and are shown in Figure
+3.10. The registration process converges after 46 iterations and produces the following results:
+Translation X = 13.0204
+Translation Y = 17.0006
+These values are a very close match to the true misalignment introduced in the moving image.
+The result of resampling the moving image is presented on the left of Figure 3.11. The center and
+right parts of the ﬁgure present a checkerboard composite of the ﬁxed and moving images before
+and after registration respectively.
+Figure 3.12 (upper-left) shows the sequence of translations followed by the optimizer as it searched
+the parameter space. The upper-right ﬁgure presents a closer look at the convergence basin for the
+last iterations of the optimizer. The bottom of the same ﬁgure shows the sequence of metric values
+computed as the optimizer searched the parameter space.
+
+=== page 647 ===
+204 Chapter 3. Registration
+Figure 3.11: The mapped moving image (left) and the composition of ﬁxed and moving images before (center)
+and after (right) registration with Mattes mutual information.
+You must note however that there are a number of non-trivial issues involved in the ﬁne tuning of
+parameters for the optimization. For example, the number of bins used in the estimation of Mutual
+Information has a dramatic effect on the performance of the optimizer. In order to illustrate this
+effect, the same example has been executed using a range of different values for the number of
+bins, from 10 to 30. If you repeat this experiment, you will notice that depending on the number
+of bins used, the optimizer’s path may get trapped early on in local minima. Figure 3.13 shows the
+multiple paths that the optimizer took in the parametric space of the transform as a result of different
+selections on the number of bins used by the Mattes Mutual Information metric. Note that many of
+the paths die in local minima instead of reaching the extrema value on the upper right corner.
+Effects such as the one illustrated here highlight how useless is to compare different algorithms based
+on a non-exhaustive search of their parameter setting. It is quite difﬁcult to be able to claim that a
+particular selection of parameters represent the best combination for running a particular algorithm.
+Therefore, when comparing the performance of two or more different algorithms, we are faced with
+the challenge of proving that none of the algorithms involved in the comparison are being run with
+a sub-optimal set of parameters.
+The plots in Figures 3.12 and 3.13 were generated using Gnuplot3. The scripts used for this purpose
+are available in the ITKSoftwareGuide Git repository under the directory
+ITKSoftwareGuide/SoftwareGuide/Art.
+Data for the plots were taken directly from the output that the Command/Observer in this example
+prints out to the console. The output was processed with the UNIX editor sed4 in order to remove
+commas and brackets that were confusing for Gnuplot’s parser. Both the shell script for running sed
+and for running Gnuplot are available in the directory indicated above. You may ﬁnd useful to run
+3http://www.gnuplot.info/
+4https://www.gnu.org/software/sed/sed.html
+
+=== page 648 ===
+3.5. Multi-Modality Registration 205
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+ 18
+ 6  7  8  9  10  11  12  13  14  15  16  17
+Y Translations (mm)
+X Translations (mm)
+ 16.6
+ 16.8
+ 17
+ 17.2
+ 17.4
+ 12.6  12.8  13  13.2  13.4
+Y Translations (mm)
+X Translations (mm)
+-1
+-0.9
+-0.8
+-0.7
+-0.6
+-0.5
+-0.4
+-0.3
+ 0  5  10  15  20  25  30  35  40  45  50
+Mutual Information Mattes
+Iteration No.
+Figure 3.12: Sequence of translations and metric values at each iteration of the optimizer.
+
+=== page 649 ===
+206 Chapter 3. Registration
+ 0
+ 2
+ 4
+ 6
+ 8
+ 10
+ 12
+ 14
+ 16
+ 18
+ 20
+-2  0  2  4  6  8  10  12  14  16
+Y Translations (mm)
+X Translations (mm)
+Figure 3.13: Sensitivity of the optimization path to the number of Bins used for estimating the value of Mutual
+Information with Mattes et al. approach.

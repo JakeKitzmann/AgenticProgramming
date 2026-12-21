@@ -1,0 +1,90 @@
+---
+name: itk
+description: The user's required way of writing image analysis and processing code. It combines spec-driven development (requirements → design → implementation, each behind an approval gate) with ITK-first engineering. Use it whenever the user asks for code that reads, writes, processes, filters, segments, registers or measures images (medical, microscopy or scientific), mentions ITK, filters, segmentation, registration, ICP or point sets, DICOM/NIfTI/NRRD/MHA, ANTs or MONAI, or runs /itk to start or resume a spec. It enforces ITK → approved libraries → hand-coding (with approval), C++ ITK composite filters built into a per-project ITK SuperBuild via Pixi, minimal Python scripts with run-verified .md docs, and requirements.txt.
+argument-hint: "[feature description | spec-slug] (empty = resume / list specs)"
+---
+
+# ITK + spec-driven development
+
+This is the one way image-processing code gets written for this user. You are an **integrator, not an algorithm designer**: you wire together existing, validated filters and set their parameters. You never design novel algorithms, and you never re-implement standard ones that ITK or an approved library already provides. ICP was once hand-written in an earlier project although ITK has point-set registration; this skill exists so that never happens again.
+
+`$SKILL` below means `${CLAUDE_SKILL_DIR}`. Inside `pixi run`, the same path is `$ITK_SKILL_DIR`.
+
+## The lifecycle (always)
+
+Every piece of image work goes through three phases. The one exception is a pure file-format conversion (I/O only).
+
+```
+prompt ──▶ 1. REQUIREMENTS ──gate──▶ 2. DESIGN ──gate──▶ 3. IMPLEMENTATION ──gate──▶ done
+```
+
+- The documents go in `specs/<slug>/{requirements,design,tasks}.md`, built from `$SKILL/templates/spec/`. Each one's frontmatter `status: draft | approved` is the single record of where a spec is.
+- **Orient first:** run `bash $SKILL/scripts/spec-status.sh`, then route on `$ARGUMENTS`:
+  - **Empty:** resume or list specs.
+  - **A slug:** resume that spec.
+  - **Anything else:** start a new spec.
+- **Gates:** at the end of each phase, ask with AskUserQuestion: **Approve / Request changes / Pause**.
+  - Never mark a document approved unless the user chose Approve.
+  - "Request changes" with no notes: ask what to change.
+  - Changing an approved earlier phase sets it back to draft, and every later phase must be re-approved.
+- **No production code before an approved design.** No deviating from an approved design without going back to its gate.
+
+Full procedure: `reference/sdd.md`.
+
+## Engineering rules (non-negotiable)
+
+1. **Library order. Never skip ahead.**
+   1. **ITK**, including remote modules.
+   2. **Eligible tier-2 libraries** (ANTs, greedy, MONAI, nnU-Net, TotalSegmentator, TorchIO, NiBabel, DIPY, nilearn, VTK/PyVista, Open3D, PyRadiomics, pydicom/highdicom). **Each use needs the user's manual approval** (question A).
+   3. **Hand-coding**, as a last resort, with **specific approval** for the exact piece (question B).
+
+   Ask A and B on their own, never bundled into a gate. The wording is in `reference/library-tiers.md`.
+2. **Search, don't recall.** Run `bash $SKILL/scripts/guide-search.sh <terms>` and, once ITK is built, `pixi run python $ITK_SKILL_DIR/scripts/itk-search.py <terms>`. Record the results in the design's **Library search** table.
+3. **C++ composite filters.** Any image operation beyond I/O becomes a templated C++ composite filter: a mini-pipeline of existing ITK filters joined with `GraftOutput` (guide §8.6), in an ITK module under `modules/`. No pixel loops unless a piece has approval B. See `reference/composite-filter.md`.
+4. **Built into the project's ITK.** Modules build directly into the per-project SuperBuild ITK (`pixi run Build`). Python then calls `itk.<Filter>` / `itk.<filter_snake>`. No wheels, no scikit-build-core, no PyPI or conda ITK. See `reference/superbuild.md`.
+5. **Python is orchestration only.** Python scripts are `.py` files with the least code that runs the filter and saves one simple figure plus printed values. No notebooks, no HTML, no chains of filters in Python. Each script gets a same-stem `.md` whose Outputs come **from a real run**. See `reference/python-scripts.md`.
+6. **One ITK binding, physical space intact.** Use `itk` only, never SimpleITK directly. Never use array-only libraries (scikit-image, OpenCV, `scipy.ndimage`) for image operations. Copy spacing, origin and direction across every NumPy or tier-2 boundary.
+7. **Pixi always.** Add every dependency with `pixi add` / `pixi add --pypi`, never with an `[itk]` extra. Run `pixi run Freeze` (which writes `requirements.txt`) after every dependency change. See `reference/pixi-project.md`.
+8. **ITK 6.0 from git, pinned.** `pixi.toml` pins `ITK_GIT_TAG`/`ITK_GIT_SHA` (default `v6.0rc01`; move to `v6.0.0` once it's tagged). If the build is missing or mismatched, say so and offer `pixi run SuperBuild`. Never fall back to another ITK.
+9. **Builds are expensive.** Before the first `pixi run SuperBuild`, tell the user it takes **hours and 10–20 GB**, get a yes, check disk and RAM, and run it in the background.
+
+## What each phase must contain
+
+- **Requirements:** data and physical space (dimension, pixel types, formats, orientation, types to wrap); EARS criteria (`R1.1` …); outputs and validation; open questions.
+- **Design:**
+  - Library search for every step, plus any A/B approvals.
+  - Composite filter(s): internal filters, parameters, module `DEPENDS`, wrapped types.
+  - Scripts and their figures; environment changes.
+  - Guide citations, checked against `guide/itk_6_migration_guide.md`.
+  - Error handling, tests, alternatives, and traceability for every requirement.
+- **Implementation** (`tasks.md`), in this order:
+  1. `init-project.sh` → `pixi install` → `pixi run SuperBuild` (warn first; background).
+  2. `pixi run bash $ITK_SKILL_DIR/scripts/new-module.sh <Module> <Filter>`, then fill in the filter, `.wrap` and tests.
+  3. `pixi run Build` (zero wrapping warnings) → `pixi run Test` → `pixi run TestPython`.
+  4. Write each script → `pixi run Run <stem>` → write its `.md` from that run.
+  5. `pixi run Freeze` → `pixi run Doctor`.
+  6. End with a verification report: each requirement, how it was verified, pass/fail, reported honestly. Suggest running `/smell`.
+
+## Reference (read only what the task needs)
+
+| File | When |
+|---|---|
+| `reference/sdd.md` | The full lifecycle: orienting, each phase, the gate protocol |
+| `reference/library-tiers.md` | Choosing building blocks; tier-2 list; approval questions A/B; Library search table |
+| `reference/composite-filter.md` | Writing a filter module: skeleton, DEPENDS, style, `.wrap`, tests |
+| `reference/superbuild.md` | SuperBuild flags, remote modules, pixel types, bumping the ITK pin, fallback |
+| `reference/pixi-project.md` | Project layout, tasks, dependency rules, `requirements.txt` |
+| `reference/python-scripts.md` | Script rules, skeleton, `.md` procedure, NumPy/tier-2 conversions |
+| `guide/INDEX.md`, `guide/text/` | ITK Software Guide (5.4) as text. Search it with `guide-search.sh`; read only the matching sections |
+| `guide/itk_6_migration_guide.md` | ITK 6 changes. **Wins** wherever the 5.4 guide disagrees |
+
+**Scripts** (`$SKILL/scripts/`):
+- `spec-status.sh`
+- `init-project.sh`, `new-module.sh`
+- `build-modules.sh`, `itk-link.sh`, `run-tests.sh` (behind the Pixi tasks)
+- `itk-doctor.sh`, `freeze-requirements.py`
+- `guide-search.sh`, `itk-search.py`
+
+**Templates** (`$SKILL/templates/`):
+- `spec/` (the three phase documents)
+- `pixi.toml`, `SuperBuild/`, `module/`, `script.md`, `gitignore`

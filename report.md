@@ -1,7 +1,7 @@
 # Report: `/spec` skill for spec-driven development
 
 **Date:** 2026-12-21
-**Status:** Built and installed locally. Not committed yet.
+**Status:** Built and installed locally. **Update (2026-12-21):** the skill and `/smell` moved from `zen-agentic-engineer-config/.claude/` to this repo's `.claude/`, and `install.sh` was restored to terminal-only; the paths below are the original ones.
 
 ## Goal
 

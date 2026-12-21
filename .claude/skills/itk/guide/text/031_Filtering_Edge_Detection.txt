@@ -1,0 +1,68 @@
+
+=== page 504 ===
+2.2. Edge Detection 61
+The method SetOutsideValue() deﬁnes the intensity value to be assigned to those pixels whose
+intensities are outside the range deﬁned by the lower and upper thresholds.
+filter->SetOutsideValue(0);
+The method ThresholdBelow() deﬁnes the intensity value below which pixels of the input image
+will be changed to the OutsideValue.
+filter->ThresholdBelow(180);
+The ﬁlter is executed by invoking the Update() method. If the ﬁlter is part of a larger image
+processing pipeline, calling Update() on a downstream ﬁlter will also trigger update of this ﬁlter.
+filter->Update();
+The output of this example is shown in Figure 2.3. The second operating mode of the ﬁlter is now
+enabled by calling the method ThresholdAbove().
+filter->ThresholdAbove(180);
+filter->Update();
+Updating the ﬁlter with this new setting produces the output shown in Figure 2.4. The third operating
+mode of the ﬁlter is enabled by calling ThresholdOutside().
+filter->ThresholdOutside(170, 190);
+filter->Update();
+The output of this third, “band-pass” thresholding mode is shown in Figure 2.5.
+The examples in this section also illustrate the limitations of the thresholding ﬁlter for performing
+segmentation by itself. These limitations are particularly noticeable in noisy images and in images
+lacking spatial uniformity, as is the case with MRI due to ﬁeld bias.
+The following classes provide similar functionality:
+• itk::BinaryThresholdImageFilter
+2.2 Edge Detection
+2.2.1 Canny Edge Detection
+The source code for this section can be found in the ﬁle
+CannyEdgeDetectionImageFilter.cxx.
+
+=== page 505 ===
+62 Chapter 2. Filtering
+This example introduces the use of the itk::CannyEdgeDetectionImageFilter. Canny edge
+detection is widely used for edge detection since it is the optimal solution satisfying the constraints
+of good sensitivity, localization and noise robustness. To achieve this end, Canny edge detection is
+implemented internally as a multi-stage algorithm, which involves Gaussian smoothing to remove
+noise, calculation of gradient magnitudes to localize edge features, non-maximum suppression to
+remove spurious features, and ﬁnally thresholding to yield a binary image. Though the speciﬁcs of
+this internal pipeline are largely abstracted from the user of the class, it is nonetheless beneﬁcial to
+have a general understanding of these components so that parameters can be appropriately adjusted.
+The ﬁrst step required for using this ﬁlter is to include its header ﬁle.
+#include "itkCannyEdgeDetectionImageFilter.h"
+In this example, images are read and written with unsigned char pixel type. However, Canny edge
+detection requires ﬂoating point pixel types in order to avoid numerical errors. For this reason, a
+separate internal image type with pixel type double is deﬁned for edge detection.
+constexpr unsigned int Dimension = 2;
+using CharPixelType = unsigned char; // IO
+using RealPixelType = double; // Operations
+using CharImageType = itk::Image<CharPixelType, Dimension>;
+using RealImageType = itk::Image<RealPixelType, Dimension>;
+The CharImageType image is cast to and from RealImageType using itk::CastImageFilter
+and RescaleIntensityImageFilter, respectively; both the input and output of
+CannyEdgeDetectionImageFilter are RealImageType.
+using CastToRealFilterType =
+itk::CastImageFilter<CharImageType, RealImageType>;
+using CannyFilterType =
+itk::CannyEdgeDetectionImageFilter<RealImageType, RealImageType>;
+using RescaleFilterType =
+itk::RescaleIntensityImageFilter<RealImageType, CharImageType>;
+In this example, three parameters of the Canny edge detection ﬁlter may be set via the
+SetVariance(), SetUpperThreshold(), and SetLowerThreshold() methods. Based on the pre-
+vious discussion of the steps in the internal pipeline, we understand that variance adjusts the
+amount of Gaussian smoothing and upperThreshold and lowerThreshold control which edges
+are selected in the ﬁnal step.
+cannyFilter->SetVariance(variance);
+cannyFilter->SetUpperThreshold(upperThreshold);
+cannyFilter->SetLowerThreshold(lowerThreshold);

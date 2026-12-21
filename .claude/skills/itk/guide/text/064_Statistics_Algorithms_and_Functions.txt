@@ -1,0 +1,671 @@
+
+=== page 904 ===
+5.2. Algorithms and Functions 461
+double radius = 437.0;
+tree->Search(queryPoint, radius, neighbors);
+std::cout << "\nSearching points within a hyper-spherical kernel:"
+<< std::endl;
+std::cout << "*** kd-tree radius search result:" << std::endl
+<< "query point = [" << queryPoint << "]" << std::endl
+<< "search radius = " << radius << std::endl;
+std::cout << "measurement vector : distance" << std::endl;
+for (auto neighbor : neighbors)
+{
+std::cout << "[" << tree->GetMeasurementVector(neighbor) << "] : "
+<< distanceMetric->Evaluate(
+tree->GetMeasurementVector(neighbor))
+<< std::endl;
+}
+In the case of the centroid KdTree, the Search() method is used as illustrated by the following
+code.
+centroidTree->Search(queryPoint, radius, neighbors);
+std::cout << "\n*** Weighted centroid kd-tree radius search result:"
+<< std::endl
+<< "query point = [" << queryPoint << "]" << std::endl
+<< "search radius = " << radius << std::endl;
+std::cout << "measurement vector : distance" << std::endl;
+for (auto neighbor : neighbors)
+{
+std::cout << "[" << centroidTree->GetMeasurementVector(neighbor) << "] : "
+<< distanceMetric->Evaluate(
+centroidTree->GetMeasurementVector(neighbor))
+<< std::endl;
+}
+5.2 Algorithms and Functions
+In the previous section, we described the data containers in the ITK statistics subsystem. We also
+need data processing algorithms and statistical functions to conduct statistical analysis or statistical
+classiﬁcation using these containers. Here we deﬁne an algorithm to be an operation over a set of
+measurement vectors in a sample. A function is an operation over individual measurement vectors.
+For example, if we implement a class (itk::Statistics::EuclideanDistance) to calculate the
+Euclidean distance between two measurement vectors, we call it a function, while if we implemented
+a class ( itk::Statistics::MeanCalculator) to calculate the mean of a sample, we call it an
+algorithm.
+
+=== page 905 ===
+462 Chapter 5. Statistics
+5.2.1 Sample Statistics
+We will show how to get sample statistics such as means and covariance from the (
+itk::Statistics::Sample) classes. Statistics can tells us characteristics of a sample. Such
+sample statistics are very important for statistical classiﬁcation. When we know the form of the
+sample distributions and their parameters (statistics), we can conduct Bayesian classiﬁcation. In
+ITK, sample mean and covariance calculation algorithms are implemented. Each algorithm also
+has its weighted version (see Section 5.2.1). The weighted versions are used in the expectation-
+maximization parameter estimation process.
+Mean and Covariance
+The source code for this section can be found in the ﬁle
+SampleStatistics.cxx.
+We include the header ﬁle for the itk::Vector class that will be our measurement vector template
+in this example.
+#include "itkVector.h"
+We will use the itk::Statistics::ListSample as our sample template. We include the header
+for the class too.
+#include "itkListSample.h"
+The following headers are for sample statistics algorithms.
+#include "itkMeanSampleFilter.h"
+#include "itkCovarianceSampleFilter.h"
+The following code snippet will create a ListSample object with three-component ﬂoat measurement
+vectors and put ﬁve measurement vectors in the ListSample object.
+constexpr unsigned int MeasurementVectorLength = 3;
+using MeasurementVectorType = itk::Vector<float, MeasurementVectorLength>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(MeasurementVectorLength);
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+
+=== page 906 ===
+5.2. Algorithms and Functions 463
+mv[0] = 2.0;
+mv[1] = 4.0;
+mv[2] = 5.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->PushBack(mv);
+mv[0] = 2.0;
+mv[1] = 7.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 2.0;
+mv[2] = 7.0;
+sample->PushBack(mv);
+To calculate the mean (vector) of a sample, we instantiate the
+itk::Statistics::MeanSampleFilter class that implements the mean algorithm and plug
+in the sample using the SetInputSample(sample*) method. By calling the Update() method,
+we run the algorithm. We get the mean vector using the GetMean() method. The output from the
+GetOutput() method is the pointer to the mean vector.
+using MeanAlgorithmType = itk::Statistics::MeanSampleFilter<SampleType>;
+auto meanAlgorithm = MeanAlgorithmType::New();
+meanAlgorithm->SetInput(sample);
+meanAlgorithm->Update();
+std::cout << "Sample mean = " << meanAlgorithm->GetMean() << std::endl;
+The covariance calculation algorithm will also calculate the mean while performing the covariance
+matrix calculation. The mean can be accessed using the GetMean() method while the covariance
+can be accessed using the GetCovarianceMatrix() method.
+using CovarianceAlgorithmType =
+itk::Statistics::CovarianceSampleFilter<SampleType>;
+auto covarianceAlgorithm = CovarianceAlgorithmType::New();
+covarianceAlgorithm->SetInput(sample);
+covarianceAlgorithm->Update();
+std::cout << "Mean = " << std::endl;
+std::cout << covarianceAlgorithm->GetMean() << std::endl;
+
+=== page 907 ===
+464 Chapter 5. Statistics
+std::cout << "Covariance = " << std::endl;
+std::cout << covarianceAlgorithm->GetCovarianceMatrix() << std::endl;
+Weighted Mean and Covariance
+The source code for this section can be found in the ﬁle
+WeightedSampleStatistics.cxx.
+We include the header ﬁle for the itk::Vector class that will be our measurement vector template
+in this example.
+#include "itkVector.h"
+We will use the itk::Statistics::ListSample as our sample template. We include the header
+for the class too.
+#include "itkListSample.h"
+The following headers are for the weighted covariance algorithms.
+#include "itkWeightedMeanSampleFilter.h"
+#include "itkWeightedCovarianceSampleFilter.h"
+The following code snippet will create a ListSample instance with three-component ﬂoat measure-
+ment vectors and put ﬁve measurement vectors in the ListSample object.
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(3);
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 2.0;
+mv[1] = 4.0;
+mv[2] = 5.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->PushBack(mv);
+
+=== page 908 ===
+5.2. Algorithms and Functions 465
+mv[0] = 2.0;
+mv[1] = 7.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 2.0;
+mv[2] = 7.0;
+sample->PushBack(mv);
+Robust versions of covariance algorithms require weight values for measurement vectors. We have
+two ways of providing weight values for the weighted mean and weighted covariance algorithms.
+The ﬁrst method is to plug in an array of weight values. The size of the weight value array should be
+equal to that of the measurement vectors. In both algorithms, we use the SetWeights(weights).
+using WeightedMeanAlgorithmType =
+itk::Statistics::WeightedMeanSampleFilter<SampleType>;
+WeightedMeanAlgorithmType::WeightArrayType weightArray(sample->Size());
+weightArray.Fill(0.5);
+weightArray[2] = 0.01;
+weightArray[4] = 0.01;
+auto weightedMeanAlgorithm = WeightedMeanAlgorithmType::New();
+weightedMeanAlgorithm->SetInput(sample);
+weightedMeanAlgorithm->SetWeights(weightArray);
+weightedMeanAlgorithm->Update();
+std::cout << "Sample weighted mean = " << weightedMeanAlgorithm->GetMean()
+<< std::endl;
+using WeightedCovarianceAlgorithmType =
+itk::Statistics::WeightedCovarianceSampleFilter<SampleType>;
+auto weightedCovarianceAlgorithm = WeightedCovarianceAlgorithmType::New();
+weightedCovarianceAlgorithm->SetInput(sample);
+weightedCovarianceAlgorithm->SetWeights(weightArray);
+weightedCovarianceAlgorithm->Update();
+std::cout << "Sample weighted covariance = " << std::endl;
+std::cout << weightedCovarianceAlgorithm->GetCovarianceMatrix()
+<< std::endl;
+The second method for computing weighted statistics is to plug-in a function that returns a weight
+value that is usually a function of each measurement vector. Since the weightedMeanAlgorithm
+and weightedCovarianceAlgorithm already have the input sample plugged in, we only need to
+call the SetWeightingFunction(weights) method.
+
+=== page 909 ===
+466 Chapter 5. Statistics
+auto weightFunction = ExampleWeightFunction::New();
+weightedMeanAlgorithm->SetWeightingFunction(weightFunction);
+weightedMeanAlgorithm->Update();
+std::cout << "Sample weighted mean = " << weightedMeanAlgorithm->GetMean()
+<< std::endl;
+weightedCovarianceAlgorithm->SetWeightingFunction(weightFunction);
+weightedCovarianceAlgorithm->Update();
+std::cout << "Sample weighted covariance = " << std::endl;
+std::cout << weightedCovarianceAlgorithm->GetCovarianceMatrix();
+std::cout << "Sample weighted mean (from WeightedCovarainceSampleFilter) = "
+<< std::endl
+<< weightedCovarianceAlgorithm->GetMean() << std::endl;
+5.2.2 Sample Generation
+SampleToHistogramFilter
+The source code for this section can be found in the ﬁle
+SampleToHistogramFilter.cxx.
+Sometimes we want to work with a histogram instead of a list of measurement vectors (e.g.
+itk::Statistics::ListSample, itk::Statistics::ImageToListSampleAdaptor,
+or itk::Statistics::PointSetToListSample) to use less memory or to
+perform a particular type of analysis. In such cases, we can import data
+from a sample type to a itk::Statistics::Histogram object using the
+itk::Statistics::SampleToHistogramFiler.
+We use a ListSample object as the input for the ﬁlter. We include the header ﬁles for the ListSample
+and Histogram classes, as well as the ﬁlter.
+#include "itkListSample.h"
+#include "itkHistogram.h"
+#include "itkSampleToHistogramFilter.h"
+We need another header for the type of the measurement vectors. We are going to use the
+itk::Vector class which is a subclass of the itk::FixedArray in this example.
+#include "itkVector.h"
+The following code snippet creates a ListSample object with two-component int measurement vec-
+tors and put the measurement vectors: [1,1] - 1 time, [2,2] - 2 times, [3,3] - 3 times, [4,4] - 4 times,
+
+=== page 910 ===
+5.2. Algorithms and Functions 467
+[5,5] - 5 times into the listSample.
+using MeasurementType = int;
+constexpr unsigned int MeasurementVectorLength = 2;
+using MeasurementVectorType =
+itk::Vector<MeasurementType, MeasurementVectorLength>;
+using ListSampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto listSample = ListSampleType::New();
+listSample->SetMeasurementVectorSize(MeasurementVectorLength);
+MeasurementVectorType mv;
+for (unsigned int i = 1; i < 6; ++i)
+{
+for (unsigned int j = 0; j < 2; ++j)
+{
+mv[j] = (MeasurementType)i;
+}
+for (unsigned int j = 0; j < i; ++j)
+{
+listSample->PushBack(mv);
+}
+}
+Here, we set up the size and bound of the output histogram.
+using HistogramMeasurementType = float;
+constexpr unsigned int numberOfComponents = 2;
+using HistogramType = itk::Statistics::Histogram<HistogramMeasurementType>;
+HistogramType::SizeType size(numberOfComponents);
+size.Fill(5);
+HistogramType::MeasurementVectorType lowerBound(numberOfComponents);
+HistogramType::MeasurementVectorType upperBound(numberOfComponents);
+lowerBound[0] = 0.5;
+lowerBound[1] = 0.5;
+upperBound[0] = 5.5;
+upperBound[1] = 5.5;
+Now, we set up the SampleToHistogramFilter object by passing listSample as the
+input and initializing the histogram size and bounds with the SetHistogramSize(),
+SetHistogramBinMinimum(), and SetHistogramBinMaximum() methods. We execute the ﬁlter
+by calling the Update() method.
+using FilterType =
+itk::Statistics::SampleToHistogramFilter<ListSampleType, HistogramType>;
+auto filter = FilterType::New();
+
+=== page 911 ===
+468 Chapter 5. Statistics
+filter->SetInput(listSample);
+filter->SetHistogramSize(size);
+filter->SetHistogramBinMinimum(lowerBound);
+filter->SetHistogramBinMaximum(upperBound);
+filter->Update();
+The Size() and GetTotalFrequency() methods return the same values as the sample does.
+const HistogramType * histogram = filter->GetOutput();
+HistogramType::ConstIterator iter = histogram->Begin();
+while (iter != histogram->End())
+{
+std::cout << "Measurement vectors = " << iter.GetMeasurementVector()
+<< " frequency = " << iter.GetFrequency() << std::endl;
+++iter;
+}
+std::cout << "Size = " << histogram->Size() << std::endl;
+std::cout << "Total frequency = " << histogram->GetTotalFrequency()
+<< std::endl;
+NeighborhoodSampler
+The source code for this section can be found in the ﬁle
+NeighborhoodSampler.cxx.
+When we want to create an itk::Statistics::Subsample object that includes only
+the measurement vectors within a radius from a center in a sample, we can use
+the itk::Statistics::NeighborhoodSampler. In this example, we will use the
+itk::Statistics::ListSample as the input sample.
+We include the header ﬁles for the ListSample and the NeighborhoodSampler classes.
+#include "itkListSample.h"
+#include "itkNeighborhoodSampler.h"
+We need another header for measurement vectors. We are going to use the itk::Vector class
+which is a subclass of the itk::FixedArray.
+#include "itkVector.h"
+The following code snippet will create a ListSample object with two-component int measurement
+vectors and put the measurement vectors: [1,1] - 1 time, [2,2] - 2 times, [3,3] - 3 times, [4,4] - 4
+times, [5,5] - 5 times into the listSample.
+
+=== page 912 ===
+5.2. Algorithms and Functions 469
+using MeasurementType = int;
+constexpr unsigned int MeasurementVectorLength = 2;
+using MeasurementVectorType =
+itk::Vector<MeasurementType, MeasurementVectorLength>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(MeasurementVectorLength);
+MeasurementVectorType mv;
+for (unsigned int i = 1; i < 6; ++i)
+{
+for (unsigned int j = 0; j < 2; ++j)
+{
+mv[j] = (MeasurementType)i;
+}
+for (unsigned int j = 0; j < i; ++j)
+{
+sample->PushBack(mv);
+}
+}
+We plug-in the sample to the NeighborhoodSampler using the SetInputSample(sample*). The
+two required inputs for the NeighborhoodSampler are a center and a radius. We set these two in-
+puts using the SetCenter(center vector*) and the SetRadius(double*) methods respectively.
+And then we call the Update() method to generate the Subsample object. This sampling procedure
+subsamples measurement vectors within a hyper-spherical kernel that has the center and radius spec-
+iﬁed.
+using SamplerType = itk::Statistics::NeighborhoodSampler<SampleType>;
+auto sampler = SamplerType::New();
+sampler->SetInputSample(sample);
+SamplerType::CenterType center(MeasurementVectorLength);
+center[0] = 3;
+center[1] = 3;
+double radius = 1.5;
+sampler->SetCenter(&center);
+sampler->SetRadius(&radius);
+sampler->Update();
+SamplerType::OutputType::Pointer output = sampler->GetOutput();
+The SamplerType::OutputType is in fact itk::Statistics::Subsample. The following code
+prints out the resampled measurement vectors.
+SamplerType::OutputType::Iterator iter = output->Begin();
+while (iter != output->End())
+{
+std::cout << "instance identifier = " << iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+
+=== page 913 ===
+470 Chapter 5. Statistics
+<< "\t frequency = " << iter.GetFrequency() << std::endl;
+++iter;
+}
+5.2.3 Sample Sorting
+The source code for this section can be found in the ﬁle
+SampleSorting.cxx.
+Sometimes we want to sort the measurement vectors in a sample. The sorted vectors may reveal
+some characteristics of the sample. The insert sort, the heap sort, and the introspective sort algo-
+rithms [42] for samples are implemented in ITK. To learn pros and cons of each algorithm, please
+refer to [18]. ITK also offers the quick select algorithm.
+Among the subclasses of the itk::Statistics::Sample, only the class
+itk::Statistics::Subsample allows users to change the order of the measurement vector.
+Therefore, we must create a Subsample to do any sorting or selecting.
+We include the header ﬁles for the itk::Statistics::ListSample and the Subsample classes.
+#include "itkListSample.h"
+The sorting and selecting related functions are in the include ﬁle itkStatisticsAlgorithm.h.
+Note that all functions in this ﬁle are in the itk::Statistics::Algorithm namespace.
+#include "itkStatisticsAlgorithm.h"
+We need another header for measurement vectors. We are going to use the itk::Vector class
+which is a subclass of the itk::FixedArray in this example.
+We deﬁne the types of the measurement vectors, the sample, and the subsample.
+#include "itkVector.h"
+We deﬁne two functions for convenience. The ﬁrst one clears the content of the subsample and ﬁll
+it with the measurement vectors from the sample.
+void
+initializeSubsample(SubsampleType * subsample, SampleType * sample)
+{
+subsample->Clear();
+subsample->SetSample(sample);
+subsample->InitializeWithAllInstances();
+}
+
+=== page 914 ===
+5.2. Algorithms and Functions 471
+The second one prints out the content of the subsample using the Subsample’s iterator interface.
+void
+printSubsample(SubsampleType * subsample, const char * header)
+{
+std::cout << std::endl;
+std::cout << header << std::endl;
+SubsampleType::Iterator iter = subsample->Begin();
+while (iter != subsample->End())
+{
+std::cout << "instance identifier = " << iter.GetInstanceIdentifier()
+<< " \t measurement vector = " << iter.GetMeasurementVector()
+<< std::endl;
+++iter;
+}
+}
+The following code snippet will create a ListSample object with two-component int measurement
+vectors and put the measurement vectors: [5,5] - 5 times, [4,4] - 4 times, [3,3] - 3 times, [2,2] - 2
+times,[1,1] - 1 time into the sample.
+auto sample = SampleType::New();
+MeasurementVectorType mv;
+for (unsigned int i = 5; i > 0; --i)
+{
+for (unsigned int j = 0; j < 2; ++j)
+{
+mv[j] = (MeasurementType)i;
+}
+for (unsigned int j = 0; j < i; ++j)
+{
+sample->PushBack(mv);
+}
+}
+We create a Subsample object and plug-in the sample.
+auto subsample = SubsampleType::New();
+subsample->SetSample(sample);
+initializeSubsample(subsample, sample);
+printSubsample(subsample, "Unsorted");
+The common parameters to all the algorithms are the Subsample object (subsample), the dimension
+(activeDimension) that will be considered for the sorting or selecting (only the component belong-
+ing to the dimension of the measurement vectors will be considered), the beginning index, and the
+ending index of the measurement vectors in the subsample. The sorting or selecting algorithms are
+applied only to the range speciﬁed by the beginning index and the ending index. The ending index
+should be the actual last index plus one.
+
+=== page 915 ===
+472 Chapter 5. Statistics
+The itk::InsertSort function does not require any other optional arguments. The following
+function call will sort the all measurement vectors in the subsample. The beginning index is 0, and
+the ending index is the number of the measurement vectors in the subsample.
+int activeDimension = 0;
+itk::Statistics::Algorithm::InsertSort<SubsampleType>(
+subsample, activeDimension, 0, subsample->Size());
+printSubsample(subsample, "InsertSort");
+We sort the subsample using the heap sort algorithm. The arguments are identical to those of the
+insert sort.
+initializeSubsample(subsample, sample);
+itk::Statistics::Algorithm::HeapSort<SubsampleType>(
+subsample, activeDimension, 0, subsample->Size());
+printSubsample(subsample, "HeapSort");
+The introspective sort algorithm needs an additional argument that speciﬁes when to stop the intro-
+spective sort loop and sort the fragment of the sample using the heap sort algorithm. Since we set the
+threshold value as 16, when the sort loop reach the point where the number of measurement vectors
+in a sort loop is not greater than 16, it will sort that fragment using the insert sort algorithm.
+initializeSubsample(subsample, sample);
+itk::Statistics::Algorithm::IntrospectiveSort<SubsampleType>(
+subsample, activeDimension, 0, subsample->Size(), 16);
+printSubsample(subsample, "IntrospectiveSort");
+We query the median of the measurements along the activeDimension. The last argument tells the
+algorithm that we want to get the subsample->Size()/2-th element along the activeDimension.
+The quick select algorithm changes the order of the measurement vectors.
+initializeSubsample(subsample, sample);
+SubsampleType::MeasurementType median =
+itk::Statistics::Algorithm::QuickSelect<SubsampleType>(subsample,
+activeDimension,
+0,
+subsample->Size(),
+subsample->Size() /
+2);
+std::cout << std::endl;
+std::cout << "Quick Select: median = " << median << std::endl;
+
+=== page 916 ===
+5.2. Algorithms and Functions 473
+5.2.4 Probability Density Functions
+The probability density function (PDF) for a speciﬁc distribution returns the probability density for
+a measurement vector. To get the probability density from a PDF, we use the Evaluate(input)
+method. PDFs for different distributions require different sets of distribution parameters. Before
+calling the Evaluate() method, make sure to set the proper values for the distribution parameters.
+Gaussian Distribution
+The source code for this section can be found in the ﬁle
+GaussianMembershipFunction.cxx.
+The Gaussian probability density function itk::Statistics::GaussianMembershipFunction
+requires two distribution parameters—the mean vector and the covariance matrix.
+We include the header ﬁles for the class and the itk::Vector.
+#include "itkVector.h"
+#include "itkGaussianMembershipFunction.h"
+We deﬁne the type of the measurement vector that will be input to the Gaussian membership func-
+tion.
+using MeasurementVectorType = itk::Vector<float, 2>;
+The instantiation of the function is done through the usual New() method and a smart pointer.
+using DensityFunctionType =
+itk::Statistics::GaussianMembershipFunction<MeasurementVectorType>;
+auto densityFunction = DensityFunctionType::New();
+The length of the measurement vectors in the membership function, in this case a vector of length
+2, is speciﬁed using the SetMeasurementVectorSize() method.
+densityFunction->SetMeasurementVectorSize(2);
+We create the two distribution parameters and set them. The mean is [0, 0], and the covariance
+matrix is a 2 x 2 matrix: (
+4 0
+0 4
+)
+We obtain the probability density for the measurement vector: [0, 0] using the
+Evaluate(measurement vector) method and print it out.
+
+=== page 917 ===
+474 Chapter 5. Statistics
+DensityFunctionType::MeanVectorType mean(2);
+mean.Fill(0.0);
+DensityFunctionType::CovarianceMatrixType cov;
+cov.SetSize(2, 2);
+cov.SetIdentity();
+cov *= 4;
+densityFunction->SetMean(mean);
+densityFunction->SetCovariance(cov);
+MeasurementVectorType mv;
+mv.Fill(0);
+std::cout << densityFunction->Evaluate(mv) << std::endl;
+5.2.5 Distance Metric
+Euclidean Distance
+The source code for this section can be found in the ﬁle
+EuclideanDistanceMetric.cxx.
+The Euclidean distance function ( itk::Statistics::EuclideanDistanceMetric requires as
+template parameter the type of the measurement vector. We can use this function for any subclass of
+the itk::FixedArray. As a subclass of the itk::Statistics::DistanceMetric, it has two ba-
+sic methods, the SetOrigin(measurement vector) and the Evaluate(measurement vector).
+The Evaluate() method returns the distance between its argument (a measurement vector) and the
+measurement vector set by the SetOrigin() method.
+In addition to the two methods, EuclideanDistanceMetric has two more methods that return the
+distance of two measurements — Evaluate(measurement vector, measurement vector) and
+the coordinate distance between two measurements (not vectors) — Evaluate(measurement,
+measurement). The argument type of the latter method is the type of the component of the mea-
+surement vector.
+We include the header ﬁles for the class and the itk::Vector.
+#include "itkVector.h"
+#include "itkArray.h"
+#include "itkEuclideanDistanceMetric.h"
+We deﬁne the type of the measurement vector that will be input of the Euclidean distance function.
+As a result, the measurement type is float.
+
+=== page 918 ===
+5.2. Algorithms and Functions 475
+using MeasurementVectorType = itk::Array<float>;
+The instantiation of the function is done through the usual New() method and a smart pointer.
+using DistanceMetricType =
+itk::Statistics::EuclideanDistanceMetric<MeasurementVectorType>;
+auto distanceMetric = DistanceMetricType::New();
+We create three measurement vectors, the originPoint, the queryPointA, and the queryPointB.
+The type of the originPoint is ﬁxed in the itk::Statistics::DistanceMetric
+base class as itk::Vector< double, length of the measurement vector of the each
+distance metric instance>.
+The Distance metric does not know about the length of the measurement vectors. We must set it
+explicitly using the SetMeasurementVectorSize() method.
+DistanceMetricType::OriginType originPoint(2);
+MeasurementVectorType queryPointA(2);
+MeasurementVectorType queryPointB(2);
+originPoint[0] = 0;
+originPoint[1] = 0;
+queryPointA[0] = 2;
+queryPointA[1] = 2;
+queryPointB[0] = 3;
+queryPointB[1] = 3;
+In the following code snippet, we show the uses of the three different Evaluate() methods.
+distanceMetric->SetOrigin(originPoint);
+std::cout
+<< "Euclidean distance between the origin and the query point A = "
+<< distanceMetric->Evaluate(queryPointA) << std::endl;
+std::cout << "Euclidean distance between the two query points (A and B) = "
+<< distanceMetric->Evaluate(queryPointA, queryPointB)
+<< std::endl;
+std::cout << "Coordinate distance between "
+<< "the first components of the two query points = "
+<< distanceMetric->Evaluate(queryPointA[0], queryPointB[0])
+<< std::endl;
+
+=== page 919 ===
+476 Chapter 5. Statistics
+5.2.6 Decision Rules
+A decision rule is a function that returns the index of one data element in a vector of data elements.
+The index returned depends on the internal logic of each decision rule. The decision rule is an
+essential part of the ITK statistical classiﬁcation framework. The scores from a set of membership
+functions (e.g. probability density functions, distance metrics) are compared by a decision rule and a
+class label is assigned based on the output of the decision rule. The common interface is very simple.
+Any decision rule class must implement the Evaluate() method. In addition to this method, certain
+decision rule class can have additional method that accepts prior knowledge about the decision task.
+The itk::MaximumRatioDecisionRule is an example of such a class.
+The argument type for the Evaluate() method is std::vector< double >. The decision rule
+classes are part of the itk namespace instead of itk::Statistics namespace.
+For a project that uses a decision rule, it must link the itkCommon library. Decision rules are not
+templated classes.
+Maximum Decision Rule
+The source code for this section can be found in the ﬁle
+MaximumDecisionRule.cxx.
+The itk::MaximumDecisionRule returns the index of the largest discriminant score among the
+discriminant scores in the vector of discriminant scores that is the input argument of the Evaluate()
+method.
+To begin the example, we include the header ﬁles for the class and the MaximumDecisionRule. We
+also include the header ﬁle for the std::vector class that will be the container for the discriminant
+scores.
+#include "itkMaximumDecisionRule.h"
+#include <vector>
+The instantiation of the function is done through the usual New() method and a smart pointer.
+using DecisionRuleType = itk::Statistics::MaximumDecisionRule;
+auto decisionRule = DecisionRuleType::New();
+We create the discriminant score vector and ﬁll it with three values. The Evaluate(
+discriminantScores ) will return 2 because the third value is the largest value.
+DecisionRuleType::MembershipVectorType discriminantScores;
+discriminantScores.push_back(0.1);
+discriminantScores.push_back(0.3);
+discriminantScores.push_back(0.6);
+
+=== page 920 ===
+5.2. Algorithms and Functions 477
+std::cout << "MaximumDecisionRule: The index of the chosen = "
+<< decisionRule->Evaluate(discriminantScores) << std::endl;
+Minimum Decision Rule
+The source code for this section can be found in the ﬁle
+MinimumDecisionRule.cxx.
+The Evaluate() method of the itk::MinimumDecisionRule returns the index of the smallest
+discriminant score among the vector of discriminant scores that it receives as input.
+To begin this example, we include the class header ﬁle. We also include the header ﬁle for the
+std::vector class that will be the container for the discriminant scores.
+#include "itkMinimumDecisionRule.h"
+#include <vector>
+The instantiation of the function is done through the usual New() method and a smart pointer.
+using DecisionRuleType = itk::Statistics::MinimumDecisionRule;
+auto decisionRule = DecisionRuleType::New();
+We create the discriminant score vector and ﬁll it with three values. The call Evaluate(
+discriminantScores ) will return 0 because the ﬁrst value is the smallest value.
+DecisionRuleType::MembershipVectorType discriminantScores;
+discriminantScores.push_back(0.1);
+discriminantScores.push_back(0.3);
+discriminantScores.push_back(0.6);
+std::cout << "MinimumDecisionRule: The index of the chosen = "
+<< decisionRule->Evaluate(discriminantScores) << std::endl;
+Maximum Ratio Decision Rule
+The source code for this section can be found in the ﬁle
+MaximumRatioDecisionRule.cxx.
+MaximumRatioDecisionRule returns the class label using a Bayesian style decision rule. The dis-
+criminant scores are evaluated in the context of class priors. If the discriminant scores are actual
+conditional probabilities (likelihoods) and the class priors are actual a priori class probabilities, then
+
+=== page 921 ===
+478 Chapter 5. Statistics
+this decision rule operates as Bayes rule, returning the class i if
+p(x|i)p(i) > p(x| j)p( j) (5.1)
+for all class j. The discriminant scores and priors are not required to be true probabilities.
+This class is named the MaximumRatioDecisionRule as it can be implemented as returning the class
+i if
+p(x|i)
+p(x| j) > p( j) p(i) (5.2)
+for all class j.
+We include the header ﬁles for the class as well as the header ﬁle for the std::vector class that
+will be the container for the discriminant scores.
+#include "itkMaximumRatioDecisionRule.h"
+#include <vector>
+The instantiation of the function is done through the usual New() method and a smart pointer.
+using DecisionRuleType = itk::Statistics::MaximumRatioDecisionRule;
+auto decisionRule = DecisionRuleType::New();
+We create the discriminant score vector and ﬁll it with three values. We also create a vector
+(aPrioris) for the a priori values. The Evaluate( discriminantScores ) will return 1.
+DecisionRuleType::MembershipVectorType discriminantScores;
+discriminantScores.push_back(0.1);
+discriminantScores.push_back(0.3);
+discriminantScores.push_back(0.6);
+DecisionRuleType::PriorProbabilityVectorType aPrioris;
+aPrioris.push_back(0.1);
+aPrioris.push_back(0.8);
+aPrioris.push_back(0.1);
+decisionRule->SetPriorProbabilities(aPrioris);
+std::cout << "MaximumRatioDecisionRule: The index of the chosen = "
+<< decisionRule->Evaluate(discriminantScores) << std::endl;
+5.2.7 Random Variable Generation
+A random variable generation class returns a variate when the GetVariate() method is called.
+When we repeatedly call the method for “enough” times, the set of variates we will get follows the
+distribution form of the random variable generation class.

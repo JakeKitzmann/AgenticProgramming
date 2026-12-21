@@ -1,0 +1,230 @@
+
+=== page 820 ===
+4.2. Segmentation Based on Watersheds 377
+The values of the ﬁnal mean vector and covariance matrix used for the last iteration can be queried
+using the methods GetMean() and GetCovariance().
+using MeanVectorType = ConnectedFilterType::MeanVectorType;
+using CovarianceMatrixType = ConnectedFilterType::CovarianceMatrixType;
+const MeanVectorType & mean = confidenceConnected->GetMean();
+const CovarianceMatrixType & covariance =
+confidenceConnected->GetCovariance();
+std::cout << "Mean vector = " << mean << std::endl;
+std::cout << "Covariance matrix = " << covariance << std::endl;
+4.2 Segmentation Based on Watersheds
+4.2.1 Overview
+Watershed segmentation classiﬁes pixels into regions using gradient descent on image features and
+analysis of weak points along region boundaries. Imagine water raining onto a landscape topology
+and ﬂowing with gravity to collect in low basins. The size of those basins will grow with increasing
+amounts of precipitation until they spill into one another, causing small basins to merge together into
+larger basins. Regions (catchment basins) are formed by using local geometric structure to associate
+points in the image domain with local extrema in some feature measurement such as curvature or
+gradient magnitude. This technique is less sensitive to user-deﬁned thresholds than classic region-
+growing methods, and may be better suited for fusing different types of features from different data
+sets. The watersheds technique is also more ﬂexible in that it does not produce a single image
+segmentation, but rather a hierarchy of segmentations from which a single region or set of regions
+can be extracted a-priori, using a threshold, or interactively, with the help of a graphical user interface
+[73, 74].
+The strategy of watershed segmentation is to treat an image f as a height function, i.e., the surface
+formed by graphing f as a function of its independent parameters,⃗x ∈ U. The image f is often not
+the original input data, but is derived from that data through some ﬁltering, graded (or fuzzy) feature
+extraction, or fusion of feature maps from different sources. The assumption is that higher values
+of f (or − f ) indicate the presence of boundaries in the original data. Watersheds may therefore
+be considered as a ﬁnal or intermediate step in a hybrid segmentation method, where the initial
+segmentation is the generation of the edge feature map.
+Gradient descent associates regions with local minima of f (clearly interior points) using the water-
+sheds of the graph of f , as in Figure 4.9. That is, a segment consists of all points in U whose paths
+of steepest descent on the graph of f terminate at the same minimum in f . Thus, there are as many
+segments in an image as there are minima in f . The segment boundaries are “ridges” [29, 30, 19]
+in the graph of f . In the 1D case (U ⊂ ℜ), the watershed boundaries are the local maxima of f ,
+and the results of the watershed segmentation is trivial. For higher-dimensional image domains,
+
+=== page 821 ===
+378 Chapter 4. Segmentation
+Watershed Depth
+Intensity profile of input image Intensity profile of filtered image Watershed Segmentation
+Figure 4.9: A fuzzy-valued boundary map, from an image or set of images, is segmented using local minima
+and catchment basins.
+Node
+Threshold of
+Watershed depth
+Image
+Leaf
+Boolean Operations
+on Sub−Trees
+(e.g. User Interaction)
+Node Node Node
+Node
+Node
+Node
+Node
+Node
+Leaf Leaf Leaf Leaf Leaf Leaf Leaf Leaf LeafLeaf
+Figure 4.10: A watershed segmentation combined with a saliency measure (watershed depth) produces a
+hierarchy of regions. Structures can be derived from images by either thresholding the saliency measure or
+combining subtrees within the hierarchy.
+the watershed boundaries are not simply local phenomena; they depend on the shape of the entire
+watershed.
+The drawback of watershed segmentation is that it produces a region for each local minimum—in
+practice too many regions—and an over segmentation results. To alleviate this, we can establish a
+minimum watershed depth. The watershed depth is the difference in height between the watershed
+minimum and the lowest boundary point. In other words, it is the maximum depth of water a region
+could hold without ﬂowing into any of its neighbors. Thus, a watershed segmentation algorithm can
+sequentially combine watersheds whose depths fall below the minimum until all of the watersheds
+are of sufﬁcient depth. This depth measurement can be combined with other saliency measurements,
+such as size. The result is a segmentation containing regions whose boundaries and size are signif-
+icant. Because the merging process is sequential, it produces a hierarchy of regions, as shown in
+Figure 4.10. Previous work has shown the beneﬁt of a user-assisted approach that provides a graph-
+ical interface to this hierarchy, so that a technician can quickly move from the small regions that lie
+
+=== page 822 ===
+4.2. Segmentation Based on Watersheds 379
+Segmentation
+Segmenter
+Threshold
+Maximum Flood Level
+Output Flood Level
+Data Object
+Process Object
+Parameter
+Height
+Watershed Image Filter
+Image
+Labeled
+Image
+Image
+Relabeler
+Merge
+Tree
+Tree
+Generator
+Basic
+Figure 4.11: The construction of the Insight watersheds ﬁlter.
+within an area of interest to the union of regions that correspond to the anatomical structure [74].
+There are two different algorithms commonly used to implement watersheds: top-down and bottom-
+up. The top-down, gradient descent strategy was chosen for ITK because we want to consider the
+output of multi-scale differential operators, and the f in question will therefore have ﬂoating point
+values. The bottom-up strategy starts with seeds at the local minima in the image and grows regions
+outward and upward at discrete intensity levels (equivalent to a sequence of morphological opera-
+tions and sometimes called morphological watersheds [55].) This limits the accuracy by enforcing
+a set of discrete gray levels on the image.
+Figure 4.11 shows how the ITK image-to-image watersheds ﬁlter is constructed. The ﬁlter is actually
+a collection of smaller ﬁlters that modularize the several steps of the algorithm in a mini-pipeline.
+The segmenter object creates the initial segmentation via steepest descent from each pixel to local
+minima. Shallow background regions are removed (ﬂattened) before segmentation using a simple
+minimum value threshold (this helps to minimize oversegmentation of the image). The initial seg-
+mentation is passed to a second sub-ﬁlter that generates a hierarchy of basins to a user-speciﬁed
+maximum watershed depth. The relabeler object at the end of the mini-pipeline uses the hierarchy
+and the initial segmentation to produce an output image at any scale below the user-speciﬁed maxi-
+mum. Data objects are cached in the mini-pipeline so that changing watershed depths only requires
+a (fast) relabeling of the basic segmentation. The three parameters that control the ﬁlter are shown
+in Figure 4.11 connected to their relevant processing stages.
+4.2.2 Using the ITK Watershed Filter
+The source code for this section can be found in the ﬁle
+WatershedSegmentation1.cxx.
+The following example illustrates how to preprocess and segment images using the
+itk::WatershedImageFilter. Note that the care with which the data are preprocessed will greatly
+affect the quality of your result. Typically, the best results are obtained by preprocessing the orig-
+inal image with an edge-preserving diffusion ﬁlter, such as one of the anisotropic diffusion ﬁlters,
+
+=== page 823 ===
+380 Chapter 4. Segmentation
+or the bilateral image ﬁlter. As noted in Section 4.2.1, the height function used as input should be
+created such that higher positive values correspond to object boundaries. A suitable height function
+for many applications can be generated as the gradient magnitude of the image to be segmented.
+The itk::VectorGradientMagnitudeAnisotropicDiffusionImageFilter class is used to
+smooth the image and the itk::VectorGradientMagnitudeImageFilter is used to generate
+the height function. We begin by including all preprocessing ﬁlter header ﬁles and the header ﬁle
+for the WatershedImageFilter. We use the vector versions of these ﬁlters because the input dataset is
+a color image.
+#include "itkVectorGradientAnisotropicDiffusionImageFilter.h"
+#include "itkVectorGradientMagnitudeImageFilter.h"
+#include "itkWatershedImageFilter.h"
+We now declare the image and pixel types to use for instantiation of the ﬁlters. All of these ﬁlters ex-
+pect real-valued pixel types in order to work properly. The preprocessing stages are applied directly
+to the vector-valued data and the segmentation uses ﬂoating point scalar data. Images are converted
+from RGB pixel type to numerical vector type using itk::CastImageFilter.
+using RGBPixelType = itk::RGBPixel<unsigned char>;
+using RGBImageType = itk::Image<RGBPixelType, 2>;
+using VectorPixelType = itk::Vector<float, 3>;
+using VectorImageType = itk::Image<VectorPixelType, 2>;
+using LabeledImageType = itk::Image<itk::IdentifierType, 2>;
+using ScalarImageType = itk::Image<float, 2>;
+The various image processing ﬁlters are declared using the types created above and eventually used
+in the pipeline.
+using FileReaderType = itk::ImageFileReader<RGBImageType>;
+using CastFilterType = itk::CastImageFilter<RGBImageType, VectorImageType>;
+using DiffusionFilterType =
+itk::VectorGradientAnisotropicDiffusionImageFilter<VectorImageType,
+VectorImageType>;
+using GradientMagnitudeFilterType =
+itk::VectorGradientMagnitudeImageFilter<VectorImageType>;
+using WatershedFilterType = itk::WatershedImageFilter<ScalarImageType>;
+Next we instantiate the ﬁlters and set their parameters. The ﬁrst step in the image processing pipeline
+is diffusion of the color input image using an anisotropic diffusion ﬁlter. For this class of ﬁlters, the
+CFL condition requires that the time step be no more than 0.25 for two-dimensional images, and no
+more than 0.125 for three-dimensional images. The number of iterations and the conductance term
+will be taken from the command line. See Section 2.7.3 for more information on the ITK anisotropic
+diffusion ﬁlters.
+
+=== page 824 ===
+4.2. Segmentation Based on Watersheds 381
+auto diffusion = DiffusionFilterType::New();
+diffusion->SetNumberOfIterations(std::stoi(argv[4]));
+diffusion->SetConductanceParameter(std::stod(argv[3]));
+diffusion->SetTimeStep(0.125);
+The ITK gradient magnitude ﬁlter for vector-valued images can optionally take several parameters.
+Here we allow only enabling or disabling of principal component analysis.
+auto gradient = GradientMagnitudeFilterType::New();
+gradient->SetUsePrincipleComponents(std::stoi(argv[7]));
+Finally we set up the watershed ﬁlter. There are two parameters. Level controls watershed depth,
+and Threshold controls the lower thresholding of the input. Both parameters are set as a percentage
+(0.0 - 1.0) of the maximum depth in the input image.
+auto watershed = WatershedFilterType::New();
+watershed->SetLevel(std::stod(argv[6]));
+watershed->SetThreshold(std::stod(argv[5]));
+The output of WatershedImageFilter is an image of unsigned long integer labels, where a label
+denotes membership of a pixel in a particular segmented region. This format is not practical for
+visualization, so for the purposes of this example, we will convert it to RGB pixels. RGB images
+have the advantage that they can be saved as a simple png ﬁle and viewed using any standard image
+viewer software. The itk::Functor::ScalarToRGBPixelFunctor class is a special function
+object designed to hash a scalar value into an itk::RGBPixel. Plugging this functor into the
+itk::UnaryFunctorImageFilter creates an image ﬁlter which converts scalar images to RGB
+images.
+using ColormapFunctorType =
+itk::Functor::ScalarToRGBPixelFunctor<unsigned long>;
+using ColormapFilterType =
+itk::UnaryFunctorImageFilter<LabeledImageType,
+RGBImageType,
+ColormapFunctorType>;
+auto colormapper = ColormapFilterType::New();
+The ﬁlters are connected into a single pipeline, with readers and writers at each end.
+caster->SetInput(reader->GetOutput());
+diffusion->SetInput(caster->GetOutput());
+gradient->SetInput(diffusion->GetOutput());
+watershed->SetInput(gradient->GetOutput());
+colormapper->SetInput(watershed->GetOutput());
+writer->SetInput(colormapper->GetOutput());
+
+=== page 825 ===
+382 Chapter 4. Segmentation
+Figure 4.12: Segmented section of Visible Human female head and neck cryosection data. At left is the
+original image. The image in the middle was generated with parameters: conductance = 2.0, iterations = 10,
+threshold = 0.0, level = 0.05, principal components = on. The image on the right was generated with parameters:
+conductance = 2.0, iterations = 10, threshold = 0.001, level = 0.15, principal components = off.
+Tuning the ﬁlter parameters for any particular application is a process of trial and error. The thresh-
+old parameter can be used to great effect in controlling oversegmentation of the image. Raising the
+threshold will generally reduce computation time and produce output with fewer and larger regions.
+The trick in tuning parameters is to consider the scale level of the objects that you are trying to
+segment in the image. The best time/quality trade-off will be achieved when the image is smoothed
+and thresholded to eliminate features just below the desired scale.
+Figure 4.12 shows output from the example code. The input image is taken from the Visible Human
+female data around the right eye. The images on the right are colorized watershed segmentations
+with parameters set to capture objects such as the optic nerve and lateral rectus muscles, which can
+be seen just above and to the left and right of the eyeball. Note that a critical difference between the
+two segmentations is the mode of the gradient magnitude calculation.
+A note on the computational complexity of the watershed algorithm is warranted. Most of the
+complexity of the ITK implementation lies in generating the hierarchy. Processing times for this
+stage are non-linear with respect to the number of catchment basins in the initial segmentation. This
+means that the amount of information contained in an image is more signiﬁcant than the number of
+pixels in the image. A very large, but very ﬂat input take less time to segment than a very small, but
+very detailed input.

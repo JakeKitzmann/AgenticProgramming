@@ -1,0 +1,85 @@
+
+=== page 618 ===
+2.11. Extracting Surfaces 175
+The result of the ﬁltering can now be saved into an image ﬁle, or be passed to a subsequent process-
+ing pipeline. Here we simply write it out to an image ﬁle.
+using WriterType = itk::ImageFileWriter<InputImageType>;
+auto writer = WriterType::New();
+writer->SetFileName(argv[3]);
+writer->SetInput(fftInverseFilter->GetOutput());
+Note that this example is just a minimal illustration of the multiple types of processing that are
+possible in the Fourier domain.
+2.11 Extracting Surfaces
+2.11.1 Surface extraction
+The source code for this section can be found in the ﬁle
+SurfaceExtraction.cxx.
+Surface extraction has attracted continuous interest since the early days of image analysis, especially
+in the context of medical applications. Although it is commonly associated with image segmenta-
+tion, surface extraction is not in itself a segmentation technique, instead it is a transformation that
+changes the way a segmentation is represented. In its most common form, isosurface extraction is
+the equivalent of image thresholding followed by surface extraction.
+Probably the most widely known method of surface extraction is the Marching Cubes algorithm [36].
+Although it has been followed by a number of variants [54], Marching Cubes has become an icon in
+medical image processing. The following example illustrates how to perform surface extraction in
+ITK using an algorithm similar to Marching Cubes 8.
+The representation of unstructured data in ITK is done with the itk::Mesh. This class enables us
+to represent N-Dimensional grids of varied topology. It is natural for the ﬁlter that extracts surfaces
+from an image to produce a mesh as its output.
+We initiate our example by including the header ﬁles of the surface extraction ﬁlter, the image and
+the mesh.
+#include "itkBinaryMask3DMeshSource.h"
+#include "itkImage.h"
+We deﬁne then the pixel type and dimension of the image from which we are going to extract the
+surface.
+8Note that the Marching Cubes algorithm is covered by a patent that expired on June 5th 2005.
+
+=== page 619 ===
+176 Chapter 2. Filtering
+constexpr unsigned int Dimension = 3;
+using PixelType = unsigned char;
+using ImageType = itk::Image<PixelType, Dimension>;
+With the same image type we instantiate the type of an ImageFileReader and construct one with the
+purpose of reading in the input image.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+The type of the itk::Mesh is instantiated by specifying the type to be associated with the pixel
+value of the Mesh nodes. This particular pixel type happens to be irrelevant for the purpose of
+extracting the surface.
+using MeshType = itk::Mesh<double>;
+Having declared the Image and Mesh types we can now instantiate the surface extraction ﬁlter, and
+construct one by invoking its New() method.
+using MeshSourceType = itk::BinaryMask3DMeshSource<ImageType, MeshType>;
+auto meshSource = MeshSourceType::New();
+In this example, the pixel value associated with the object to be extracted is read from the command
+line arguments and it is passed to the ﬁlter by using the SetObjectValue() method. Note that this
+is different from the traditional isovalue used in the Marching Cubes algorithm. In the case of the
+BinaryMask3DMeshSource ﬁlter, the object values deﬁne the membership of pixels to the object
+from which the surface will be extracted. In other words, the surface will be surrounding all pixels
+with value equal to the ObjectValue parameter.
+const auto objectValue = static_cast<PixelType>(std::stod(argv[2]));
+meshSource->SetObjectValue(objectValue);
+The input to the surface extraction ﬁlter is taken from the output of the image reader.
+meshSource->SetInput(reader->GetOutput());
+Finally we trigger the execution of the pipeline by invoking the Update() method. Given that the
+pipeline may throw an exception this call must be place inside a try/catch block.
+
+=== page 620 ===
+2.11. Extracting Surfaces 177
+try
+{
+meshSource->Update();
+}
+catch (const itk::ExceptionObject & exp)
+{
+std::cerr << "Exception thrown during Update() " << std::endl;
+std::cerr << exp << std::endl;
+return EXIT_FAILURE;
+}
+We print out the number of nodes and cells in order to inspect the output mesh.
+std::cout << "Nodes = " << meshSource->GetNumberOfNodes() << std::endl;
+std::cout << "Cells = " << meshSource->GetNumberOfCells() << std::endl;
+This resulting Mesh could be used as input for a deformable model segmentation algorithm, or it
+could be converted to a format suitable for visualization in an interactive application.
+
+=== page 621 ===

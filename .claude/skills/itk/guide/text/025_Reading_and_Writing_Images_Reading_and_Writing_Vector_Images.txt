@@ -1,0 +1,197 @@
+
+=== page 458 ===
+1.8. Reading and Writing Vector Images 15
+InputImageType::RegionType desiredRegion;
+desiredRegion.SetSize(size);
+desiredRegion.SetIndex(start);
+Then the region is passed to the ﬁlter using the SetExtractionRegion() method.
+filter->SetExtractionRegion(desiredRegion);
+Below we connect the reader, ﬁlter and writer to form the data processing pipeline.
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+Finally we execute the pipeline by invoking Update() on the writer. The call is placed in a
+try/catch block in case exceptions are thrown.
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+1.8 Reading and Writing Vector Images
+Images whose pixel type is a Vector, a CovariantVector, an Array, or a Complex are quite common
+in image processing. It is convenient then to describe rapidly how those images can be saved into
+ﬁles and how they can be read from those ﬁles later on.
+1.8.1 The Minimal Example
+The source code for this section can be found in the ﬁle
+VectorImageReadWrite.cxx.
+This example illustrates how to read and write an image of pixel type itk::Vector.
+We should include the header ﬁles for the Image, the ImageFileReader and the ImageFileWriter.
+
+=== page 459 ===
+16 Chapter 1. Reading and Writing Images
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+Then we deﬁne the speciﬁc type of vector to be used as pixel type.
+constexpr unsigned int VectorDimension = 3;
+using PixelType = itk::Vector<float, VectorDimension>;
+We deﬁne the image dimension, and along with the pixel type we use it for fully instantiating the
+image type.
+constexpr unsigned int ImageDimension = 2;
+using ImageType = itk::Image<PixelType, ImageDimension>;
+Having the image type at hand, we can instantiate the reader and writer types, and use them for
+creating one object of each type.
+using ReaderType = itk::ImageFileReader<ImageType>;
+using WriterType = itk::ImageFileWriter<ImageType>;
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+A ﬁlename must be provided to both the reader and the writer. In this particular case we take those
+ﬁlenames from the command line arguments.
+reader->SetFileName(argv[1]);
+writer->SetFileName(argv[2]);
+This being a minimal example, we create a short pipeline where we simply connect the output of the
+reader to the input of the writer.
+writer->SetInput(reader->GetOutput());
+The execution of this short pipeline is triggered by invoking the writer’s Update() method. This
+invocation must be placed inside a try/catch block since its execution may result in exceptions
+being thrown.
+
+=== page 460 ===
+1.8. Reading and Writing Vector Images 17
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+Of course, you could envision the addition of ﬁlters in between the reader and the writer. Those
+ﬁlters could perform operations on the vector image.
+1.8.2 Producing and Writing Covariant Images
+The source code for this section can be found in the ﬁle
+CovariantVectorImageWrite.cxx.
+This example illustrates how to write an image whose pixel type is CovariantVector. For prac-
+tical purposes all the content in this example is applicable to images of pixel type itk::Vector,
+itk::Point and itk::FixedArray. These pixel types are similar in that they are all arrays of
+ﬁxed size in which the components have the same representational type.
+In order to make this example a bit more interesting we setup a pipeline to read an im-
+age, compute its gradient and write the gradient to a ﬁle. Gradients are represented with
+itk::CovariantVectors as opposed to Vectors. In this way, gradients are transformed correctly
+under itk::AffineTransforms or in general, any transform having anisotropic scaling.
+Let’s start by including the relevant header ﬁles.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+We use the itk::GradientRecursiveGaussianImageFilter in order to compute the image gra-
+dient. The output of this ﬁlter is an image whose pixels are CovariantVectors.
+#include "itkGradientRecursiveGaussianImageFilter.h"
+We read an image of short pixels and compute the gradient to produce an image of CovariantVectors
+where each component is of type float.
+using InputPixelType = short;
+using ComponentType = float;
+constexpr unsigned int Dimension = 2;
+
+=== page 461 ===
+18 Chapter 1. Reading and Writing Images
+using OutputPixelType = itk::CovariantVector<ComponentType, Dimension>;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The itk::ImageFileReader and itk::ImageFileWriter are instantiated using the image types.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+The GradientRecursiveGaussianImageFilter class is instantiated using the input and output image
+types. A ﬁlter object is created with the New() method and assigned to a itk::SmartPointer.
+using FilterType =
+itk::GradientRecursiveGaussianImageFilter<InputImageType,
+OutputImageType>;
+auto filter = FilterType::New();
+We select a value for the σ parameter of the GradientRecursiveGaussianImageFilter. Note that σ for
+this ﬁlter is speciﬁed in millimeters.
+filter->SetSigma(1.5); // Sigma in millimeters
+Below, we create the reader and writer using the New() method and assign the result to a
+itk::SmartPointer.
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+The name of the ﬁle to be read or written is passed to the SetFileName() method.
+reader->SetFileName(inputFilename);
+writer->SetFileName(outputFilename);
+Below we connect the reader, ﬁlter and writer to form the data processing pipeline.
+filter->SetInput(reader->GetOutput());
+writer->SetInput(filter->GetOutput());
+Finally we execute the pipeline by invoking Update() on the writer. The call is placed in a
+try/catch block in case exceptions are thrown.
+
+=== page 462 ===
+1.8. Reading and Writing Vector Images 19
+try
+{
+writer->Update();
+}
+catch (const itk::ExceptionObject & err)
+{
+std::cerr << "ExceptionObject caught !" << std::endl;
+std::cerr << err << std::endl;
+return EXIT_FAILURE;
+}
+1.8.3 Reading Covariant Images
+Let’s now take the image that we just created and read it into another program.
+The source code for this section can be found in the ﬁle
+CovariantVectorImageRead.cxx.
+This example illustrates how to read an image whose pixel type is CovariantVector. For practi-
+cal purposes this example is applicable to images of pixel type itk::Vector, itk::Point and
+itk::FixedArray. These pixel types are similar in that they are all arrays of ﬁxed size in which
+the components have the same representation type.
+In this example we are reading a gradient image from a ﬁle (written in the previous example) and
+computing its magnitude using the itk::VectorMagnitudeImageFilter. Note that this ﬁlter is
+different from the itk::GradientMagnitudeImageFilter which actually takes a scalar image as
+input and computes the magnitude of its gradient. The VectorMagnitudeImageFilter class takes an
+image of vector pixel type as input and computes pixel-wise the magnitude of each vector.
+Let’s start by including the relevant header ﬁles.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkVectorMagnitudeImageFilter.h"
+#include "itkRescaleIntensityImageFilter.h"
+We read an image of itk::CovariantVector pixels and compute pixel magnitude to pro-
+duce an image where each pixel is of type unsigned short. The components of the Covari-
+antVector are selected to be float here. Notice that a renormalization is required in order to
+map the dynamic range of the magnitude values into the range of the output pixel type. The
+itk::RescaleIntensityImageFilter is used to achieve this.
+using ComponentType = float;
+constexpr unsigned int Dimension = 2;
+using InputPixelType = itk::CovariantVector<ComponentType, Dimension>;
+
+=== page 463 ===
+20 Chapter 1. Reading and Writing Images
+using MagnitudePixelType = float;
+using OutputPixelType = unsigned short;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using MagnitudeImageType = itk::Image<MagnitudePixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+The itk::ImageFileReader and itk::ImageFileWriter are instantiated using the image types.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+The VectorMagnitudeImageFilter is instantiated using the input and output image types. A ﬁlter
+object is created with the New() method and assigned to a itk::SmartPointer.
+using FilterType =
+itk::VectorMagnitudeImageFilter<InputImageType, MagnitudeImageType>;
+auto filter = FilterType::New();
+The RescaleIntensityImageFilter class is instantiated next.
+using RescaleFilterType =
+itk::RescaleIntensityImageFilter<MagnitudeImageType, OutputImageType>;
+auto rescaler = RescaleFilterType::New();
+In the following the minimum and maximum values for the output image are speciﬁed. Note the use
+of the itk::NumericTraits class which allows us to deﬁne a number of type-related constants in
+a generic way. The use of traits is a fundamental characteristic of generic programming [5, 1].
+rescaler->SetOutputMinimum(itk::NumericTraits<OutputPixelType>::min());
+rescaler->SetOutputMaximum(itk::NumericTraits<OutputPixelType>::max());
+Below, we create the reader and writer using the New() method and assign the result to a
+itk::SmartPointer.
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+The name of the ﬁle to be read or written is passed with the SetFileName() method.

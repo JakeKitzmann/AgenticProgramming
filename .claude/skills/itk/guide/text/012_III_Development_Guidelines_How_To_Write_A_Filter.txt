@@ -1,0 +1,503 @@
+
+=== page 220 ===
+CHAPTER
+EIGHT
+HOW TO WRITE A FILTER
+This purpose of this chapter is help developers create their own ﬁlter (process object). This chapter is divided
+into four major parts. An initial deﬁnition of terms is followed by an overview of the ﬁlter creation process.
+Next, data streaming is discussed. The way data is streamed in ITK must be understood in order to write correct
+ﬁlters. Finally, a section on multi-threading describes what you must do in order to take advantage of shared
+memory parallel processing.
+8.1 Terminology
+The following is some basic terminology for the discussion that follows. Chapter 3 provides additional back-
+ground information.
+• The data processing pipeline is a directed graph of process and data objects. The pipeline inputs,
+operators on, and outputs data.
+• A ﬁlter, or process object, has one or more inputs, and one or more outputs.
+• A source, or source process object, initiates the data processing pipeline, and has one or more outputs.
+• A mapper, or mapper process object, terminates the data processing pipeline. The mapper has one
+or more outputs, and may write data to disk, interface with a display system, or interface to any other
+system.
+• A data object represents and provides access to data. In ITK, the data object (ITK class
+itk::DataObject) is typically of type itk::Image or itk::Mesh.
+• A region (ITK class itk::Region) represents a piece, or subset of the entire data set.
+• An image region (ITK class itk::ImageRegion) represents a structured portion of data. ImageRegion
+is implemented using the itk::Index and itk::Size classes
+• A mesh region (ITK class itk::MeshRegion) represents an unstructured portion of data.
+• The LargestPossibleRegion is the theoretical single, largest piece (region) that could represent the entire
+dataset. The LargestPossibleRegion is used in the system as the measure of the largest possible data size.
+
+=== page 221 ===
+196 Chapter 8. How To Write A Filter
+• The BufferedRegion is a contiguous block of memory that is less than or equal to in size to the Largest-
+PossibleRegion. The buffered region is what has actually been allocated by a ﬁlter to hold its output.
+• The RequestedRegion is the piece of the dataset that a ﬁlter is required to produce. The RequestedRe-
+gion is less than or equal in size to the BufferedRegion. The RequestedRegion may differ in size from
+the BufferedRegion due to performance reasons. The RequestedRegion may be set by a user, or by an
+application that needs just a portion of the data.
+• The modiﬁed time (represented by ITK class itk::TimeStamp) is a monotonically increasing integer
+value that characterizes a point in time when an object was last modiﬁed.
+• Downstream is the direction of dataﬂow, from sources to mappers.
+• Upstream is the opposite of downstream, from mappers to sources.
+• The pipeline modiﬁed time for a particular data object is the maximum modiﬁed time of all upstream
+data objects and process objects.
+• The term information refers to metadata that characterizes data. For example, index and dimensions are
+information characterizing an image region.
+8.2 Overview of Filter Creation
+Filters are deﬁned with respect to the type of data
+ProcessObject
+Reader Gaussian Filter
+Image
+ProcessObjectDataObject
+Figure 8.1: Relationship between DataObject and
+ProcessObject.
+they input (if any), and the type of data they out-
+put (if any). The key to writing a ITK ﬁlter is to
+identify the number and types of input and output.
+Having done so, there are often superclasses that
+simplify this task via class derivation. For example,
+most ﬁlters in ITK take a single image as input, and
+produce a single image on output. The superclass
+itk::ImageToImageFilter is a convenience class
+that provide most of the functionality needed for such a ﬁlter.
+Some common base classes for new ﬁlters include:
+• ImageToImageFilter: the most common ﬁlter base for segmentation algorithms. Takes an image and
+produces a new image, by default of the same dimensions. Override GenerateOutputInformation to
+produce a different size.
+• UnaryFunctorImageFilter: used when deﬁning a ﬁlter that applies a function to an image.
+• BinaryFunctorImageFilter: used when deﬁning a ﬁlter that applies an operation to two images.
+• ImageFunction: a functor that can be applied to an image, evaluating f (x) at each point in the image.
+• MeshToMeshFilter: a ﬁlter that transforms meshes, such as tessellation, polygon reduction, and so on.
+• LightObject: abstract base for ﬁlters that don’t ﬁt well anywhere else in the class hierarchy. Also useful
+for “calculator” ﬁlters; i.e. a sink ﬁlter that takes an input and calculates a result which is retrieved using
+a Get() method.
+
+=== page 222 ===
+8.3. Streaming Large Data 197
+Once the appropriate superclass is identiﬁed, the ﬁlter writer implements the class deﬁning the methods re-
+quired by most all ITK objects: New(), PrintSelf(), and protected constructor, copy constructor, delete,
+and operator=, and so on. Also, don’t forget standard type aliases like Self, Superclass, Pointer, and
+ConstPointer. Then the ﬁlter writer can focus on the most important parts of the implementation: deﬁn-
+ing the API, data members, and other implementation details of the algorithm. In particular, the ﬁlter
+writer will have to implement either a GenerateData() (non-threaded) or ThreadedGenerateData() and
+DynamicThreadedGenerateData() methods. (See Section 3.2.7 for an overview of multi-threading in ITK.)
+An important note: the GenerateData() method is required to allocate memory for the output.
+The ThreadedGenerateData() method is not. In default implementation (see itk::ImageSource,
+a superclass of itk::ImageToImageFilter) GenerateData() allocates memory and then invokes
+DynamicThreadedGenerateData() or ThreadedGenerateData().
+One of the most important decisions that the developer must make is whether the ﬁlter can stream data; that is,
+process just a portion of the input to produce a portion of the output. Often superclass behavior works well: if
+the ﬁlter processes the input using single pixel access, then the default behavior is adequate. If not, then the
+user may have to a) ﬁnd a more specialized superclass to derive from, or b) override one or more methods that
+control how the ﬁlter operates during pipeline execution. The next section describes these methods.
+8.3 Streaming Large Data
+The data associated with multi-dimensional images is large and becoming larger. This trend is due to advances
+in scanning resolution, as well as increases in computing capability. Any practical segmentation and registration
+software system must address this fact in order to be useful in application. ITK addresses this problem via its
+data streaming facility.
+In ITK, streaming is the process of dividing data into pieces, or regions, and then processing this data through
+the data pipeline. Recall that the pipeline consists of process objects that generate data objects, connected into
+a pipeline topology. The input to a process object is a data object (unless the process initiates the pipeline and
+then it is a source process object). These data objects in turn are consumed by other process objects, and so on,
+until a directed graph of data ﬂow is constructed. Eventually the pipeline is terminated by one or more mappers,
+that may write data to storage, or interface with a graphics or other system. This is illustrated in ﬁgures 8.1 and
+8.2.
+A signiﬁcant beneﬁt of this architecture is that the relatively complex process of managing pipeline execution
+is designed into the system. This means that keeping the pipeline up to date, executing only those portions of
+the pipeline that have changed, multi-threading execution, managing memory allocation, and streaming is all
+built into the architecture. However, these features do introduce complexity into the system, the bulk of which
+is seen by class developers. The purpose of this chapter is to describe the pipeline execution process in detail,
+with a focus on data streaming.
+8.3.1 Overview of Pipeline Execution
+The pipeline execution process performs several important functions.
+1. It determines which ﬁlters, in a pipeline of ﬁlters, need to execute. This prevents redundant execution
+and minimizes overall execution time.
+
+=== page 223 ===
+198 Chapter 8. How To Write A Filter
+Image
+Image
+File
+Reader Filter Gaussian Thresholding
+Writer
+Image
+File
+Renderer
+Display
+Image Image
+Figure 8.2: The Data Pipeline
+2. It initializes the (ﬁlter’s) output data objects, preparing them for new data. In addition, it determines how
+much memory each ﬁlter must allocate for its output, and allocates it.
+3. The execution process determines how much data a ﬁlter must process in order to produce an output of
+sufﬁcient size for downstream ﬁlters; it also takes into account any limits on memory or special ﬁlter
+requirements. Other factors include the size of data processing kernels, that affect how much data input
+data (extra padding) is required.
+4. It subdivides data into subpieces for multi-threading. (Note that the division of data into subpieces is
+exactly same problem as dividing data into pieces for streaming; hence multi-threading comes for free
+as part of the streaming architecture.)
+5. It may free (or release) output data if ﬁlters no longer need it to compute, and the user requests that data
+is to be released. (Note: a ﬁlter’s output data object may be considered a “cache”. If the cache is allowed
+to remain (ReleaseDataFlagOff()) between pipeline execution, and the ﬁlter, or the input to the ﬁlter,
+never changes, then process objects downstream of the ﬁlter just reuse the ﬁlter’s cache to re-execute.)
+To perform these functions, the execution process negotiates with the ﬁlters that deﬁne the pipeline. Only each
+ﬁlter can know how much data is required on input to produce a particular output. For example, a shrink ﬁlter
+with a shrink factor of two requires an image twice as large (in terms of its x-y dimensions) on input to produce
+a particular size output. An image convolution ﬁlter would require extra input (boundary padding) depending
+on the size of the convolution kernel. Some ﬁlters require the entire input to produce an output (for example,
+a histogram), and have the option of requesting the entire input. (In this case streaming does not work unless
+the developer creates a ﬁlter that can request multiple pieces, caching state between each piece to assemble the
+ﬁnal output.)
+Ultimately the negotiation process is controlled by the request for data of a particular size (i.e., region). It may
+be that the user asks to process a region of interest within a large image, or that memory limitations result in
+processing the data in several pieces. For example, an application may compute the memory required by a
+pipeline, and then use itk::StreamingImageFilter to break the data processing into several pieces. The
+
+=== page 224 ===
+8.3. Streaming Large Data 199
+Update()
+Reader Filter Gaussian Thresholding
+Image Image Image
+Update()
+GenerateData()
+Update()
+GenerateData()
+GenerateData()
+Figure 8.3: Sequence of the Data Pipeline updating mechanism
+data request is propagated through the pipeline in the upstream direction, and the negotiation process conﬁgures
+each ﬁlter to produce output data of a particular size.
+The secret to creating a streaming ﬁlter is to understand how this negotiation process works, and how to override
+its default behavior by using the appropriate virtual functions deﬁned in itk::ProcessObject. The next
+section describes the speciﬁcs of these methods, and when to override them. Examples are provided along the
+way to illustrate concepts.
+8.3.2 Details of Pipeline Execution
+Typically pipeline execution is initiated when a process object receives the ProcessObject::Update()
+method invocation. This method is simply delegated to the output of the ﬁlter, invoking the
+DataObject::Update() method. Note that this behavior is typical of the interaction between ProcessOb-
+ject and DataObject: a method invoked on one is eventually delegated to the other. In this way the data request
+from the pipeline is propagated upstream, initiating data ﬂow that returns downstream.
+The DataObject::Update() method in turn invokes three other methods:
+• DataObject::UpdateOutputInformation()
+• DataObject::PropagateRequestedRegion()
+• DataObject::UpdateOutputData()
+UpdateOutputInformation()
+The UpdateOutputInformation() method ﬁrst calls the VerifyPreconditions to check that all required
+inputs are set and all parameters are valid and consistent. This enables quick failure of a ﬁlter when not
+conﬁgure correctly. The default implementation checks that all required pipeline inputs are set.
+
+=== page 225 ===
+200 Chapter 8. How To Write A Filter
+Next the pipeline modiﬁed time is determined. The RequestedRegion is set to process all the data, i.e., the
+LargestPossibleRegion, if neither UpdateLargestPossibleRegion was called nor RequestedRegion has not
+been set. The UpdateOutputInformation() propagates upstream through the entire pipeline and terminates
+at the sources.
+After the upstream inputs have completed their UpdateOutputInformation the metadata of inputs are avail-
+able. The VerifyInputInformation is then called. The default implementation in ImageToImageFilter
+checks that all input images occupy the same physical space. This may need to be overridden if the ﬁlter does
+not require the image’s voxels occupy the same physical space.
+During UpdateOutputInformation(), ﬁlters have a chance to override the
+ProcessObject::GenerateOutputInformation() method (GenerateOutputInformation() is in-
+voked by UpdateOutputInformation()). The default behavior is for the GenerateOutputInformation()
+to copy the metadata describing the input to the output (via DataObject::CopyInformation()). Remember,
+information is metadata describing the output, such as the origin, spacing, and LargestPossibleRegion (i.e.,
+largest possible size) of an image.
+A good example of this behavior is itk::ShrinkImageFilter. This ﬁlter takes an input image and shrinks it
+by some integral value. The result is that the spacing and LargestPossibleRegion of the output will be different
+to that of the input. Thus, GenerateOutputInformation() is overloaded.
+PropagateRequestedRegion()
+The PropagateRequestedRegion() call propagates upstream to satisfy a data request. In typical application
+this data request is usually the LargestPossibleRegion, but if streaming is necessary, or the user is interested
+in updating just a portion of the data, the RequestedRegion may be any valid region within the LargestPossi-
+bleRegion.
+The function of PropagateRequestedRegion() is, given a request for data (the amount is speciﬁed by Re-
+questedRegion), propagate upstream conﬁguring the ﬁlter’s input and output process object’s to the correct size.
+Eventually, this means conﬁguring the BufferedRegion, that is the amount of data actually allocated.
+The reason for the buffered region is this: the output of a ﬁlter may be consumed by more than one downstream
+ﬁlter. If these consumers each request different amounts of input (say due to kernel requirements or other
+padding needs), then the upstream, generating ﬁlter produces the data to satisfy both consumers, that may
+mean it produces more data than one of the consumers needs.
+The ProcessObject::PropagateRequestedRegion() method invokes three methods that the ﬁlter developer
+may choose to overload.
+• EnlargeOutputRequestedRegion(DataObject *output) gives the (ﬁlter) subclass a chance to indi-
+cate that it will provide more data than required for the output. This can happen, for example, when a
+source can only produce the whole output (i.e., the LargestPossibleRegion).
+• GenerateOutputRequestedRegion(DataObject *output) gives the subclass a chance to deﬁne how
+to set the requested regions for each of its outputs, given this output’s requested region. The default
+implementation is to make all the output requested regions the same. A subclass may need to override
+this method if each output is a different resolution. This method is only overridden if a ﬁlter has multiple
+outputs.
+• GenerateInputRequestedRegion() gives the subclass a chance to request a larger requested region on
+
+=== page 226 ===
+8.4. Threaded Filter Execution 201
+the inputs. This is necessary when, for example, a ﬁlter requires more data at the “internal” boundaries
+to produce the boundary values - due to kernel operations or other region boundary effects.
+itk::RGBGibbsPriorFilter is an example of a ﬁlter that needs to invoke
+EnlargeOutputRequestedRegion(). The designer of this ﬁlter decided that the ﬁlter should operate on all the
+data. Note that a subtle interplay between this method and GenerateInputRequestedRegion() is occurring
+here. The default behavior of GenerateInputRequestedRegion() (at least for itk::ImageToImageFilter)
+is to set the input RequestedRegion to the output’s ReqestedRegion. Hence, by overriding the method
+EnlargeOutputRequestedRegion() to set the output to the LargestPossibleRegion, effectively sets the
+input to this ﬁlter to the LargestPossibleRegion (and probably causing all upstream ﬁlters to process their
+LargestPossibleRegion as well. This means that the ﬁlter, and therefore the pipeline, does not stream. This
+could be ﬁxed by reimplementing the ﬁlter with the notion of streaming built in to the algorithm.)
+itk::GradientMagnitudeImageFilter is an example of a ﬁlter that needs to invoke
+GenerateInputRequestedRegion(). It needs a larger input requested region because a kernel is re-
+quired to compute the gradient at a pixel. Hence the input needs to be “padded out” so the ﬁlter has enough
+data to compute the gradient at each output pixel.
+UpdateOutputData()
+UpdateOutputData() is the third and ﬁnal method as a result of the Update() method. The purpose of this
+method is to determine whether a particular ﬁlter needs to execute in order to bring its output up to date. (A
+ﬁlter executes when its GenerateData() method is invoked.) Filter execution occurs when a) the ﬁlter is
+modiﬁed as a result of modifying an instance variable; b) the input to the ﬁlter changes; c) the input data has
+been released; or d) an invalid RequestedRegion was set previously and the ﬁlter did not produce data. Filters
+execute in order in the downstream direction. Once a ﬁlter executes, all ﬁlters downstream of it must also
+execute.
+DataObject::UpdateOutputData() is delegated to the DataObject’s source (i.e., the ProcessObject that gen-
+erated it) only if the DataObject needs to be updated. A comparison of modiﬁed time, pipeline time, release
+data ﬂag, and valid requested region is made. If any one of these conditions indicate that the data needs regener-
+ation, then the source’s ProcessObject::UpdateOutputData() is invoked. These calls are made recursively
+up the pipeline until a source ﬁlter object is encountered, or the pipeline is determined to be up to date and valid.
+At this point, the recursion unrolls, and the execution of the ﬁlter proceeds. (This means that the output data
+is initialized, StartEvent is invoked, the ﬁlters GenerateData() is called, EndEvent is invoked, and input data
+to this ﬁlter may be released, if requested. In addition, this ﬁlter’s InformationTime is updated to the current
+time.)
+The developer will never override UpdateOutputData(). The developer need only write the GenerateData()
+method (non-threaded) or DynamicThreadedGenerateData() method. A discussion on threading follows in
+the next section.
+8.4 Threaded Filter Execution
+Filters that can process data in pieces can typically multi-process using the data parallel, shared memory im-
+plementation built into the pipeline execution process. To create a multi-threaded ﬁlter, simply deﬁne and
+
+=== page 227 ===
+202 Chapter 8. How To Write A Filter
+implement a DynamicThreadedGenerateData(). For example, a itk::ImageToImageFilter would create
+the method:
+void
+DynamicThreadedGenerateData(
+const OutputImageRegionType & outputRegionForThread) override;
+The key to threading is to generate output for the output region given as the parameter. In ITK, this
+is simple to do because an output iterator can be created using the region provided. Hence the output
+can be iterated over, accessing the corresponding input pixels as necessary to compute the value of
+the output pixel.
+Multi-threading requires caution when performing I/O (including using cout or cerr) or invoking
+events. A safe practice is to allow only the invoking thread to perform I/O or generate events. If
+more than one thread tries to write to the same place at the same time, the program can behave badly,
+and possibly even deadlock or crash.
+DynamicThreadedGenerateData signature allows number of pieces (output regions) to be pro-
+cessed to be different, usually bigger than the number of real threads executing the work. In turn, this
+allows load balancing. The number of work units controls ﬁlter parallelism, and the name ‘threads’
+is reserved for real threads as exposed by itk::MultiThreaderBase and its descendants.
+8.5 Filter Conventions
+In order to fully participate in the ITK pipeline, ﬁlters are expected to follow certain conventions, and
+provide certain interfaces. This section describes the minimum requirements for a ﬁlter to integrate
+into the ITK framework.
+A ﬁlter should deﬁne public types for the class itself (Self) and its Superclass, and const and
+non-const smart pointers, thus:
+using Self = ExampleImageFilter;
+using Superclass = ImageToImageFilter<TImage, TImage>;
+using Pointer = SmartPointer<Self>;
+using ConstPointer = SmartPointer<const Self>;
+The Pointer type is particularly useful, as it is a smart pointer that will be used by all client code
+to hold a reference-counted instantiation of the ﬁlter.
+Once the above types have been deﬁned, you can use the following convenience macros, which
+permit your ﬁlter to participate in the object factory mechanism, and to be created using the canonical
+::New():
+
+=== page 228 ===
+8.5. Filter Conventions 203
+/** Method for creation through the object factory. */
+itkNewMacro(Self);
+/** Run-time type information (and related methods). */
+itkOverrideGetNameOfClassMacro(ExampleImageFilter);
+The default constructor should be protected, and provide sensible defaults (usually zero) for all
+parameters. The copy constructor and assignment operator should not implemented in order to
+prevent instantiating the ﬁlter without the factory methods (above). They should be declared in
+the public section using the ITK DISALLOW COPY AND ASSIGN macro (see Section C.18 on page
+365).
+Finally, the template implementation code (in the .hxx ﬁle) should be included, bracketed by a test
+for manual instantiation, thus:
+#ifndef ITK_MANUAL_INSTANTIATION
+# include "itkExampleFilter.hxx"
+#endif
+8.5.1 Optional
+A ﬁlter can be printed to an std::ostream (such as std::cout) by implementing the following
+method:
+void
+PrintSelf(std::ostream & os, Indent indent) const;
+and writing the name-value pairs of the ﬁlter parameters to the supplied output stream. This is
+particularly useful for debugging.
+8.5.2 Useful Macros
+Many convenience macros are provided by ITK, to simplify ﬁlter coding. Some of these are de-
+scribed below:
+itkStaticConstMacro Declares a static variable of the given type, with the speciﬁed initial value.
+itkGetMacro Deﬁnes an accessor method for the speciﬁed scalar data member. The convention is
+for data members to have a preﬁx of m .
+itkSetMacro Deﬁnes a mutator method for the speciﬁed scalar data member, of the supplied type.
+This will automatically set the Modified ﬂag, so the ﬁlter stage will be executed on the next
+Update().
+
+=== page 229 ===
+204 Chapter 8. How To Write A Filter
+Stage...nSource Stage1 Stage2 Sink
+Composite
+Figure 8.4: A Composite ﬁlter encapsulates a number of other ﬁlters.
+itkBooleanMacro Deﬁnes a pair of OnFlag and OffFlag methods for a boolean variable m Flag.
+itkGetConstObjectMacro, itkSetObjectMacro Deﬁnes an accessor and mutator for an ITK ob-
+ject. The Get form returns a smart pointer to the object.
+Much more useful information can be learned from browsing the source in
+Code/Common/itkMacro.h and for the itk::Object and itk::LightObject classes.
+8.6 How To Write A Composite Filter
+In general, most ITK ﬁlters implement one particular algorithm, whether it be image ﬁltering, an
+information metric, or a segmentation algorithm. In the previous section, we saw how to write new
+ﬁlters from scratch. However, it is often very useful to be able to make a new ﬁlter by combining
+two or more existing ﬁlters, which can then be used as a building block in a complex pipeline. This
+approach follows the Composite pattern [3], whereby the composite ﬁlter itself behaves just as a
+regular ﬁlter, providing its own (potentially higher level) interface and using other ﬁlters (whose
+detail is hidden to users of the class) for the implementation. This composite structure is shown in
+Figure 8.4, where the various Stage-n ﬁlters are combined into one by the Composite ﬁlter. The
+Source and Sink ﬁlters only see the interface published by the Composite. Using the Composite
+pattern, a composite ﬁlter can encapsulate a pipeline of arbitrary complexity. These can in turn be
+nested inside other pipelines.
+8.6.1 Implementing a Composite Filter
+There are a few considerations to take into account when implementing a composite ﬁlter. All the
+usual requirements for ﬁlters apply (as discussed above), but the following guidelines should be
+considered:
+1. The template arguments it takes must be sufﬁcient to instantiate all of the component ﬁlters.
+Each component ﬁlter needs a type supplied by either the implementor or the enclosing class.
+For example, an ImageToImageFilter normally takes an input and output image type (which
+
+=== page 230 ===
+8.6. How To Write A Composite Filter 205
+Gradient RescaleThreshold
+Reader Writer
+CompositeExampleImageFilter
+Figure 8.5: Example of a typical composite ﬁlter. Note that the output of the last ﬁlter in the internal pipeline
+must be grafted into the output of the composite ﬁlter.
+may be the same). But if the output of the composite ﬁlter is a classiﬁed image, we need to
+either decide on the output type inside the composite ﬁlter, or restrict the choices of the user
+when she/he instantiates the ﬁlter.
+2. The types of the component ﬁlters should be declared in the header, preferably with
+protected visibility. This is because the internal structure normally should not be visible to
+users of the class, but should be to descendent classes that may need to modify or customize
+the behavior.
+3. The component ﬁlters should be private data members of the composite class, as in
+FilterType::Pointer.
+4. The default constructor should build the pipeline by creating the stages and connect them
+together, along with any default parameter settings, as appropriate.
+5. The input and output of the composite ﬁlter need to be grafted on to the head and tail (respec-
+tively) of the component ﬁlters.
+This grafting process is illustrated in Figure 8.5.
+8.6.2 A Simple Example
+The source code for this section can be found in the ﬁle
+CompositeFilterExample.cxx.
+The composite ﬁlter we will build combines three ﬁlters: a gradient magnitude operator, which will
+calculate the ﬁrst-order derivative of the image; a thresholding step to select edges over a given
+strength; and ﬁnally a rescaling ﬁlter, to ensure the resulting image data is visible by scaling the
+intensity to the full spectrum of the output image type.
+Since this ﬁlter takes an image and produces another image (of identical type), we will specialize
+the ImageToImageFilter:
+Next we include headers for the component ﬁlters:
+
+=== page 231 ===
+206 Chapter 8. How To Write A Filter
+#include "itkGradientMagnitudeImageFilter.h"
+#include "itkThresholdImageFilter.h"
+#include "itkRescaleIntensityImageFilter.h"
+Now we can declare the ﬁlter itself. It is within the ITK namespace, and we decide to make it
+use the same image type for both input and output, so that the template declaration needs only one
+parameter. Deriving from ImageToImageFilter provides default behavior for several important
+aspects, notably allocating the output image (and making it the same dimensions as the input).
+namespace itk
+{
+template <typename TImage>
+class CompositeExampleImageFilter : public ImageToImageFilter<TImage, TImage>
+{
+public:
+ITK_DISALLOW_COPY_AND_MOVE(CompositeExampleImageFilter);
+Next we have the standard declarations, used for object creation with the object factory:
+using Self = CompositeExampleImageFilter;
+using Superclass = ImageToImageFilter<TImage, TImage>;
+using Pointer = SmartPointer<Self>;
+using ConstPointer = SmartPointer<const Self>;
+Here we declare an alias (to save typing) for the image’s pixel type, which determines the type of
+the threshold value. We then use the convenience macros to deﬁne the Get and Set methods for this
+parameter.
+using ImageType = TImage;
+using PixelType = typename ImageType::PixelType;
+itkGetMacro(Threshold, PixelType);
+itkSetMacro(Threshold, PixelType);
+Now we can declare the component ﬁlter types, templated over the enclosing image type:
+protected:
+using ThresholdType = ThresholdImageFilter<ImageType>;
+using GradientType = GradientMagnitudeImageFilter<ImageType, ImageType>;
+using RescalerType = RescaleIntensityImageFilter<ImageType, ImageType>;
+The component ﬁlters are declared as data members, all using the smart pointer types.
+
+=== page 232 ===
+8.6. How To Write A Composite Filter 207
+typename GradientType::Pointer m_GradientFilter;
+typename ThresholdType::Pointer m_ThresholdFilter;
+typename RescalerType::Pointer m_RescaleFilter;
+PixelType m_Threshold;
+};
+} // end namespace itk
+The constructor sets up the pipeline, which involves creating the stages, connecting them together,
+and setting default parameters.
+template <typename TImage>
+CompositeExampleImageFilter<TImage>::CompositeExampleImageFilter()
+{
+m_Threshold = 1;
+m_GradientFilter = GradientType::New();
+m_ThresholdFilter = ThresholdType::New();
+m_ThresholdFilter->SetInput(m_GradientFilter->GetOutput());
+m_RescaleFilter = RescalerType::New();
+m_RescaleFilter->SetInput(m_ThresholdFilter->GetOutput());
+m_RescaleFilter->SetOutputMinimum(
+NumericTraits<PixelType>::NonpositiveMin());
+m_RescaleFilter->SetOutputMaximum(NumericTraits<PixelType>::max());
+}
+The GenerateData() is where the composite magic happens.
+First, connect the ﬁrst component ﬁlter to the inputs of the composite ﬁlter (the actual input, supplied
+by the upstream stage). At a ﬁlter’s GenerateData() stage, the input image’s information and
+pixel buffer content have been updated by the pipeline. To prevent the mini-pipeline update from
+propagating upstream, the input image is disconnected from the pipeline by grafting its contents to
+a new itk::Image pointer.
+This implies that the composite ﬁlter must implement pipeline methods that indicate the
+itk::ImageRegion’s it requires and generates, like GenerateInputRequestedRegion(),
+GenerateOutputRequestedRegion(), GenerateOutputInformation() and
+EnlargeOutputRequestedRegion(), according to the behavior of its component ﬁlters.
+Next, graft the output of the last stage onto the output of the composite, which ensures the requested
+region is updated and the last stage populates the output buffer allocated by the composite ﬁlter. We
+force the composite pipeline to be processed by calling Update() on the ﬁnal stage. Then, graft the
+output back onto the output of the enclosing ﬁlter, so it has the result available to the downstream
+ﬁlter.
+template <typename TImage>
+void
+CompositeExampleImageFilter<TImage>::GenerateData()
+
+=== page 233 ===
+208 Chapter 8. How To Write A Filter
+{
+auto input = ImageType::New();
+input->Graft(const_cast<ImageType *>(this->GetInput()));
+m_GradientFilter->SetInput(input);
+m_ThresholdFilter->ThresholdBelow(this->m_Threshold);
+m_RescaleFilter->GraftOutput(this->GetOutput());
+m_RescaleFilter->Update();
+this->GraftOutput(m_RescaleFilter->GetOutput());
+}
+Finally we deﬁne the PrintSelf method, which (by convention) prints the ﬁlter parameters. Note
+how it invokes the superclass to print itself ﬁrst, and also how the indentation preﬁxes each line.
+template <typename TImage>
+void
+CompositeExampleImageFilter<TImage>::PrintSelf(std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Threshold: " << m_Threshold << std::endl;
+}
+} // end namespace itk
+It is important to note that in the above example, none of the internal details of the pipeline were
+exposed to users of the class. The interface consisted of the Threshold parameter (which happened
+to change the value in the component ﬁlter) and the regular ImageToImageFilter interface. This
+example pipeline is illustrated in Figure 8.5.

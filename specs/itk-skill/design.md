@@ -1,0 +1,373 @@
+---
+spec: itk-skill
+phase: design
+status: approved
+approved: 2026-12-21
+requirements_approved: 2026-12-21
+---
+
+# Design — ITK skill
+
+## Research findings that shape this design
+Checked on 2026-12-21 against ITK `v6.0rc01` (commit `3b55097`) and ITKModuleTemplate `main`:
+
+1. **ITK 6 builds its Python wrapping with conda-forge tools.** The ITK repo's own `pyproject.toml` `[tool.pixi]` `python` environment uses Python `>=3.13.5,<3.14`, numpy `>=2.3.4`, `swig >=4.4.1`, `castxml 0.8`, `cmake >=4`, `cxx-compiler` and `ninja`. Its build flags are `ITK_WRAP_PYTHON=ON`, `ITK_USE_SYSTEM_SWIG=ON` and `ITK_USE_SYSTEM_CASTXML=ON`, and its `python-exe` task makes `import itk` work by copying the build tree's `Wrapping/Generators/Python/WrapITK.pth` into site-packages. **Our project environment copies these version constraints and flags exactly**, so the SuperBuild uses the same toolchain ITK is tested with.
+2. **conda-forge ITK can't wrap external modules.** `libitk-devel 5.4.8` is configured with `ITK_WRAP_PYTHON OFF` (verified in a scratch Pixi env), and conda-forge has no 6.x. So ITK comes from the SuperBuild (R7.6, R7.8).
+3. **External modules write their wrapping into the ITK tree they build against.** `ITKModuleExternal.cmake` sets `ITK_BINARY_DIR` to `ITK_DIR`. `WrappingConfigCommon.cmake` then puts the module's Python files, shared libraries and `Configuration/<Module>Config.py` into `${ITK_DIR}/Wrapping/Generators/Python/itk/`. That's what "build the filters into the SuperBuild ITK" means in practice (R4.2).
+4. **`import itk` discovers modules from one directory**, `itkConfig.path/Configuration/*Config.py` (`itk/support/base.py::_initialize`). Because of finding 3, the project's modules land in exactly that directory.
+5. **ITKModuleTemplate** (cookiecutter) gives the standard layout: `include/`, `src/`, `test/`, `wrapping/` (with `itk_wrap_module`, `itk_auto_load_submodules`, `itk_wrap_class` and `itk_wrap_image_filter`), `itk-module.cmake` and `CMakeLists.txt` (`find_package(ITK)` + `include(ITKModuleExternal)`). It also generates a scikit-build-core `pyproject.toml` (pinning `itk == 5.4.*`), an example `MinimalStandardRandomVariateGenerator` class and an ExternalData `DATA{}` test baseline. We remove all three.
+6. **PyPI ITK can sneak in and shadow ours.** `monai[itk]` and `highdicom[itk]` pull the PyPI `itk` package, which would win over the `.pth`-added SuperBuild tree. nnU-Net, TotalSegmentator, TorchIO, PyRadiomics and picsl-greedy depend on SimpleITK, which doesn't conflict.
+7. **SynthSeg / SynthStrip aren't installable through Pixi.** They're on neither PyPI nor conda-forge, so they drop out of tier 2 as R1.7 allows.
+8. **ITKElastix isn't usable with a source-built ITK.** Its wheels target PyPI ITK, and Elastix isn't an ITK 6 remote module. It's dropped from the tier-1 examples; ITK's registration framework (v4) remains tier 1.
+9. **The bundled Software Guide is for ITK 5.4.0.** ITK `v6.0rc01` ships `Documentation/docs/migration_guides/itk_6_migration_guide.md`, which we bundle as an overlay that wins wherever the two disagree.
+10. **No `v6.0.0` tag exists yet.** The newest 6.0 tag is `v6.0rc01`. The SuperBuild pins that and switches when `v6.0.0` appears (R7.7).
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Skill["~/.claude/skills/itk  (symlink → <this repo>/.claude/skills/itk)"]
+    SK[SKILL.md — rules + workflow]
+    REF[reference/*.md — recipes]
+    GD[guide/ — INDEX + text + ITK 6 migration guide]
+    SC[scripts/ — init, new-module, build-modules, doctor, freeze, search]
+    TP[templates/ — pixi.toml, SuperBuild/, script.md]
+  end
+  subgraph Project["<project>/"]
+    PX[pixi.toml + pixi.lock + requirements.txt]
+    SB[SuperBuild/CMakeLists.txt<br/>ExternalProject_Add ITK @ pinned SHA]
+    MOD[modules/&lt;Name&gt;/ — ITKModuleTemplate layout]
+    PY[scripts/x.py + x.md + x_outputs/]
+    subgraph B["build/  (git-ignored)"]
+      ISRC[ITK-src/]
+      IBLD[ITK-build/ — wrapping ON<br/>Wrapping/Generators/Python/itk/]
+      MB[modules/&lt;Name&gt;/]
+    end
+  end
+  SK -->|init-project.sh| PX & SB
+  PX -->|pixi run SuperBuild| SB --> ISRC --> IBLD
+  PX -->|pixi run Build| MB -->|wrapping written into| IBLD
+  PY -->|import itk via WrapITK.pth| IBLD
+```
+
+**Flow for a piece of image work:**
+1. The skill activates (R1.1). Pure I/O conversions skip `/spec`. Everything else goes through the `/spec` skill (R2.1), with the ITK addendum.
+2. **Requirements** capture the image specifics (R2.2).
+3. **Design** includes a "Library search" (R1.3). Any tier-2 use or hand-coding goes to the user as a separate approval question before the design gate (R1.4, R1.5).
+4. **Implementation:**
+   1. If the project is new, `init-project.sh` sets up Pixi and the SuperBuild.
+   2. `pixi run SuperBuild` runs once, in the background, after a time and disk warning (NFR5).
+   3. `new-module.sh` scaffolds a module, and the composite filter is written.
+   4. `pixi run Build` builds it, plus the C++ tests, `pixi run TestPython`, and the scripts via `pixi run Run`.
+   5. Each script's `.md` is filled in from its real run.
+   6. `pixi run Freeze` writes `requirements.txt`, then `pixi run Doctor` checks everything.
+
+## Components & interfaces
+
+### Skill files (`.claude/skills/itk/`)
+| File | Responsibility | Reqs |
+|---|---|---|
+| `SKILL.md` | Trigger description; the non-negotiable rules (library order, approvals, integrator role, C++ composite filters, Python rules, Pixi rules); the workflow above; pointers to the reference files. Target ≤150 lines. | R1.1–R1.6, R1.9, R1.10, R2.1, NFR3 |
+| `reference/library-tiers.md` | Tier-1 search procedure; the eligible tier-2 list with Pixi install names, doc URLs and SimpleITK/PyPI-ITK notes; the R1.8 checklist; the exact wording of the R1.4 and R1.5 approval questions; the "Library search" table format. | R1.2–R1.8, R1.10, R1.11 |
+| `reference/sdd.md` | The SDD lifecycle (formerly the `/spec` skill): orienting, the three phases, the gate protocol, the ITK items each phase must contain. | R2.1–R2.3 |
+| `templates/spec/{requirements,design,tasks}.md` | Phase templates with the ITK sections built in (data & physical space; Library search; composite filters; scripts). | R2.2, R2.3 |
+| `scripts/spec-status.sh` | Lists `specs/*` and the phase each one is in. | R2.1 |
+| `reference/composite-filter.md` | Recipe: `new-module.sh`; the composite filter `.h`/`.hxx` skeleton (mini-pipeline + `GraftOutput`); the style checklist; `.wrap` patterns; the C++ test; the pytest. Cites guide §8.6, the "How To Create A Module" chapter (§9.5 Wrapping), the Coding Style Guide and the ITK 6 migration guide. | R3.1–R3.6, R4.1, R4.3, R4.4 |
+| `reference/superbuild.md` | What the SuperBuild does, its flags, adding remote modules or pixel types, bumping the ITK pin, ccache, and the time/disk warning. | R7.6–R7.8, R7.10, NFR5 |
+| `reference/pixi-project.md` | The project `pixi.toml`, the task list, the dependency rules (`pixi add` only, never the `[itk]` extra), the `requirements.txt` format. | R7.1–R7.5, R7.9 |
+| `reference/python-scripts.md` | Script rules, the minimal script skeleton, the companion `.md` template, and the run-then-document procedure. | R5.1, R5.2, R6.1–R6.7 |
+| `guide/INDEX.md`, `guide/text/*.txt` | The Software Guide, copied as text only (about 1.8 MB, no PDFs); the index rewritten to link to `text/`. | R8.1 |
+| `guide/itk_6_migration_guide.md` | Fetched from ITK at `v6.0rc01`. | R8.2 |
+| `templates/pixi.toml` | Project manifest (below). | R7.1–R7.3 |
+| `templates/SuperBuild/CMakeLists.txt` | The SuperBuild (below). | R7.6, R7.8 |
+| `templates/gitignore` | `build/`, `.pixi/`. | — |
+| `templates/script.md` | Companion-doc template. | R6.3 |
+| `scripts/init-project.sh` | Copies the templates into the current project, fills in the project name and skill path, runs `pixi install`, and commits nothing. | R7.1 |
+| `scripts/new-module.sh` | Runs cookiecutter on ITKModuleTemplate at a pinned commit, then applies the patches below. | R3.2 |
+| `scripts/build-modules.sh` | For each `modules/*/`: configure with `-DITK_DIR=build/ITK-build`, build, and fail on wrapping warnings. | R4.2, R4.3 |
+| `scripts/itk-link.sh` | Copies `build/ITK-build/Wrapping/Generators/Python/WrapITK.pth` into the env's site-packages (ITK's own mechanism, finding 1). | R4.2, R5.1 |
+| `scripts/itk-doctor.sh` | Project health checks (Error handling). | R1.10, R7.5, R7.10 |
+| `scripts/freeze-requirements.py` | Writes `requirements.txt`; `--check` exits 1 with a diff if it's stale. | R7.4, R7.5, R7.9 |
+| `scripts/guide-search.sh` | `guide-search.sh <term>…` → `<NNN> <Section title>:<line>: <match>`. | R1.3, R8.2, R8.3 |
+| `scripts/itk-search.py` | `itk-search.py <term>` → matching `itk.*` classes and snake_case functions from the **project's actual SuperBuild**. | R1.3 |
+
+**Installer:** no change is needed. `~/.claude/skills/itk` is a symlink to this repo's `.claude/skills/itk`; `install.sh` (terminal config) isn't involved.
+
+### Project layout
+```
+<project>/
+  pixi.toml  pixi.lock  requirements.txt  .gitignore
+  SuperBuild/CMakeLists.txt
+  modules/<Name>/            # ITKModuleTemplate layout; no pyproject.toml
+  tests/test_<name>.py       # pytest for wrapped filters (R4.4)
+  scripts/<name>.py  <name>.md  <name>_outputs/*.png
+  specs/<slug>/{requirements,design,tasks}.md
+  build/                     # git-ignored
+    SuperBuild/  ITK-src/  ITK-build/  ITK-stamp/  modules/<Name>/
+```
+
+### SuperBuild (`templates/SuperBuild/CMakeLists.txt`, condensed)
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(ITKSuperBuild NONE)
+include(ExternalProject)
+
+set(ITK_GIT_TAG "" CACHE STRING "ITK tag (recorded)")
+set(ITK_GIT_SHA "" CACHE STRING "ITK commit to check out")
+set(ITK_REMOTE_MODULES "" CACHE STRING "Remote modules to enable")
+set(ITK_WRAP_EXTRA_TYPES "signed_short;double" CACHE STRING "Extra wrapped pixel types")
+
+set(_extra_args "")
+foreach(m IN LISTS ITK_REMOTE_MODULES)
+  list(APPEND _extra_args -DModule_${m}:BOOL=ON)
+endforeach()
+foreach(t IN LISTS ITK_WRAP_EXTRA_TYPES)
+  list(APPEND _extra_args -DITK_WRAP_${t}:BOOL=ON)
+endforeach()
+
+ExternalProject_Add(ITK
+  GIT_REPOSITORY https://github.com/InsightSoftwareConsortium/ITK.git
+  GIT_TAG        ${ITK_GIT_SHA}               # exact commit (R7.6)
+  SOURCE_DIR     ${CMAKE_BINARY_DIR}/../ITK-src
+  BINARY_DIR     ${CMAKE_BINARY_DIR}/../ITK-build
+  STAMP_DIR      ${CMAKE_BINARY_DIR}/../ITK-stamp
+  CMAKE_GENERATOR Ninja
+  CMAKE_CACHE_ARGS
+    -DCMAKE_BUILD_TYPE:STRING=Release
+    -DCMAKE_CXX_COMPILER_LAUNCHER:STRING=ccache
+    -DBUILD_TESTING:BOOL=OFF -DBUILD_EXAMPLES:BOOL=OFF
+    -DModule_ITKTestKernel:BOOL=ON            # external modules' CTest drivers (verified in T1)
+    -DITK_WRAP_PYTHON:BOOL=ON
+    -DITK_USE_SYSTEM_SWIG:BOOL=ON -DITK_USE_SYSTEM_CASTXML:BOOL=ON
+    -DPython3_EXECUTABLE:FILEPATH=$ENV{CONDA_PREFIX}/bin/python
+    -DITK_WRAP_IMAGE_DIMS:STRING=2;3
+    ${_extra_args}
+  INSTALL_COMMAND ""
+  UPDATE_DISCONNECTED ON                      # don't re-fetch on every run
+)
+```
+It's configured from `build/SuperBuild`, so ITK's source and build directories sit next to it under `build/`.
+
+**Default `ITK_REMOTE_MODULES`:** `RANSAC Thickness3D MorphologicalContourInterpolation LabelErodeDilate ParabolicMorphology TextureFeatures BoneMorphometry GenericLabelInterpolator MGHIO IOMeshSTL MinimalPathExtraction`. These are tier-1 remote modules that ITK's own CI enables. Adding one later means re-running `SuperBuild`, which is incremental.
+
+### Project manifest (`templates/pixi.toml`, condensed)
+```toml
+[workspace]
+name = "<project>"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+
+[activation.env]
+ITK_GIT_TAG = "v6.0rc01"
+ITK_GIT_SHA = "3b55097784eb724c3ba6d44bf5565128a8c88e0e"
+CCACHE_DIR = "$HOME/.cache/itk-skill-ccache"     # shared across projects (R7.8 MAY)
+CCACHE_BASEDIR = "$PIXI_PROJECT_ROOT"            # relative paths → cache hits across projects
+
+[dependencies]       # mirrors ITK v6.0rc01's own python env (finding 1)
+python = ">=3.13.5,<3.14"
+numpy = ">=2.3.4,<3"
+cmake = ">=4.0.3,<5"
+cxx-compiler = ">=1.10.0,<2"
+ninja = ">=1.13.0,<2"
+swig = ">=4.4.1"
+castxml = ">=0.8.0,<0.9"
+ccache = ">=4.13.6,<5"
+git = "*"
+matplotlib = "*"
+pytest = "*"
+cookiecutter = "*"
+
+[tasks]
+SuperBuild = { cmd = """cmake -S SuperBuild -B build/SuperBuild -GNinja \
+  -DITK_GIT_TAG=$ITK_GIT_TAG -DITK_GIT_SHA=$ITK_GIT_SHA \
+  && cmake --build build/SuperBuild""", description = "Build ITK 6.0 with Python wrapping (hours on first run)" }
+Build      = { cmd = "<skill>/scripts/build-modules.sh", description = "Build modules/* into the SuperBuild ITK" }
+Link       = "<skill>/scripts/itk-link.sh"
+Test       = { cmd = "for d in build/modules/*/; do ctest --test-dir $d --output-on-failure || exit 1; done", depends-on = ["Build"] }
+TestPython = { cmd = "pytest tests", depends-on = ["Build", "Link"] }
+Run        = { cmd = "python scripts/{{ s }}.py", args = ["s"], depends-on = ["Link"] }
+Freeze     = "python <skill>/scripts/freeze-requirements.py"
+Doctor     = { cmd = "<skill>/scripts/itk-doctor.sh", depends-on = ["Link"] }
+```
+- `<skill>` is replaced by an absolute path at init.
+- `Build` deliberately does **not** depend on `SuperBuild`, so it can never start an hours-long build by surprise (NFR5). If ITK is missing, it stops with "run `pixi run SuperBuild` first".
+- Approved tier-2 libraries are added with `pixi add` or `pixi add --pypi`, **never with the `[itk]` extra** (finding 6).
+
+### `new-module.sh` patches to the template output
+1. Delete the `MinimalStandardRandomVariateGenerator` class, its wrap file and its test.
+2. Delete `pyproject.toml` (R3.2, R4.2).
+3. Replace the `DATA{}` ExternalData baseline with a local `test/Baseline/*.mha` comparison, so tests need no network.
+4. Delete the generated `.github/` workflows.
+
+### Composite filter shape (in `reference/composite-filter.md`)
+```cpp
+template <typename TInputImage, typename TOutputImage = TInputImage>
+class ITK_TEMPLATE_EXPORT <Name>ImageFilter : public ImageToImageFilter<TInputImage, TOutputImage>
+{
+public:
+  ITK_DISALLOW_COPY_AND_MOVE(<Name>ImageFilter);
+  using Self = …; using Superclass = …; using Pointer = SmartPointer<Self>;
+  itkNewMacro(Self);
+  itkOverrideGetNameOfClassMacro(<Name>ImageFilter);   // ITK 6 spelling; check the migration guide
+  itkSetMacro(<Param>, <Type>); itkGetConstMacro(<Param>, <Type>);
+protected:
+  <Name>ImageFilter();               // creates the internal ITK filters and connects them
+  void GenerateData() override;      // graft input → run the mini-pipeline → GraftOutput (guide §8.6)
+  void PrintSelf(std::ostream &, Indent) const override;
+private:
+  typename <ExistingFilterA>::Pointer m_A;
+  typename <ExistingFilterB>::Pointer m_B;
+  <Type> m_<Param>{};
+};
+```
+There is no `DynamicThreadedGenerateData` and no pixel loop unless a piece has R1.5 approval (R3.5).
+
+### Python script shape (in `reference/python-scripts.md`)
+```python
+"""<one line: what this runs>. Docs: <name>.md"""
+from pathlib import Path
+import itk, matplotlib
+matplotlib.use("Agg"); import matplotlib.pyplot as plt
+
+out = Path(__file__).with_name(Path(__file__).stem + "_outputs"); out.mkdir(exist_ok=True)
+image = itk.imread("data/input.nrrd", itk.F)
+result = itk.<name>_image_filter(image, <param>=…)        # wrapped composite filter
+print(f"<metric>: {…}")
+
+fig, ax = plt.subplots(1, 2, figsize=(8, 4))
+ax[0].imshow(itk.array_view_from_image(image)[mid], cmap="gray"); ax[0].set_title("input")
+ax[1].imshow(itk.array_view_from_image(result)[mid], cmap="gray"); ax[1].set_title("result")
+fig.savefig(out / "result.png", dpi=150, bbox_inches="tight")
+```
+Rules: no `argparse` unless the user needs CLI inputs; no classes; no `plt.show()`; no HTML.
+
+## Data model
+- **`requirements.txt`:**
+  ```
+  # Generated by freeze-requirements.py on <date>. Regenerate with: pixi run Freeze
+  matplotlib==3.x.y
+  numpy==2.x.y
+  …                                   # every Python distribution in the env, exact pins
+  # --- Built from source by the SuperBuild ---
+  # ITK          v6.0rc01  3b55097784eb724c3ba6d44bf5565128a8c88e0e
+  # ITK remote modules: RANSAC Thickness3D …
+  # --- Non-Python tools (conda-forge, from pixi.lock) ---
+  # cmake 4.x.y | cxx-compiler 1.x.y (clang 19.x) | ninja 1.x.y | swig 4.x.y | castxml 0.8.x | ccache 4.x.y | python 3.13.x
+  ```
+  The Python pins come from `importlib.metadata.distributions()`. The tool versions come from `pixi list --json`. The ITK lines come from `git -C build/ITK-src rev-parse HEAD`, checked against `ITK_GIT_TAG`/`ITK_GIT_SHA`, plus the SuperBuild cache's `ITK_REMOTE_MODULES`.
+- **Companion `.md`** (`templates/script.md`): `# <name>` / `**Date implemented:** YYYY-MM-DD` / `## Implementation` / `## Algorithms` (a table of filter, built-in or custom, key parameters, guide section) / `## Outputs` (embedded PNGs + a fenced block of the exact stdout from the run) / `## Changelog`.
+- **"Library search" table** (in each feature's `design.md`):
+
+  | Step | Tier-1 search (command → hits) | Tier-1 verdict | Tier-2 considered | Chosen | Approval |
+  |---|---|---|---|---|---|
+
+## Error handling
+| Condition (req) | Behavior |
+|---|---|
+| No ITK or tier-2 implementation for a piece (R1.5) | Stop. Ask a separate AskUserQuestion: "Hand-code <piece>?", listing the candidates checked. Options: Approve hand-coding / Reject (redesign or drop the step). Record the answer in the Library search table. |
+| A tier-2 library is proposed (R1.4) | Separate AskUserQuestion naming the step, library and function, the ITK candidates and their shortfalls, and any SimpleITK/PyPI-`itk` dependency. Options: Approve this use / Reject. Never bundled with a gate. |
+| Wrapping warns about unwrapped base classes or types (R4.3) | `build-modules.sh` greps the build log for wrapping `WARNING` lines and exits non-zero if it finds any. Usual fix: add the missing `itk_wrap_*` instantiations. |
+| Script fails or writes no output (R6.6) | Outputs section reads `_Not run: <error>_`. Fix the script or report the failure. |
+| `requirements.txt` out of sync (R7.5) | `Doctor` runs `freeze-requirements.py --check`; on a mismatch it prints the diff, regenerates the file and reports it. |
+| SuperBuild ITK missing, or built from a different commit (R7.10) | `Build` and `Doctor` check that `build/ITK-build/ITKConfig.cmake` exists and that `git -C build/ITK-src rev-parse HEAD` equals `ITK_GIT_SHA`. Otherwise they say so and offer `pixi run SuperBuild`. They never fall back to another ITK. |
+| `import itk` resolves outside `build/ITK-build` (finding 6) | `Doctor` fails if `itk.__file__` isn't under `build/ITK-build`, or if any `itk`/`itk-*` distribution is installed in the env. Fix: remove the package or the `[itk]` extra. |
+| A `v6.0.0` tag now exists (R7.7) | `Doctor` runs `git ls-remote --tags` (when online) and reports that the pin should move. Changing `ITK_GIT_TAG`/`ITK_GIT_SHA` and re-running `SuperBuild` does it. |
+
+## Testing strategy
+1. **Script checks** in scratch directories:
+   - `guide-search.sh`: a known term returns its known section.
+   - `freeze-requirements.py --check`: a stale file exits 1.
+   - `itk-doctor.sh`: a fake SHA mismatch fails with a message, and so does a stray PyPI `itk`.
+   - `new-module.sh`: the output has no RandomVariate files, no `pyproject.toml` and no `DATA{}`.
+   - `build-modules.sh`: a missing ITK gives a clear error.
+2. **SuperBuild spike (T1):** a real `pixi run SuperBuild` at `v6.0rc01` in an example project, then `pixi run Link` and `python -c "import itk; print(itk.__file__, itk.Version.GetITKVersion())"`.
+3. **End-to-end example project:** a small composite filter, "smooth then Otsu threshold" (`SmoothingRecursiveGaussianImageFilter` → `OtsuThresholdImageFilter`).
+   - `pixi run Build` makes it importable as `itk.<Name>ImageFilter`.
+   - `pixi run Test` and `pixi run TestPython` pass.
+   - A script runs via `pixi run Run`, and its `.md` is filled from that real run.
+   - `pixi run Freeze` writes `requirements.txt`, and `pixi run Doctor` passes.
+4. **Behavioral checks of `SKILL.md`** in a fresh Claude Code session:
+   - (a) An image request triggers the skill and `/spec`.
+   - (b) An ICP request leads to ITK point-set registration, not hand-coding.
+   - (c) A request that would need MONAI produces the separate R1.4 approval question.
+
+## Alternatives considered
+- **A. Prebuilt ITK (conda-forge or PyPI):** rejected. conda-forge has wrapping off and no 6.x (finding 2), and PyPI has only 6.0b2.
+- **B. Per-project wheels via scikit-build-core:** rejected (R4.2). They'd be invisible to `import itk` (finding 4), and they're unnecessary once ITK is built from source.
+- **C. One shared ITK build per tag across projects:** rejected by the user in favor of per-project SuperBuilds (R7.8). Per-project costs build time, but it isolates each project's modules. ccache offsets part of the cost.
+- **D. Modules built inside the SuperBuild as more `ExternalProject_Add` steps:** this would make one command build everything, but the user wants `SuperBuild` and `Build` as separate steps. Keeping them separate also means a filter change never re-checks the ITK tree.
+- **E. Modules inside ITK's source tree (`build/ITK-src/Modules/External/<Name>` + `-DModule_<Name>=ON`):** every module change would mean reconfiguring ITK. Kept as the fallback if T5 shows external-module wrapping doesn't register.
+
+## Risks & spikes
+| Risk | Check | Fallback |
+|---|---|---|
+| ITK `v6.0rc01` wrapping build fails on macOS arm64 with these tools | T1 | Try ITK `main` at a recorded SHA; report to the user |
+| `Module_ITKTestKernel=ON` with `BUILD_TESTING=OFF` doesn't give external modules a test driver | T1 + T5 | `BUILD_TESTING=ON` in the SuperBuild (longer) |
+| External-module wrapping doesn't register in `itk.Configuration` | T5 | Alternative E |
+| `$HOME` / `$PIXI_PROJECT_ROOT` not expanded in `[activation.env]` | T3 | Set them inside the task commands instead |
+| ccache gets few cross-project hits (absolute paths in generated wrapping code) | Measured on the second example project; not blocking | Accept the full build time |
+| The 5.4 guide's advice is outdated for 6.0 | Migration-guide overlay; `SKILL.md` says it wins | — |
+
+## Traceability
+| Requirement | Satisfied by | Verified by |
+|---|---|---|
+| R1.1 | `SKILL.md` description (trigger terms) | Behavioral check 4a |
+| R1.2 | `SKILL.md` rules; `library-tiers.md` order | Behavioral check 4b |
+| R1.3 | `guide-search.sh`, `itk-search.py`; Library search table | Script checks; example design has the table |
+| R1.4 | `library-tiers.md` approval question; Error handling row | Behavioral check 4c |
+| R1.5 | `library-tiers.md` hand-coding question; Error handling row | Behavioral check 4b |
+| R1.6 | `SKILL.md` integrator rule; recipe has no pixel loops | Review of the example filter |
+| R1.7 | `library-tiers.md` list, without SynthSeg/SynthStrip (finding 7) | Review |
+| R1.8 | `library-tiers.md` qualification checklist inside the R1.4 question | Review |
+| R1.9 | `SKILL.md` + `library-tiers.md` exclusion | Review; behavioral check |
+| R1.10 | `SKILL.md` rule: `itk` only in project code | Review of the example scripts |
+| R1.11 | `python-scripts.md` conversion rules | Example script review |
+| R2.1 | `SKILL.md` lifecycle section + `reference/sdd.md` (built into the same skill; I/O-only exception) | Behavioral check 4a |
+| R2.2 | `templates/spec/requirements.md` (Data & physical space) | Example project's `requirements.md` |
+| R2.3 | `templates/spec/design.md` (Library search, approvals) | Example project's `design.md` |
+| R3.1 | `composite-filter.md` skeleton | Example filter compiles |
+| R3.2 | `new-module.sh` (ITKModuleTemplate; `pyproject.toml` removed) | Script check |
+| R3.3 | `composite-filter.md` style checklist | Review of the example filter |
+| R3.4 | Local-baseline test from `new-module.sh`; `Test` task | `pixi run Test` passes |
+| R3.5 | `composite-filter.md` (only with R1.5 approval) | Review |
+| R3.6 | `composite-filter.md` `GenerateData` + `GraftOutput` | Example filter + test |
+| R4.1 | `composite-filter.md` wrap patterns; template `wrapping/` | Example builds and wraps |
+| R4.2 | `Build` → `build-modules.sh` with `-DITK_DIR=build/ITK-build`; wrapping written into the SuperBuild's `itk` package (finding 3) | `import itk; itk.<Name>ImageFilter` works; no module wheel in `pip list` |
+| R4.3 | `build-modules.sh` warning scan | Example build log |
+| R4.4 | `tests/test_<name>.py` pattern; `TestPython` task | `pixi run TestPython` passes |
+| R5.1 | `python-scripts.md` | Example script |
+| R5.2 | `python-scripts.md` + `SKILL.md` rule | Review |
+| R6.1 | `python-scripts.md` (`.py` only) | Review |
+| R6.2 | Script shape (≈20 lines, Agg, savefig) | Review of the example script |
+| R6.3 | `templates/script.md` | Example `.md` |
+| R6.4 | Run-then-document procedure; `Run` task | Example `.md` Outputs match a real run |
+| R6.5 | `<stem>_outputs/` in the script shape | Example outputs folder |
+| R6.6 | Error handling row | Script check with a failing script |
+| R6.7 | Change procedure + `.md` Changelog | Review |
+| R7.1 | `init-project.sh` + `templates/pixi.toml`; `pixi.lock` committed | Example project |
+| R7.2 | `pixi-project.md` rules | Review |
+| R7.3 | Tasks `SuperBuild`, `Build`, `Test`, `TestPython`, `Run`, `Freeze`, `Doctor`, `Link` | `pixi task list` in the example |
+| R7.4 | `freeze-requirements.py` | Example `requirements.txt` |
+| R7.5 | `freeze-requirements.py --check` in `Doctor` | Script check |
+| R7.6 | SuperBuild `GIT_TAG ${ITK_GIT_SHA}` + `ITK_WRAP_PYTHON=ON` | T1 |
+| R7.7 | `Doctor` tag check + `superbuild.md` bump procedure | Review; manual check when 6.0.0 is tagged |
+| R7.8 | Per-project `SuperBuild/` + `pixi run SuperBuild`; ccache dir shared | T1; second example project |
+| R7.9 | `requirements.txt` ITK section | Example `requirements.txt` |
+| R7.10 | `Build`/`Doctor` existence + SHA checks | Script check with a fake mismatch |
+| R8.1 | `guide/` (text + INDEX only) | `du -sh guide`; no PDFs |
+| R8.2 | `guide-search.sh`; designs cite sections; migration-guide overlay | Example design cites §8.6 |
+| R8.3 | `SKILL.md`: read only the matching sections | Review |
+| NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
+| NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
+| NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
+| NFR4 | All tools via Pixi (including `git`); no sudo or brew | Review of the scripts |
+| NFR5 | Warning in `SKILL.md`/`superbuild.md`; `SuperBuild` run in the background; `Build` never triggers it | T1 |
+
+## Changelog
+- 2026-12-21 Initial draft (shared ITK build per tag).
+- 2026-12-21 Removed scikit-build-core and wheels; modules build directly into ITK.
+- 2026-12-21 Rewritten around a per-project CMake SuperBuild through Pixi: `pixi run SuperBuild` builds ITK at the pinned SHA under `build/`, and `pixi run Build` builds `modules/*` into it. Dropped `itk-build.sh`, `BUILD_INFO` and the shared-tree collision handling. Added `init-project.sh`, `build-modules.sh`, a shared ccache and the `v6.0.0` tag check in `Doctor`.
+- 2026-12-21 Approved.
+- 2026-12-21 Skill location changed to this repo's `.claude/skills/itk/` (NFR1).
+- 2026-12-21 Merged the `/spec` skill into this one: `reference/sdd.md`, `templates/spec/`, `scripts/spec-status.sh`; `spec-addendum.md` removed.
+- 2026-12-21 Approved (final gate).

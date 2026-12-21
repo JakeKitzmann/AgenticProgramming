@@ -1,0 +1,133 @@
+
+=== page 512 ===
+2.4. Gradients 69
+2.4 Gradients
+Computation of gradients is a fairly common operation in image processing. The term “gradient”
+may refer in some contexts to the gradient vectors and in others to the magnitude of the gradient vec-
+tors. ITK ﬁlters attempt to reduce this ambiguity by including the magnitude term when appropriate.
+ITK provides ﬁlters for computing both the image of gradient vectors and the image of magnitudes.
+2.4.1 Gradient Magnitude
+The source code for this section can be found in the ﬁle
+GradientMagnitudeImageFilter.cxx.
+The magnitude of the image gradient is extensively used in image analysis, mainly to help
+in the determination of object contours and the separation of homogeneous regions. The
+itk::GradientMagnitudeImageFilter computes the magnitude of the image gradient at each
+pixel location using a simple ﬁnite differences approach. For example, in the case of 2D the compu-
+tation is equivalent to convolving the image with masks of type
+-1 0 1
+1
+0
+-1
+then adding the sum of their squares and computing the square root of the sum.
+This ﬁlter will work on images of any dimension thanks to the internal use of
+itk::NeighborhoodIterator and itk::NeighborhoodOperator.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkGradientMagnitudeImageFilter.h"
+Types should be chosen for the pixels of the input and output images.
+using InputPixelType = float;
+using OutputPixelType = float;
+The input and output image types can be deﬁned using the pixel types.
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The type of the gradient magnitude ﬁlter is deﬁned by the input image and the output image types.
+
+=== page 513 ===
+70 Chapter 2. Filtering
+using FilterType =
+itk::GradientMagnitudeImageFilter<InputImageType, OutputImageType>;
+A ﬁlter object is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, the source is an image
+reader.
+filter->SetInput(reader->GetOutput());
+Finally, the ﬁlter is executed by invoking the Update() method.
+filter->Update();
+If the output of this ﬁlter has been connected to other ﬁlters in a pipeline, updating any of the
+downstream ﬁlters will also trigger an update of this ﬁlter. For example, the gradient magnitude
+ﬁlter may be connected to an image writer.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+Figure 2.8 illustrates the effect of the gradient magnitude ﬁlter on a MRI proton density image of
+the brain. The ﬁgure shows the sensitivity of this ﬁlter to noisy data.
+Attention should be paid to the image type chosen to represent the output image since the dynamic
+range of the gradient magnitude image is usually smaller than the dynamic range of the input image.
+As always, there are exceptions to this rule, for example, synthetic images that contain high contrast
+objects.
+This ﬁlter does not apply any smoothing to the image before computing the gradients. The results
+can therefore be very sensitive to noise and may not be the best choice for scale-space analysis.
+2.4.2 Gradient Magnitude With Smoothing
+The source code for this section can be found in the ﬁle
+GradientMagnitudeRecursiveGaussianImageFilter.cxx.
+Differentiation is an ill-deﬁned operation over digital data. In practice it is convenient to deﬁne a
+scale in which the differentiation should be performed. This is usually done by preprocessing the
+
+=== page 514 ===
+2.4. Gradients 71
+Figure 2.8: Effect of the GradientMagnitudeImageFilter on a slice from a MRI proton density image of the brain.
+data with a smoothing ﬁlter. It has been shown that a Gaussian kernel is the most convenient choice
+for performing such smoothing. By choosing a particular value for the standard deviation (σ) of the
+Gaussian, an associated scale is selected that ignores high frequency content, commonly considered
+image noise.
+The itk::GradientMagnitudeRecursiveGaussianImageFilter computes the magnitude of the
+image gradient at each pixel location. The computational process is equivalent to ﬁrst smoothing the
+image by convolving it with a Gaussian kernel and then applying a differential operator. The user
+selects the value of σ.
+Internally this is done by applying an IIR 1 ﬁlter that approximates a convolution with the derivative
+of the Gaussian kernel. Traditional convolution will produce a more accurate result, but the IIR
+approach is much faster, especially using large σs [15, 16].
+GradientMagnitudeRecursiveGaussianImageFilter will work on images of any dimension by taking
+advantage of the natural separability of the Gaussian kernel and its derivatives.
+The ﬁrst step required to use this ﬁlter is to include its header ﬁle.
+#include "itkGradientMagnitudeRecursiveGaussianImageFilter.h"
+Types should be instantiated based on the pixels of the input and output images.
+1Inﬁnite Impulse Response
+
+=== page 515 ===
+72 Chapter 2. Filtering
+using InputPixelType = float;
+using OutputPixelType = float;
+With them, the input and output image types can be instantiated.
+using InputImageType = itk::Image<InputPixelType, 2>;
+using OutputImageType = itk::Image<OutputPixelType, 2>;
+The ﬁlter type is now instantiated using both the input image and the output image types.
+using FilterType =
+itk::GradientMagnitudeRecursiveGaussianImageFilter<InputImageType,
+OutputImageType>;
+A ﬁlter object is created by invoking the New() method and assigning the result to a
+itk::SmartPointer.
+auto filter = FilterType::New();
+The input image can be obtained from the output of another ﬁlter. Here, an image reader is used as
+source.
+filter->SetInput(reader->GetOutput());
+The standard deviation of the Gaussian smoothing kernel is now set.
+filter->SetSigma(sigma);
+Finally the ﬁlter is executed by invoking the Update() method.
+filter->Update();
+If connected to other ﬁlters in a pipeline, this ﬁlter will automatically update when any downstream
+ﬁlters are updated. For example, we may connect this gradient magnitude ﬁlter to an image ﬁle
+writer and then update the writer.
+rescaler->SetInput(filter->GetOutput());
+writer->SetInput(rescaler->GetOutput());
+writer->Update();
+
+=== page 516 ===
+2.4. Gradients 73
+Figure 2.9: Effect of the GradientMagnitudeRecursiveGaussianImageFilter on a slice from a MRI proton density
+image of the brain.
+Figure 2.9 illustrates the effect of this ﬁlter on a MRI proton density image of the brain using σ
+values of 3 (left) and 5 (right). The ﬁgure shows how the sensitivity to noise can be regulated by
+selecting an appropriate σ. This type of scale-tunable ﬁlter is suitable for performing scale-space
+analysis.
+Attention should be paid to the image type chosen to represent the output image since the dynamic
+range of the gradient magnitude image is usually smaller than the dynamic range of the input image.
+2.4.3 Derivative Without Smoothing
+The source code for this section can be found in the ﬁle
+DerivativeImageFilter.cxx.
+The itk::DerivativeImageFilter is used for computing the partial derivative of an image, the
+derivative of an image along a particular axial direction.
+The header ﬁle corresponding to this ﬁlter should be included ﬁrst.
+#include "itkDerivativeImageFilter.h"
+Next, the pixel types for the input and output images must be deﬁned and, with them, the image
+types can be instantiated. Note that it is important to select a signed type for the image, since the

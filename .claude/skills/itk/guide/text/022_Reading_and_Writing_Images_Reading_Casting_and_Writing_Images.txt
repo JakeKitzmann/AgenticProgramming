@@ -1,0 +1,68 @@
+
+=== page 451 ===
+8 Chapter 1. Reading and Writing Images
+RGB images are commonly used for representing data acquired from cryogenic sections, optical
+microscopy and endoscopy. This example illustrates how to read and write RGB color images to
+and from a ﬁle. This requires the following headers as shown.
+#include "itkRGBPixel.h"
+#include "itkImage.h"
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+The itk::RGBPixel class is templated over the type used to represent each one of the red, green
+and blue components. A typical instantiation of the RGB image class might be as follows.
+using PixelType = itk::RGBPixel<unsigned char>;
+using ImageType = itk::Image<PixelType, 2>;
+The image type is used as a template parameter to instantiate the reader and writer.
+using ReaderType = itk::ImageFileReader<ImageType>;
+using WriterType = itk::ImageFileWriter<ImageType>;
+auto reader = ReaderType::New();
+auto writer = WriterType::New();
+The ﬁlenames of the input and output ﬁles must be provided to the reader and writer respectively.
+reader->SetFileName(inputFilename);
+writer->SetFileName(outputFilename);
+Finally, execution of the pipeline can be triggered by invoking the Update() method in the writer.
+writer->Update();
+You may have noticed that apart from the declaration of the PixelType there is nothing in this code
+speciﬁc to RGB images. All the actions required to support color images are implemented internally
+in the itk::ImageIO objects.
+1.5 Reading, Casting and Writing Images
+The source code for this section can be found in the ﬁle
+ImageReadCastWrite.cxx.
+Given that ITK is based on the Generic Programming paradigm, most of the types are deﬁned at
+compilation time. It is sometimes important to anticipate conversion between different types of
+
+=== page 452 ===
+1.5. Reading, Casting and Writing Images 9
+images. The following example illustrates the common case of reading an image of one pixel type
+and writing it as a different pixel type. This process not only involves casting but also rescaling the
+image intensity since the dynamic range of the input and output pixel types can be quite different.
+The itk::RescaleIntensityImageFilter is used here to linearly rescale the image values.
+The ﬁrst step in this example is to include the appropriate headers.
+#include "itkImageFileReader.h"
+#include "itkImageFileWriter.h"
+#include "itkRescaleIntensityImageFilter.h"
+Then, as usual, a decision should be made about the pixel type that should be used to represent the
+images. Note that when reading an image, this pixel type is not necessarily the pixel type of the
+image stored in the ﬁle. Instead, it is the type that will be used to store the image as soon as it is read
+into memory.
+using InputPixelType = float;
+using OutputPixelType = unsigned char;
+constexpr unsigned int Dimension = 2;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+using OutputImageType = itk::Image<OutputPixelType, Dimension>;
+Note that the dimension of the image in memory should match the one of the image in the ﬁle. There
+are a couple of special cases in which this condition may be relaxed, but in general it is better to
+ensure that both dimensions match.
+We can now instantiate the types of the reader and writer. These two classes are parameterized over
+the image type.
+using ReaderType = itk::ImageFileReader<InputImageType>;
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+Below we instantiate the RescaleIntensityImageFilter class that will linearly scale the image inten-
+sities.
+using FilterType =
+itk::RescaleIntensityImageFilter<InputImageType, OutputImageType>;
+A ﬁlter object is constructed and the minimum and maximum values of the output are selected using
+the SetOutputMinimum() and SetOutputMaximum() methods.
+auto filter = FilterType::New();
+filter->SetOutputMinimum(0);
+filter->SetOutputMaximum(255);

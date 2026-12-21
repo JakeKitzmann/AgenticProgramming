@@ -1,0 +1,944 @@
+
+=== page 234 ===
+CHAPTER
+NINE
+HOW TO CREATE A MODULE
+The Insight Toolkit is organized into logical units of coherent functionality called modules. These
+modules are self-contained in a directory, whose components are organized into subdirectories with
+standardized names. A module usually has dependencies on other modules, which it declares. A
+module is deﬁned with CMake scripts that inform the build system of its contents and dependencies.
+The modularization effort signiﬁcantly improves the extensibility of the toolkit and lowers the barrier
+to contribution.
+Modules are organized into:
+• The top level directory.
+• The include directory.
+• The src directory.
+• The test directory.
+• The wrapping directory.
+This chapter describes how to create a new module. The following sections are organized by the
+different directory components of the module. The chapter concludes with a section on how to add
+a third-party library dependency to a module.
+Note that the Insight Toolkit community has adopted a Coding Style guideline for the sake of con-
+sistentcy and readability of the code. Such guideline is described in Chapter C.
+9.1 Name and dependencies
+The top level directory of a module is used to deﬁne a module’s name and its dependencies. Two
+ﬁles are required:
+
+=== page 235 ===
+210 Chapter 9. How To Create A Module
+1. CMakeLists.txt
+2. itk-module.cmake
+The information described in these ﬁles is used to populate <ModuleName>.cmake
+ﬁles in the ITK module registry. The module registry is located at <ITK build
+directory>/lib/cmake/5.4/Modules/ in a build tree or <CMAKE INSTALL -
+PREFIX>/lib/cmake/5.4/Modules/ in an install tree. These module ﬁles declare information
+about the module and what is required to use it. This includes its module dependencies, C++ include
+directories required to build against it, the libraries to link against, and CMake code required to use
+it in a CMake conﬁgured project.
+9.1.1 CMakeLists.txt
+When CMake starts processing a module, it begins with the top level CMakeLists.txt ﬁle. At a
+minimum, the CMakeLists.txt should contain
+cmake_minimum_required(VERSION 3.10.2 FATAL_ERROR)
+cmake_policy(VERSION 3.10.2)
+project(MyModule)
+set(MyModule_LIBRARIES MyModule)
+if(NOT ITK_SOURCE_DIR)
+find_package(ITK REQUIRED)
+list(APPEND CMAKE_MODULE_PATH ${ITK_CMAKE_DIR})
+include(ITKModuleExternal)
+else()
+itk_module_impl()
+endif()
+where MyModule is the name of the module.
+The CMake variable <module-name> LIBRARIES should be set to the names of the libraries, if any,
+that clients of the module need to link. This will be the same name as the library generated with
+the add library command in a module’s src directory, described in further detail in the Libraries
+Section 9.3.
+The path if(NOT ITK SOURCE DIR) is used when developing a module outside of the ITK source
+tree, i.e. an External module. An External module can be made available to the community by
+adding it to Modules/Remote/*.remote.cmake Remote module index in the ITK repository per
+Section 10.1.
+The CMake macro itk module impl is deﬁned in the ﬁle CMake/ITKModuleMacros.cmake.
+It will initiate processing of the remainder of a module’s CMake scripts. The script
+ITKModuleExternal calls itk module impl internally.
+
+=== page 236 ===
+9.1. Name and dependencies 211
+9.1.2 itk-module.cmake
+The itk-module.cmake is also a required CMake script at the top level of a module, but this ﬁle is
+used to declare
+1. The module name.
+2. Dependencies on other modules.
+3. Modules properties.
+4. A description of the module.
+In this ﬁle, ﬁrst set a CMake variable with the module’s description followed by a call to the
+itk module macro, which is already deﬁned by the time the script is read. For example,
+itk-module.cmake for the ITKCommon module is
+set(DOCUMENTATION "This module contains the central classes of the ITK
+toolkit. They include, basic data structures \(such as Points, Vectors,
+Images, Regions\) the core of the process objects \(such as base
+classes for image filters\) the pipeline infrastructure classes, the support
+for multi-threading, and a collection of classes that isolate ITK from
+platform specific features. It is anticipated that most other ITK modules will
+depend on this one.")
+itk_module(ITKCommon
+ENABLE_SHARED
+PRIVATE_DEPENDS
+ITKDoubleConversion
+COMPILE_DEPENDS
+ITKKWSys
+ITKVNLInstantiation
+TEST_DEPENDS
+ITKTestKernel
+ITKMesh
+ITKImageIntensity
+ITKIOImageBase
+DESCRIPTION
+"${DOCUMENTATION}"
+)
+The description for the module should be escaped as a CMake string, and it should be formatted
+with Doxygen markup. This description is added to ITK’s generated Doxygen documentation when
+the module is added to the Remote module index. The description should describe the purpose and
+content of the module and reference an Insight Journal article for further information.
+A module name is the only required positional argument to the itk module macro. Named options
+that take one or argument are:
+
+=== page 237 ===
+212 Chapter 9. How To Create A Module
+DEPENDS Modules that will be publicly linked to this module. The header’s used are added to
+include/*.{h,hxx} ﬁles.
+PRIVATE DEPENDS Modules that will be privately linked to this module. The header’s used are
+only added to src/*.cxx ﬁles.
+COMPILE DEPENDS Modules that are needed at compile time by this module. The header’s
+used are added to include/*{h,hxx} ﬁles but there is not a library to link against.
+TEST DEPENDS Modules that are needed by this modules testing executables. The header’s
+used are added to test/*.cxx ﬁles.
+DESCRIPTION Free text description of the module.
+Public dependencies are added to the module’s INTERFACE LINK LIBRARIES, which is a list of
+transitive link dependencies. When this module is linked to by another target, the libraries listed (and
+recursively, their link interface libraries) will be provided to the target also. Private dependencies
+are linked to by this module, but not added to INTERFACE LINK LIBRARIES.
+Compile Dependencies are added to CMake’s list of dependencies for the current module, ensuring
+that they are built before the current module, but they will not be linked either publicly or privately.
+They are only used to support the building of the current module.
+The following additional options take no arguments:
+EXCLUDE FROM DEFAULT Exclude this module from collection of modules enabled with
+the ITK BUILD DEFAULT MODULES CMake option.
+ENABLE SHARED Build this module as a shared library if the BUILD SHARED LIBS CMake
+option is set.
+All External and Remote modules should set the EXCLUDE FROM DEFAULT option.
+9.2 Headers
+Headers for the module, both *.h declaration headers and *.hxx template deﬁnition headers, should
+be added to the include directory. No other explicit CMake conﬁguration is required.
+This path will automatically be added to the build include directory paths for libraries (9.3) and tests
+(9.4) in the module and when another module declares this module as a dependency.
+When a module is installed, headers are installed into a single directory common to all ITK header
+ﬁles.
+When BUILD TESTING is enabled, a header test is automatically created. This test simply builds
+a simple executable that #includes all header ﬁles in the include directory. This ensures that all
+included headers can be found, which tests the module’s dependency speciﬁcation per Section 9.1.
+
+=== page 238 ===
+9.3. Libraries 213
+9.3 Libraries
+Libraries generated by a module are created from source ﬁles with the .cxx extension in a module’s
+src directory. Some modules are header-only, and they will not generate any libraries; in this case,
+the src directory is omitted. When present, the src directory should contain a CMakeLists.txt
+ﬁle that describes how to build the library. A minimal CMakeLists.txt ﬁle is as follows.
+set(AModuleName_SRCS
+itkFooClass.cxx
+itkBarClass.cxx
+)
+itk_module_add_library(AModuleName ${AModuleName_SRCS})
+The itk module add library macro will create a library with the given sources. The macro will
+also link the library to the libraries deﬁned by the module dependency speciﬁcation per Section 9.1.
+Additionally, the macro will set CMake target properties associated with the current module to the
+given target.
+If the ENABLE SHARED option is set on a module, a shared library will be generated when the CMake
+option BUILD SHARED LIBS is enabled. A library symbol export speciﬁcation header is also gener-
+ated for the module. For a module with the name AModuleName, the generated header will have the
+name AModuleNameExport.h. Include the export header in the module source headers, and add the
+export speciﬁcation macro to the contained classes. The macro name in this case would be called
+AModuleName EXPORT. For example, the ﬁle itkFooClass.h would contain
+#include "AModuleNameExport.h"
+namespace itk
+{
+class AModuleName_EXPORT FooClass
+{
+...
+Modules that do not build a library in their src directory or do not have export speciﬁcations on
+their class declarations should not set ENABLE SHARED.
+9.4 Tests
+Regression tests for a module are placed in the test directory. This directory will contain a
+CMakeLists.txt with the CMake conﬁguration, test sources, and optional Input and Baseline
+directories, which contain test input and baseline image datasets, respectively. Placement of the
+input and baseline image datasets within a given module directory is preferred over placement in
+
+=== page 239 ===
+214 Chapter 9. How To Create A Module
+the general Testing/Data directory; this ensures that a module’s data is only downloaded when
+the module is enabled. An exception to this rule may be widely used input datasets, such as the
+cthead1.png image.
+An example CMake conﬁguration for a test directory is shown below.
+itk_module_test()
+set(ModuleTemplateTests
+itkMinimalStandardRandomVariateGeneratorTest.cxx
+itkLogNormalDistributionImageSourceTest.cxx
+)
+CreateTestDriver(ModuleTemplate "${ModuleTemplate-Test_LIBRARIES}" "${ModuleTemplateTests}")
+itk_add_test(NAME itkMinimalStandardRandomVariateGeneratorTest
+COMMAND ModuleTemplateTestDriver itkMinimalStandardRandomVariateGeneratorTest
+)
+itk_add_test(NAME itkLogNormalDistributionImageSourceTest
+COMMAND ModuleTemplateTestDriver --without-threads
+--compare
+${ITK_TEST_OUTPUT_DIR}/itkLogNormalDistributionImageSourceTestOutput.mha
+DATA{Baseline/itkLogNormalDistributionImageSourceTestOutput.mha}
+itkLogNormalDistributionImageSourceTest
+${ITK_TEST_OUTPUT_DIR}/itkLogNormalDistributionImageSourceTestOutput.mha
+)
+The CMakeLists.txt ﬁle should start with a call to the itk module test macro. Next, the test
+sources are listed. The naming convention for unit test ﬁles is itk<ClassName>Test.cxx. Each
+test ﬁle should be written like a command line executable, but the name of the main function should
+be replaced with the name of the test. The function should accept int argc, char * argv[] as
+arguments. To reduce the time required for linking and to provide baseline comparison function-
+ality, all tests are linked to into a single test driver executable. To generate the executable, call the
+CreateTestDriver macro.
+Tests are deﬁned with the itk add test macro. This is a wrapper around the CMake add test
+command that will resolve content links in the DATA macro. Testing data paths are given inside the
+DATA macro. Content link ﬁles, stored in the source code directory, are replaced by actual content
+ﬁles in the build directory when CMake downloads the ITKData target at build time. A content
+link ﬁle has the same name as its target, but a .sha512 extension is added, and the .sha512 ﬁle’s
+contents are only the SHA512 hash of its target. Content links for data ﬁles in a Git distributed
+version control repository prevent repository bloat. To obtain content links, register an account at
+https://data.kitware.com. Upload images to your account’s My folders/Public folder. Once
+the image has been uploaded, click on the item’s link, then click the Show info icon. A Download
+key file icon will be available to download the content link. Place this ﬁle in the repository tree
+where referenced by the DATA macro.
+When a test requires a new (or modiﬁed) input or baseline image dataset, the corresponding content
+
+=== page 240 ===
+9.4. Tests 215
+link ﬁles have to be provided as well. Image datasets provided should be kept as small as possible.
+As a rule of thumb, their size should be under 50 kB.
+Test commands should call the test driver executable, followed by options for the test, followed by
+the test function name, followed by arguments that are passed to the test. The test driver accepts
+options like --compare (or --compare-MD5 when using the MD5SUM hash) to compare output
+images to baselines or options that modify tolerances on comparisons. An exhaustive list of options
+is displayed in itkTestDriverInclude.h.
+A few rules must be acknowledged to actually write a units test ﬁle itk<ClassName>Test.cxx for
+a given ITK class:
+1. All class methods must be exercised.
+2. Test cases with values for member variables different from the default ones should be pro-
+vided. The usefulness of this rule is especially manifest for boolean members, whose value
+usually determines whether a large portion of code is exercised or not.
+3. Test cases to reach the exception cases within the class should be provided.
+4. Regression tests must be included for methods returning a value.
+5. When a test detects a failure condition it must return the EXIT FAILURE value; if a test exits
+normally, it must return the EXIT SUCCESS value.
+In any case, ITK provides with a number of classes and macros that ease the process of writing tests
+and checking the expected results. The following is an exhaustive list of such tools:
+• itkTestingMacros.h: it contains a number of macros that allow testing of basic object
+properties:
+– ITK EXERCISE BASIC OBJECT METHODS(): veriﬁes whether the class and superclass
+names provided match the RTTI, and exercises the PrintSelf() method. Since the
+PrintSelf() method prints all class member variables, this macro, when exercised,
+can identify uninitialized member variables.
+– ITK TEST SET GET VALUE(): once a member variable value has been set using the
+corresponding Set macro, this macro veriﬁes that the value provided to the Set()
+method was effectively assigned to the member variable by comparing it to the value
+returned by the Get() value.
+– ITK TEST SET GET BOOLEAN(): exercises the Set()/Get(), and On()/Off() meth-
+ods of class applied to a boolean member variable.
+• ITK TRY EXPECT NO EXCEPTION(): exercises a method which is expected to return with
+no errors. It is only required for methods that are known to throw exceptions, such as I/O
+operations, ﬁlter updates, etc.
+
+=== page 241 ===
+216 Chapter 9. How To Create A Module
+• ITK TRY EXPECT EXCEPTION(): exercises a method in the hope of detecting an exception.
+This macro allows a test to continue its execution when setting test cases bound to hit a class’
+exception cases. It is only required for methods that are known to throw exceptions, such as
+I/O operations, ﬁlter updates, etc.
+• itkMath.h: contains a series of static methods used for basic type compari-
+son. Methods are available to perform fuzzy ﬂoating point equality comparison, e.g.
+itk::Math::FloatAlmostEquals(), to handle expected cross-platform differences.
+A test may have some input arguments. When a test does not need any input argu-
+ment (e.g., it generates a synthetic input image), the main argument names may either
+be omitted (int itk<ClassName>Test( int, char* [] )), or the itkNotUsed macro can
+be used (int itk<ClassName>Test( int itkNotUsed( argc ), char *itkNotUsed( argv
+) [] )), to avoid compiler warnings about unused variables.
+The number of input arguments provided must be checked at the beginning of the test. If a test
+requires a ﬁxed number of input arguments, then the argument number check should verify the exact
+number of arguments.
+It is essential that a test is made quantitative, i.e., the methods’ returned values and the test’s output
+must be compared to a known ground-truth. As mentioned, ITK contains a series of methods to
+compare basic types. ITK also provide a powerful regression tool for a test that checks the validity
+of a process over an image, which is the most common case in ITK. To this end, the test is expected
+to write its output to a ﬁle. The ﬁrst time the test is run, the output is expected to be manually placed
+within the test module’s Baseline folder. Hence, when CTest is executed, the distance between
+the test’s output and the expected output (i.e., the baseline) is computed. If the distance is below a
+conﬁgurable tolerance, the regression test is marked as a success.
+9.5 Wrapping
+Wrapping for programming languages like Python can be added to a module through a simple con-
+ﬁguration in the module’s wrapping directory. While wrapping is almost entirely automatic, con-
+ﬁguration is necessary to add two pieces of information,
+1. The types with which to instantiate templated classes.
+2. Class dependencies which must be wrapped before a given class.
+When wrapping a class, dependencies, like the base class and other types used in the wrapped class’s
+interface, should also be wrapped. The wrapping system will emit a warning when a base class
+or other required type is not already wrapped to ensure proper wrapping coverage. Since module
+dependencies are wrapped by the build system before the current module, class wrapping build order
+is already correct module-wise. However, it may be required to wrap classes within a module in a
+speciﬁc order; this order can be speciﬁed in the wrapping/CMakeLists.txt ﬁle.
+
+=== page 242 ===
+9.5. Wrapping 217
+Many ITK classes are templated, which allows an algorithm to be written once yet compiled into
+optimized binary code for numerous pixel types and spatial dimensions. When wrapping these
+templated classes, the template instantiations to wrap must be chosen at build time. The template
+that should be used are conﬁgured in a module’s *.wrap ﬁles. Wrapping is conﬁgured by calling
+CMake macros deﬁned in the ITK/Wrapping/TypedefMacros.cmake ﬁle.
+9.5.1 CMakeLists.txt
+The wrapping/CMakeLists.txt ﬁle calls three macros, and optionally set a variable, WRAPPER -
+SUBMODULE ORDER. The following example is from the ITKImageFilterBase module:
+itk_wrap_module(ITKImageFilterBase)
+set(WRAPPER_SUBMODULE_ORDER
+itkRecursiveSeparableImageFilter
+itkFlatStructuringElement
+itkKernelImageFilter
+itkMovingHistogramImageFilterBase
+)
+itk_auto_load_submodules()
+itk_end_wrap_module()
+The itk wrap module macro takes the current module name as an argument. In some cases,
+classes deﬁned in the *.wrap ﬁles within a module may depend each other. The WRAPPER -
+SUBMODULE ORDER variable is used to declare which submodules should be wrapped ﬁrst and the
+order they should be wrapped.
+9.5.2 Class wrap ﬁles
+Wrapping speciﬁcation for classes is written in the module’s *.wrap CMake script ﬁles. These
+ﬁles call wrapping CMake macros, and they specify which classes to wrap, whether smart pointer’s
+should be wrapped for the the class, and which template instantiations to wrap for a class.
+Overall toolkit class template instantiations are parameterized by the CMake build conﬁguration
+variables shown in Table 9.1. The wrapping conﬁguration refers to these settings with the shorthand
+values listed in the second column.
+Class wrap ﬁles call sets of wrapping macros for the class to be wrapped. The macros are
+often called in loops over the wrapping variables to instatiate the desired types. The fol-
+lowing example demonstates wrapping the itk::ImportImageFilter class, taken from the
+ITK/Modules/Core/Common/wrapping/itkImportImageFilter.wrap ﬁle.
+itk_wrap_class("itk::ImportImageFilter" POINTER)
+foreach(d ${ITK_WRAP_IMAGE_DIMS})
+
+=== page 243 ===
+218 Chapter 9. How To Create A Module
+CMake variable Wrapping shorthand value
+ITK WRAP IMAGE DIMS List of unsigned integers
+ITK WRAP VECTOR COMPONENTS List of unsigned integers
+ITK WRAP double D
+ITK WRAP float F
+ITK WRAP complex double CD
+ITK WRAP complex float CF
+ITK WRAP vector double VD
+ITK WRAP vector float VF
+ITK WRAP covariate vector double CVD
+ITK WRAP covariate vector float CVF
+ITK WRAP signed char SC
+ITK WRAP signed short SS
+ITK WRAP signed long SL
+ITK WRAP unsigned char UC
+ITK WRAP unsigned short US
+ITK WRAP unsigned long UL
+ITK WRAP rgb unsigned char RGBUC
+ITK WRAP rgb unsigned short RGBUS
+ITK WRAP rgba unsigned char RGBAUC
+ITK WRAP rgba unsigned short RGBAUS
+Table 9.1: CMake wrapping type conﬁguration variables and their shorthand value in the wrapping conﬁgura-
+tion.
+
+=== page 244 ===
+9.5. Wrapping 219
+foreach(t ${WRAP_ITK_SCALAR})
+itk_wrap_template("${ITKM_${t}}${d}" "${ITKT_${t}},${d}")
+endforeach()
+endforeach()
+itk_end_wrap_class()
+Wrapping Variables
+Instantiations for classes are determined by looping over CMake lists that collect sets of shorthand
+wrapping values, namely,
+• ITK WRAP IMAGE DIMS
+• ITK WRAP IMAGE DIMS INCREMENTED
+• ITK WRAP IMAGE VECTOR COMPONENTS
+• ITK WRAP IMAGE VECTOR COMPONENTS INCREMENTED
+• WRAP ITK USIGN INT
+• WRAP ITK SIGN INT
+• WRAP ITK INT
+• WRAP ITK REAL
+• WRAP ITK COMPLEX REAL
+• WRAP ITK SCALAR
+• WRAP ITK VECTOR REAL
+• WRAP ITK COV VECTOR REAL
+• WRAP ITK VECTOR
+• WRAP ITK RGB
+• WRAP ITK RGBA
+
+=== page 245 ===
+220 Chapter 9. How To Create A Module
+• WRAP ITK COLOR
+• WRAP ITK ALL TYPES
+Templated classes are wrapped as type aliases for particular instantiations. The type aliases are
+named with a name mangling scheme for the template parameter types. The mangling of common
+types are stored in CMake variables listed in Table 9.2, Table 9.3, and Table 9.4. Mangling variables
+start with the preﬁx ITKM and their corresponding C++ type variables start with the preﬁx ITKT .
+Wrapping Enumerations
+Enumeration classes need to be wrapped through the class they are declared in using the itk -
+wrap simple class, e.g.:
+itk_wrap_simple_class("itk::MathematicalMorphologyEnums")
+which results in access to the class in Python as itk.MathematicalMorphologyEnum, its
+Algorithm enumeration class being accesible as itk.MathematicalMorphologyEnums.Algorithm,
+and its enum-list being accessed as itk.MathematicalMorphologyEnums.Algorithm BASIC,
+itk.MathematicalMorphologyEnums.Algorithm HISTO, etc.
+Wrapping Macros
+There are a number of a wrapping macros called in the wrapping/*.wrap ﬁles. Macros are special-
+ized for classes that use itk::SmartPointers and templated classes.
+For non-templated classes, the itk wrap simple class is used. This macro takes fully quali-
+ﬁed name of the class as an argument. Lastly, the macro takes an optional argument that can
+have the values POINTER, POINTER WITH CONST POINTER, or POINTER WITH SUPERCLASS. If
+this argument is passed, then the type alias classname::Pointer, classname::Pointer and
+classname::ConstPointer, or classname::Pointer and classname::Superclass::Pointer
+are wrapped. Thus, the wrapping conﬁguration for itk::Object is
+itk_wrap_simple_class("itk::Object" POINTER)
+When wrapping templated classes, three or more macro calls are required. First, itk wrap -
+class is called. Again, its arguments are the fully qualiﬁed followed by an option argu-
+ment that can have the value POINTER, POINTER WITH CONST POINTER, POINTER WITH -
+SUPERCLASS, POINTER WITH 2 SUPERCLASSES, EXPLICIT SPECIALIZATION, POINTER WITH -
+EXPLICIT SPECIALIZATION, ENUM, or AUTOPOINTER. Next, a series of calls are made to macros that
+
+=== page 246 ===
+9.5. Wrapping 221
+CMake Variable Value
+Mangling ITKM B B
+C++ Type ITKT B bool
+Mangling ITKM UC UC
+C++ Type ITKT UC unsigned char
+Mangling ITKM US US
+C++ Type ITKT US unsigned short
+Mangling ITKM UI UI
+C++ Type ITKT UI unsigned integer
+Mangling ITKM UL UL
+C++ Type ITKT UL unsigned long
+Mangling ITKM ULL ULL
+C++ Type ITKT ULL unsigned long long
+Mangling ITKM SC SC
+C++ Type ITKT SC signed char
+Mangling ITKM SS SS
+C++ Type ITKT SS signed short
+Mangling ITKM SI SI
+C++ Type ITKT SI signed integer
+Mangling ITKM SL SL
+C++ Type ITKT SL signed long
+Mangling ITKM SLL SLL
+C++ Type ITKT SLL signed long long
+Mangling ITKM F F
+C++ Type ITKT F ﬂoat
+Mangling ITKM D D
+C++ Type ITKT D double
+Table 9.2: CMake wrapping mangling variables, their values, and the corresponding CMake C++ type variables
+and their values for plain old datatypes (PODS).
+
+=== page 247 ===
+222 Chapter 9. How To Create A Module
+CMake Variable Value
+Mangling ITKM C${type} C${type}
+C++ Type ITKT C${type} std::complex<${type} >
+Mangling ITKM A${type} A${type}
+C++ Type ITKT A${type} itk::Array<${type} >
+Mangling ITKM FA${ITKM -
+${type}}${dim}
+FA${ITKM ${type}}${dim}
+C++ Type ITKT FA${ITKM -
+${type}}${dim}
+itk::FixedArray<${ITKT ${type}}, ${dim} >
+Mangling ITKM RGB${dim} RGB${dim}
+C++ Type ITKT RGB${dim} itk::RGBPixel<${dim} >
+Mangling ITKM RGBA${dim} RGBA${dim}
+C++ Type ITKT RGBA${dim} itk::RGBAPixel<${dim} >
+Mangling ITKM V${ITKM -
+${type}}${dim}
+V${ITKM ${type}}${dim}
+C++ Type ITKT V${ITKM -
+${type}}${dim}
+itk::Vector<${ITKT ${type}}, ${dim} >
+Mangling ITKM CV${ITKM -
+${type}}${dim}
+CV${ITKM ${type}}${dim}
+C++ Type ITKT CV${ITKM -
+${type}}${dim}
+itk::CovariantVector<${ITKT ${type}}, ${dim} >
+Mangling ITKM VLV${ITKM -
+${type}}${dim}
+VLV${ITKM ${type}}${dim}
+C++ Type ITKT VLV${ITKM -
+${type}}${dim}
+itk::VariableLengthVector<${ITKT ${type}},
+${dim} >
+Mangling ITKM SSRT${ITKM -
+${type}}${dim}
+SSRT${ITKM ${type}}${dim}
+C++ Type ITKT SSRT${ITKM -
+${type}}${dim}
+itk::SymmetricSecondRankTensor<${ITKT -
+${type}}, ${dim} >
+Table 9.3: CMake wrapping mangling variables, their values, and the corresponding CMake C++ type variables
+and their values for other ITK pixel types.
+
+=== page 248 ===
+9.5. Wrapping 223
+CMake Variable Value
+Mangling ITKM O${dim} O${dim}
+C++ Type ITKT O${dim} itk::Offset<${dim} >
+Mangling ITKM CI${ITKM -
+${type}}${dim}
+CI${ITKM ${type}}${dim}
+C++ Type ITKT CI${ITKM -
+${type}}${dim}
+itk::ContinuousIndex<${ITKT ${type}}, ${dim} >
+Mangling ITKM P${ITKM -
+${type}}${dim}
+P${ITKM ${type}}${dim}
+C++ Type ITKT P${ITKM -
+${type}}${dim}
+itk::Point<${ITKT ${type}}, ${dim} >
+Mangling ITKM I${ITKM -
+${type}}${dim}
+I${ITKM ${type}}${dim}
+C++ Type ITKT I${ITKM -
+${type}}${dim}
+itk::Image<${ITKT ${type}}, ${dim} >
+Mangling ITKM VI${ITKM -
+${type}}${dim}
+VI${ITKM ${type}}${dim}
+C++ Type ITKT VI${ITKM -
+${type}}${dim}
+itk::VectorImage<${ITKT ${type}}, ${dim} >
+Mangling ITKM SO${dim} SO${dim}
+C++ Type ITKT SO${dim} itk::SpatialObject<${dim} >
+Mangling ITKM SE${dim} SE${dim}
+C++ Type ITKT SE${dim} itk::FlatStructuringElement<${dim} >
+Mangling ITKM H${ITKM ${type}} H${ITKM ${type}}
+C++ Type ITKT H${ITKM ${type}} itk::Statistics::Histogram<${ITKT${type}} >
+Mangling ITKM ST Depends on platform
+C++ Type ITKT ST itk::SizeValueType
+Mangling ITKM IT Depends on platform
+C++ Type ITKM IT itk::IdentiﬁerType
+Mangling ITKM OT Depends on platform
+C++ Type ITKT OT itk::OffsetValueType
+Table 9.4: CMake wrapping mangling variables, their values, and the corresponding CMake C++ type variables
+and their values for basic ITK types.
+
+=== page 249 ===
+224 Chapter 9. How To Create A Module
+declare which templates to instantiate. Finally, the itk end wrap class macro is called, which has
+no arguments.
+The most general template wrapping macro is itk wrap template. Two arguments are required.
+The ﬁrst argument is a mangled sufﬁx to be added to the class name, which uniquely identi-
+ﬁes the instantiation. This argument is usually speciﬁed at least partially with ITKM mangling
+variables. The second argument is the is template instantiation in C++ form. This argument is
+usually speciﬁed at least partially with ITKT C++ type variables. For example, wrapping for
+itk::ImageSpatialObject, which templated a dimension and pixel type, is conﬁgured as
+itk_wrap_class("itk::ImageSpatialObject" POINTER)
+# unsigned char required for the ImageMaskSpatialObject
+UNIQUE(types "UC;${WRAP_ITK_SCALAR}")
+foreach(d ${ITK_WRAP_IMAGE_DIMS})
+foreach(t ${types})
+itk_wrap_template("${d}${ITKM_${t}}" "${d},${ITKT_${t}}")
+endforeach()
+endforeach()
+itk_end_wrap_class()
+In addition to itk wrap template, there are template wrapping macros specialized for wrapping
+image ﬁlters. The highest level macro is itk wrap image ﬁlter, which is used for wrapping
+image ﬁlters that need one or more image parameters of the same type. This macro has two re-
+quired arguments. The ﬁrst argument is a semicolon delimited CMake list of pixel types. The
+second argument is the number of image template arguments for the ﬁlter. An optional third ar-
+gument is a dimensionality condition to restrict the dimensions that the ﬁlter can be instantiated.
+The dimensionality condition can be a number indicating the dimension allowed, a semicolon
+delimited CMake list of dimensions, or a string of the form n+, where n is a number, to indi-
+cate that instantiations are allowed for dimension n and above. The wrapping speciﬁcation for
+itk::ThresholdMaximumConnectedComponentsImageFilter is
+itk_wrap_class("itk::ThresholdMaximumConnectedComponentsImageFilter" POINTER)
+itk_wrap_image_filter("${WRAP_ITK_INT}" 1 2+)
+itk_end_wrap_class()
+If it is desirable or required to instantiate an image ﬁlter with different image types, the itk wrap -
+image ﬁlter combinations macro is applicable. This macro takes a variable number of param-
+eters, where each parameter is a list of the possible image pixel types for the corresponding ﬁlter
+template parameters. A condition to restrict dimensionality may again be optionally passed as the
+last argument. For example, wrapping for itk::VectorMagnitudeImageFilter is speciﬁed with
+itk_wrap_class("itk::VectorMagnitudeImageFilter" POINTER_WITH_SUPERCLASS)
+itk_wrap_image_filter_combinations("${WRAP_ITK_COV_VECTOR_REAL}" "${WRAP_ITK_SCALAR}")
+itk_end_wrap_class()
+
+=== page 250 ===
+9.5. Wrapping 225
+The ﬁnal template wrapping macro is itk wrap image ﬁlter types. This macro takes a variable
+number of arguments that should correspond to the image pixel types in the ﬁlter’s template param-
+eter list. Again, an optional dimensionality condition can be speciﬁed as the last argument. For
+example, wrapping for itk::RGBToLuminanceImageFilter is speciﬁed with
+itk_wrap_class("itk::RGBToLuminanceImageFilter" POINTER_WITH_SUPERCLASS)
+if(ITK_WRAP_rgb_unsigned_char AND ITK_WRAP_unsigned_char)
+itk_wrap_image_filter_types(RGBUC UC)
+endif(ITK_WRAP_rgb_unsigned_char AND ITK_WRAP_unsigned_char)
+if(ITK_WRAP_rgb_unsigned_short AND ITK_WRAP_unsigned_short)
+itk_wrap_image_filter_types(RGBUS US)
+endif(ITK_WRAP_rgb_unsigned_short AND ITK_WRAP_unsigned_short)
+if(ITK_WRAP_rgba_unsigned_char AND ITK_WRAP_unsigned_char)
+itk_wrap_image_filter_types(RGBAUC UC)
+endif(ITK_WRAP_rgba_unsigned_char AND ITK_WRAP_unsigned_char)
+if(ITK_WRAP_rgba_unsigned_short AND ITK_WRAP_unsigned_short)
+itk_wrap_image_filter_types(RGBAUS US)
+endif(ITK_WRAP_rgba_unsigned_short AND ITK_WRAP_unsigned_short)
+itk_end_wrap_class()
+In some cases, it necessary to specify the headers required to build wrapping sources for a class. To
+specify additional headers to included in the generated wrapping C++ source, use the itk wrap -
+include macro. This macro takes the name of the header to include, and it can be called multiple
+times.
+By default, the class wrapping macros include a header whose ﬁlename corresponds to the name of
+the class to be wrapped according to ITK naming conventions. To override the default behavior, set
+the CMake variable WRAPPER AUTO INCLUDE HEADERS to OFF before calling itk wrap class.
+For example,
+set(WRAPPER_AUTO_INCLUDE_HEADERS OFF)
+itk_wrap_include("itkTransformFileReader.h")
+itk_wrap_class("itk::TransformFileReaderTemplate" POINTER)
+foreach(t ${WRAP_ITK_REAL})
+itk_wrap_template("${ITKM_${t}}" "${ITKT_${t}}")
+endforeach()
+itk_end_wrap_class()
+There are a number of convenience CMake macros available to manipulate lists of template parame-
+ters. These macros take the variable name to populate with their output as the ﬁrst argument followed
+by input arguments. The itk wrap ﬁlter dims macro will process the dimensionality condition
+previously described for the ﬁlter template wrapping macros. DECREMENT, INCREMENT are
+macros that operate on dimensions. The INTERSECTION macro ﬁnds the intersection of two list
+arguments. Finally, the UNIQUE macro removes duplicates from the given list.
+
+=== page 251 ===
+226 Chapter 9. How To Create A Module
+Wrapping Tests
+Wrapped classes need to be accompanied with their own test ﬁles to ensure that the classes
+can be instantiated correctly. Similar to regular C++ tests, the tests for wrapped classes
+dwell in a CMakeLists.txt ﬁle inside the wrapping/test directory of the module of inter-
+est, e.g. Modules/<ModuleName>/<SubModuleName>/wrapping/test/CMakeLists.txt. The
+following is an example of how such ﬁle would look like for the wrapping corresponding to
+the itk::ExtrapolateImageFunction and itk::WindowedSincInterpolateImageFunction
+classes:
+itk_python_expression_add_test(NAME itkExtrapolateImageFunctionPythonTest
+EXPRESSION "instance = itk.ExtrapolateImageFunction.New()")
+itk_python_expression_add_test(NAME itkWindowedSincInterpolateImageFunctionPythonTest
+EXPRESSION "instance = itk.WindowedSincInterpolateImageFunction.New()")
+9.5.3 Debugging Strategies
+ITK wrappings allow users to make use of ITK classes in other languages for various purposes,
+such as relying on ITK Python wrappings to sidestep C++ compilation steps for rapid prototyping.
+However, this often introduces additional complexity in the process of identifying and localizing
+issues in C++ classes or even in the wrapping process itself. Fortunately, language-speciﬁc tools are
+available to assist in the debugging process. In this section we focus on strategies for investigating
+ITK Python code generated with SWIG.
+Swig Python Architecture
+ITK 5.x uses SWIG (Simpliﬁed Wrapper and Interface Generator) to distill ITK C++ classes into
+Python modules. This largely takes place in four distinct stages:
+• .wrap CMake ﬁles, included in the ITK source tree in the Wrapping folder for each module
+to deﬁne class template instantiations to be wrapped. These are discussed in Section 9.5.2.
+• SWIG .cpp source ﬁles generated at compile time at Wrapping/Modules under the ITK build
+tree. These C++ ﬁles explicitly implement the class and template instantiations deﬁned in the
+class .wrap ﬁles in the source tree. Debug symbols will be generated for these ﬁles.
+• SWIG compiled code. For Python wrappings these are generated as Python
+.pyd (Windows) or .so (Linux or macOS) binaries and Python .py modules at
+Wrapping/Generators/Python/itk in the ITK build tree.
+• Additional Python conﬁguration ﬁles are generated in the Wrapping/Generators/Python
+directory and its subdirectories. WrapITK.pth provides the path for a Python environment to
+
+=== page 252 ===
+9.5. Wrapping 227
+ﬁnd the ITK module, while init .py allows the module under development to be loaded
+correctly at runtime. <module name>Config.py deﬁnes module dependencies and class tem-
+plate deﬁnitions, while <module name> snake case.py maps C++-style ﬁlter pipeline ex-
+ecutions to Pythonic snake case functions.
+ITK Python pre-compiled wheels may be obtained from the PyPI package index and contain pre-
+compiled binaries without debugging symbols. To debug the native binaries a local build must be
+created as in Section 2.2 with a Debug or RelWithDebInfo CMake build conﬁguration as described
+below.
+python -m pip install itk
+Python Runtime Tracing
+ITK Python contains glue behavior to make ITK classes behave in a Pythonic manner, such as
+querying object attributes, joining class names to template instantiations, and more. Python-speciﬁc
+behavior in ITK Python may be investigated with the Python Debugger module, pdb.
+Tracing can be performed on a function call with pdb.run, or by editing ITK Python ﬁles to add
+a pdb.set trace() statement inline. In the following code snippet an image is loaded and the
+debugger is set up to trace through an image cast operation.
+(venv-itk) > python
+>>> import itk
+>>> import pdb
+>>> image = itk.imread(r'myimage.mha',pixel_type=itk.F)
+>>> pdb.runeval('itk.cast_image_filter(image,ttype=[type(image),itk.Image[itk.UC,2]])')
+> <string>(1)<module>()
+(Pdb)
+At this point the debugger can step into and through Python code for translating ITK type names
+and getting the correct template instantiations to run the cast operation. More information on Python
+debugger commands can be found at https://docs.python.org/3/library/pdb.html.
+While the Python debugger is useful, it does not allow us to examine implementation details of ITK
+classes in the native binary. A deeper investigation may be necessary for localizing errors in ITK
+classes.
+C++ Runtime Tracing
+As discussed in Section 9.5.3, SWIG wrapping generates C++ source ﬁles and manages the interface
+and ownership semantics between Python objects and C++ objects during ITK compilation. When
+
+=== page 253 ===
+228 Chapter 9. How To Create A Module
+binary debug symbols are available, a running Python process may be attached to step through ITK
+or ITK SWIG sources at runtime. Several steps are required to set up and execute debugging:
+1. The ITK build must be conﬁgured so that debug symbols are generated. Python wrapping
+must also be enabled. This is accomplished by setting the CMake variables
+CMAKE BUILD TYPE:STRING="RelWithDebInfo" and ITK WRAP PYTHON:BOOL="On".
+Note that the ”RelWithDebInfo” build type is strongly encouraged over a ”Debug” build as
+the former will build against a standard Python distribution. See Section 2.2 for a detailed
+explanation of how to build ITK locally with CMake.
+2. A Python virtual environment must be appropriately conﬁgured with WrapITK.pth so that the
+ITK debug build can be imported. See Section 3.7 for further explanation.
+3. The ITK modules to be debugged must be loaded in a new Python session initialized from the
+given virtual environment. Given that ITK Python uses lazy loading, it is pragmatic to use
+itk.force load() to ensure that all possible debug symbols are made available. The os
+module can be used to identify the PID of the given session.
+(venv-itk) > python
+>>> import itk
+>>> itk.force_load()
+>>> import os
+>>> os.getpid()
+99999
+4. The Python session may be attached to a debugger using the returned PID.
+• On a Windows operating system, Microsoft Visual Studio 2019 or a similar platform can
+be used for attaching to a running process for debugging. Select ”Attach To Process”
+from the Debug menu, choose ”Native” code, and then search for the process PID. If
+debug symbols were generated correctly then ITK modules will appear under the list of
+loaded modules.
+In Visual Studio, debugging can be enabled right from the start if the Python script is
+loaded into Visual Studio as part of a ”Python Project”. Mixed mode debugging needs to
+be enabled, as per Visual Studio documentation1. Starting a project like this is an order
+of magnitude slower, as many debug symbols need to be loaded and examined.
+• On a Linux operating system the GNU Project Debugger gdb can be used for attaching to
+a running Python process, reading symbol ﬁles, and setting breakpoints. The following
+example attaches to a running process and sets a breakpoint inside an itk.Image Python
+object. It may be necessary to elevate user permissions to allow gdb to attach to the
+running process.
+1https://docs.microsoft.com/en-us/visualstudio/python/debugging-mixed-mode-c-cpp-python-in-visual-studio
+
+=== page 254 ===
+9.5. Wrapping 229
+(venv-itk) > gdb
+(gdb) > attach 99999
+Reading symbols from
+/path/to/ITK-build/Wrapping/Generators/Python/itk/_ITKPyBasePython.so...
+Reading symbols from
+/path/to/ITK-build/Wrapping/Generators/Python/itk/_ITKCommonPython.so...
+(gdb) > break /path/to/ITK-build/Wrapping/Modules/ITKCommon/itkImagePython.cpp:<ln>
+Breakpoint 1 at ...:
+file /path/to/ITK-build/Wrapping/Modules/ITKCommon/itkImagePython.cpp, line <ln>.
+(gdb) > break /path/to/ITK-source/Core/Common/include/itkImage.hxx:<ln>
+Breakpoint 2 at ...:
+/path/to/ITK-source/Modules/Core/Common/include/itkImage.hxx:<ln>
+(gdb) > c
+... continue in Python session until breakpoint is hit ...
+• On a macOS operating system the LLDB debugger can be used for attaching to a Python
+process in much the same way as GDB on Linux, with a few extra security requirements
+and slightly different command syntax. The following example attaches to a running
+process and sets a breakpoint inside an itk.Image Python object.
+(venv-itk) > lldb
+(lldb) process attach -- pid 99999
+Process 99999 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGSTOP
+frame #0: 0x00007fff203ec656 libsystem_kernel.dylib/grave.ts1__select + 10
+libsystem_kernel.dylib/grave.ts1__select:
+-> 0x7fff203ec656 <+10>: jae 0x7fff203ec660 ; <+20>
+0x7fff203ec658 <+12>: movq %rax, %rdi
+0x7fff203ec65b <+15>: jmp 0x7fff203e56bd ; cerror
+0x7fff203ec660 <+20>: retq
+Target 0: (Python) stopped.
+Executable module set to
+"/Library/Frameworks/Python.framework/Versions/3.9/
+Resources/Python.app/Contents/MacOS/Python".
+Architecture set to: x86_64h-apple-macosx-.
+(lldb) breakpoint set
+-f /path/to/ITK/Modules/Core/Common/include/itkImage.hxx
+--line <ln>
+Breakpoint 1: 172 locations.
+(lldb) continue
+... continue in Python session until breakpoint is hit ...
+LLDB command syntax is documented athttps://lldb.llvm.org/index.html.
+Developers may ﬁnd it necessary to examine the follow security concepts and require-
+ments in order to permit lldb to attach to Python:
+– The Python process must be authorized for debugging. MacOS relies on the process
+of ”hardened” runtimes to mitigate security concerns, which reduces the ability of
+
+=== page 255 ===
+230 Chapter 9. How To Create A Module
+debuggers such as lldb and other processes to attach to and intercept the functions
+of other programs. Python distributions are intentionally ”hardened” in this way,
+but additional settings can be enabled to allow just-in-time debugging.
+– It may be necessary to enter developer mode to allow Python debugging. This is
+accomplished with the following command in the developer console:
+DevToolsSecurity -enable
+– It may be necessary to add entitlements to the Python executable so that lldb can
+attach to the hardened process. This may be accomplished by updating a .plist
+entitlements ﬁle and setting the executable entitlements.
+codesign -d --entitlements :-
+"/path/to/python" >> "/tmp/path/to/python_entitlements.plist"
+/usr/libexec/PlistBuddy -c
+"Add :com.apple.security.get-task-allow bool true"
+"/tmp/path/to/python_entitlements.plist"
+/usr/libexec/PlistBuddy -c
+"Add :com.apple.security.cs.allow-jit bool true"
+"/tmp/path/to/python_entitlements.plist"
+codesign --force --options runtime --sign -
+--entitlements "/tmp/path/to/python_entitlements.plist"
+"/path/to/python"
+– If attaching to the process continues to fail, log ﬁles can be dumped with log
+collect and opened in the Console application. lldb error messages will be listed
+as debugserver entries.
+With these steps completed the respective debugger can be used to set breakpoints and step through
+C++ source code for a respective ITK Python execution.
+The debugger can also be used for examining runtime failures and crashes either at the time the error
+occurs or posthumously with a dump ﬁle.
+• On Windows, Microsoft Visual Studio will catch process aborts to allow the attached process
+to be examined before exit. Stacks, threads, and variables are made available to the user for
+backtracing via the Debug toolbar menu. Dump ﬁles in the minidump format may also be
+manually saved and reloaded later for investigation2.
+• On Linux, gdb will catch process aborts at runtime to allow a developer to examine the pro-
+gram state before it exits. If allowed, core dumps can also be generated on program failures to
+allow posthumous debugging. The following sample conﬁgures a Linux system to remove the
+default limit of 0 for allowable coredump size and to write out coredump ﬁles to the /tmp/
+directory.
+2https://docs.microsoft.com/en-us/visualstudio/debugger/using-dump-files?view=vs-2022
+
+=== page 256 ===
+9.6. Third-Party Dependencies 231
+> ulimit -c unlimited
+> sudo bash -c 'echo "/tmp/coredump-%e.%p" > /proc/sys/kernel/core_pattern'
+More information is available in Python documentation3.
+• On MacOS, lldb will catch process aborts at runtime and may also be used to examine core
+dumps. The following sample conﬁgures a MacOS system to write out core dump ﬁles to the
+/cores/ directory and then runs lldb to inspect a core dump.
+(venv-itk) > ulimit -c unlimited
+... Run process and generate a core dump ...
+(venv-itk) > lldb
+(lldb) target create "python3" --core "/cores/core.1007"
+Core file '/cores/core.1007' (x86_64) was loaded.
+9.6 Third-Party Dependencies
+When an ITK module depends on another ITK module, it simply lists its dependencies as described
+in Section 9.1. A module can also depend on non-ITK third-party libraries. This third-party library
+can be encapsulated in an ITK module – see examples in the ITK/Modules/ThirdParty directory.
+Or, the dependency can be built or installed on the system and found with CMake. This section
+describes how to add the CMake conﬁguration to a module for it to ﬁnd and use a third-party library
+dependency.
+9.6.1 itk-module-init.cmake
+The itk-module-init.cmake ﬁle, if present, is found in the top level directory of the module next
+to the itk-module.cmake ﬁle. This ﬁle informs CMake of the build conﬁguration and location of
+the third-party dependency. To inform CMake about the OpenCV library, use the find package
+command,
+find_package(OpenCV REQUIRED)
+9.6.2 CMakeList.txt
+A few additions are required to the top level CMakeLists.txt of the module.
+3https://pythondev.readthedocs.io/debug_tools.html#create-a-core-dump-file
+
+=== page 257 ===
+232 Chapter 9. How To Create A Module
+First, the itk-module-init.cmake ﬁle should be explicitly included when building the module
+externally against an existing ITK build tree.
+if(NOT ITK_SOURCE_DIR)
+include(itk-module-init.cmake)
+endif()
+project(ITKVideoBridgeOpenCV)
+Optionally, the dependency libraries are added to the <module-name> LIBRARIES variable. Alter-
+natively, if the module creates a library, publically link to the dependency libraries. Our ITKVideo-
+BridgeOpenCV module example creates its own library, named ITKVideoBridgeOpenCV, and pub-
+lically links to the OpenCV libraries.
+CMakeLists.txt:
+set(ITKVideoBridgeOpenCV_LIBRARIES ITKVideoBridgeOpenCV)
+src/CMakeLists.txt:
+target_link_libraries(ITKVideoBridgeOpenCV LINK_PUBLIC ${OpenCV_LIBS})
+Next, CMake export code is created. This code is loaded by CMake when another project uses this
+module. The export code stores where the dependency was located when the module was built, and
+how CMake should ﬁnd it. Two versions are required for the build tree and for the install tree.
+# When this module is loaded by an app, load OpenCV too.
+set(ITKVideoBridgeOpenCV_EXPORT_CODE_INSTALL "
+set(OpenCV_DIR \"${OpenCV_DIR}\")
+find_package(OpenCV REQUIRED)
+")
+set(ITKVideoBridgeOpenCV_EXPORT_CODE_BUILD "
+if(NOT ITK_BINARY_DIR)
+set(OpenCV_DIR \"${OpenCV_DIR}\")
+find_package(OpenCV REQUIRED)
+endif()
+")
+Finally, set the <module-name> SYSTEM INCLUDE DIRS and <module-name> SYSTEM -
+LIBRARY DIRS, if required, to append compilation header directories and library linking directories
+for this module.
+set(ITKVideoBridgeOpenCV_SYSTEM_INCLUDE_DIRS ${OpenCV_INCLUDE_DIRS})
+set(ITKVideoBridgeOpenCV_SYSTEM_LIBRARY_DIRS ${OpenCV_LIB_DIR})
+
+=== page 258 ===
+9.7. Contributing with a Remote Module 233
+9.7 Contributing with a Remote Module
+For most ITK community members, the modularization of the toolkit is relatively transparent. The
+default conﬁguration includes all the (default) modules into the ITK library, which is used to build
+their own ITK applications.
+For ITK developers and code contributors, the modular structure imposes rules for organizing the
+source code, building the library and contributing to the ITK source code repository.
+A Module may be developed outside the main ITK repository, but it may be made available in the
+ITK repository as a Remote Module. The Remote Module infrastructure enables fast dissemina-
+tion of research code through ITK without increasing the size of the main repository. The Insight
+Journal (https://www.insight-journal.org/) adds support for ITK module submissions with
+automatic dashboard testing (see Section 10.2 on page 236 for further details).
+The source code of a Remote Module can be downloaded by CMake (with a CMake variable switch)
+at ITK CMake conﬁguration time, making it a convenient way to distribute modular source code.
+9.7.1 Policy for Adding and Removing Remote Modules
+A module can be added to the list of remotes if it satisﬁes the following criteria:
+• There is a peer-reviewed article in an online, open access journal (such as the Insight Journal)
+describing the theory behind and usage of the module.
+• There is a nightly build against ITK master on the CDash dashboard that builds and passes
+tests successfully.
+• A name and contact email exists for the dashboard build. The maintainer of the dashboard
+build does not necessarily need to be the original author of the Insight Journal article.
+• The license should be compatible with the rest of the toolkit. That is it should be an Open
+Source Initiative-approved license4 without copyleft or non-commercial restrictions. Ideally,
+it should be an Apache 2.0 license assigned to NumFOCUS as found in the rest of the toolkit.
+Note that the module should contain neither patented code, nor algorithms, nor methods.
+At the beginning of the release candidate phase of a release, maintainers of failing module dash-
+board builds will be contacted. If a module’s dashboard submission is still failing at the last release
+candidate tagging, it will be removed before the ﬁnal release.
+Module names must be unique.
+At no time in the future should a module in the main repository depend on a Remote Module.
+4https://opensource.org/licenses
+
+=== page 259 ===
+234 Chapter 9. How To Create A Module
+9.7.2 Procedure for Adding a Remote Module
+The repository
+https://github.com/InsightSoftwareConsortium/ITKModuleTemplate
+provides a useful template to be used as a starting point for a new ITK module.
+The procedure to publish a new module in ITK is summarized as follows:
+1. Publish an open access article describing the module in an online, open access journal like
+The Insight Journal.
+2. Push a topic to the ITK GitHub repository (see Section 10.1 on page 235 that adds a ﬁle named
+Modules/Remote/<module name>.remote.cmake. This ﬁle must have the following:
+(a) Dashboard maintainer name and email in the comments.
+(b) A call to the itk fetch module CMake function (documented in
+CMake/ITKModuleRemote.cmake) whose arguments are:
+i. The name of the remote module. Note that in each <remote module
+name>.remote.cmake, the ﬁrst argument of the function itk fetch module()
+is the name of the remote module, and it has to be consistent with the module name
+deﬁned in the corresponding <remote module name>.remote.cmake. To better
+distinguish the remote modules from the internal ITK modules, the names of the
+remote modules should NOT contain the “ITK” string preﬁx.
+ii. A short description of the module with the handle to the open access article.
+iii. URLs describing the location and version of the code to download. The version
+should be a speciﬁc hash.
+After the Remote Module has experienced sufﬁcient testing, and community members express broad
+interest in the contribution, the submitter can then move the contribution into the ITK repository via
+GitHub code review.
+It is possible but not recommended to directly push a module to GitHub for review without submit-
+ting to Insight Journal ﬁrst.

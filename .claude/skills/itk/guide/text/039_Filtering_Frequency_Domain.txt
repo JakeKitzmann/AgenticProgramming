@@ -1,0 +1,213 @@
+
+=== page 612 ===
+2.10. Frequency Domain 169
+Finally the values are stored in a SizeType and passed to the resampling ﬁlter. Note that this
+process requires a casting since the computations are performed in double, while the elements of
+the SizeType are integers.
+InputImageType::SizeType size;
+size[0] = static_cast<SizeValueType>(dx);
+size[1] = static_cast<SizeValueType>(dy);
+size[2] = static_cast<SizeValueType>(dz);
+resampler->SetSize(size);
+Our last action is to take the input for the resampling image ﬁlter from the output of the cascade of
+smoothing ﬁlters, and then to trigger the execution of the pipeline by invoking the Update() method
+on the resampling ﬁlter.
+resampler->SetInput(smootherY->GetOutput());
+resampler->Update();
+At this point we should take a moment in silence to reﬂect on the circumstances that have led us to
+accept this cover-up for the improper acquisition of medical data.
+2.10 Frequency Domain
+2.10.1 Computing a Fast Fourier Transform (FFT)
+The source code for this section can be found in the ﬁle
+FFTImageFilter.cxx.
+In this section we assume that you are familiar with Spectral Analysis, in particular with the concepts
+of the Fourier Transform and the numerical implementation of the Fast Fourier transform. If you are
+not familiar with these concepts you may want to consult ﬁrst any of the many available introductory
+books to spectral analysis [8, 9].
+This example illustrates how to use the Fast Fourier Transform ﬁlter (FFT) for processing an
+image in the spectral domain. Given that FFT computation can be CPU intensive, there are
+multiple hardware speciﬁc implementations of FFT. It is convenient in many cases to dele-
+gate the actual computation of the transform to local available libraries. Particular examples
+of those libraries are fftw7 and the VXL implementation of FFT. For this reason ITK pro-
+vides a base abstract class that factorizes the interface to multiple speciﬁc implementations of
+7https://www.fftw.org
+
+=== page 613 ===
+170 Chapter 2. Filtering
+FFT. This base class is the itk::ForwardFFTImageFilter, and two of its derived classes are
+itk::VnlForwardFFTImageFilter and itk::FFTWRealToComplexConjugateImageFilter.
+A typical application that uses FFT will need to include the following header ﬁles.
+#include "itkImage.h"
+#include "itkVnlForwardFFTImageFilter.h"
+#include "itkComplexToRealImageFilter.h"
+#include "itkComplexToImaginaryImageFilter.h"
+The ﬁrst decision to make is related to the pixel type and dimension of the images on which we want
+to compute the Fourier transform.
+using PixelType = float;
+constexpr unsigned int Dimension = 2;
+using ImageType = itk::Image<PixelType, Dimension>;
+We use the same image type in order to instantiate the FFT ﬁlter, in this case the
+itk::VnlForwardFFTImageFilter. Once the ﬁlter type is instantiated, we can use it for creat-
+ing one object by invoking the New() method and assigning the result to a SmartPointer.
+using FFTFilterType = itk::VnlForwardFFTImageFilter<ImageType>;
+auto fftFilter = FFTFilterType::New();
+The input to this ﬁlter can be taken from a reader, for example.
+using ReaderType = itk::ImageFileReader<ImageType>;
+auto reader = ReaderType::New();
+reader->SetFileName(argv[1]);
+fftFilter->SetInput(reader->GetOutput());
+The execution of the ﬁlter can be triggered by invoking the Update() method. Since this invocation
+can eventually throw an exception, the call must be placed inside a try/catch block.
+try
+{
+fftFilter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Error: " << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+
+=== page 614 ===
+2.10. Frequency Domain 171
+In general the output of the FFT ﬁlter will be a complex image. We can proceed to save this image
+in a ﬁle for further analysis. This can be done by simply instantiating an itk::ImageFileWriter
+using the trait of the output image from the FFT ﬁlter. We construct one instance of the writer and
+pass the output of the FFT ﬁlter as the input of the writer.
+using ComplexImageType = FFTFilterType::OutputImageType;
+using ComplexWriterType = itk::ImageFileWriter<ComplexImageType>;
+auto complexWriter = ComplexWriterType::New();
+complexWriter->SetFileName(argv[4]);
+complexWriter->SetInput(fftFilter->GetOutput());
+Finally we invoke the Update() method placed inside a try/catch block.
+try
+{
+complexWriter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Error: " << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}
+In addition to saving the complex image into a ﬁle, we could also extract its real and imaginary
+parts for further analysis. This can be done with the itk::ComplexToRealImageFilter and the
+itk::ComplexToImaginaryImageFilter.
+We instantiate ﬁrst the ImageFilter that will help us to extract the real part from the complex image.
+The ComplexToRealImageFilter takes as its ﬁrst template parameter the type of the complex
+image and as its second template parameter it takes the type of the output image pixel. We create
+one instance of this ﬁlter and connect as its input the output of the FFT ﬁlter.
+using RealFilterType =
+itk::ComplexToRealImageFilter<ComplexImageType, ImageType>;
+auto realFilter = RealFilterType::New();
+realFilter->SetInput(fftFilter->GetOutput());
+Since the range of intensities in the Fourier domain can be quite concentrated, it is con-
+venient to rescale the image in order to visualize it. For this purpose we instantiate a
+itk::RescaleIntensityImageFilter that will rescale the intensities of the real image into a
+range suitable for writing in a ﬁle. We also set the minimum and maximum values of the output to
+the range of the pixel type used for writing.
+
+=== page 615 ===
+172 Chapter 2. Filtering
+using RescaleFilterType =
+itk::RescaleIntensityImageFilter<ImageType, WriteImageType>;
+auto intensityRescaler = RescaleFilterType::New();
+intensityRescaler->SetInput(realFilter->GetOutput());
+intensityRescaler->SetOutputMinimum(0);
+intensityRescaler->SetOutputMaximum(255);
+We can now instantiate the ImageFilter that will help us to extract the imaginary part from the
+complex image. The ﬁlter that we use here is the itk::ComplexToImaginaryImageFilter. It
+takes as ﬁrst template parameter the type of the complex image and as second template parameter it
+takes the type of the output image pixel. An instance of the ﬁlter is created, and its input is connected
+to the output of the FFT ﬁlter.
+using ComplexImageType = FFTFilterType::OutputImageType;
+using ImaginaryFilterType =
+itk::ComplexToImaginaryImageFilter<ComplexImageType, ImageType>;
+auto imaginaryFilter = ImaginaryFilterType::New();
+imaginaryFilter->SetInput(fftFilter->GetOutput());
+The Imaginary image can then be rescaled and saved into a ﬁle, just as we did with the Real part.
+For the sake of illustrating the use of a itk::ImageFileReader on Complex images, here we
+instantiate a reader that will load the Complex image that we just saved. Note that nothing special
+is required in this case. The instantiation is done just the same as for any other type of image, which
+once again illustrates the power of Generic Programming.
+using ComplexReaderType = itk::ImageFileReader<ComplexImageType>;
+auto complexReader = ComplexReaderType::New();
+complexReader->SetFileName(argv[4]);
+complexReader->Update();
+2.10.2 Filtering on the Frequency Domain
+The source code for this section can be found in the ﬁle
+FFTImageFilterFourierDomainFiltering.cxx.
+One of the most common image processing operations performed in the Fourier Domain is the
+masking of the spectrum in order to eliminate a range of spatial frequencies from the input image.
+
+=== page 616 ===
+2.10. Frequency Domain 173
+This operation is typically performed by taking the input image, computing its Fourier transform
+using a FFT ﬁlter, masking the resulting image in the Fourier domain with a mask, and ﬁnally
+taking the result of the masking and computing its inverse Fourier transform.
+This typical process is illustrated in the example below.
+We start by including the headers of the FFT ﬁlters and the Mask image ﬁlter. Note that we use two
+different types of FFT ﬁlters here. The ﬁrst one expects as input an image of real pixel type (real
+in the sense of complex numbers) and produces as output a complex image. The second FFT ﬁlter
+expects as in put a complex image and produces a real image as output.
+#include "itkVnlForwardFFTImageFilter.h"
+#include "itkVnlInverseFFTImageFilter.h"
+#include "itkMaskImageFilter.h"
+The ﬁrst decision to make is related to the pixel type and dimension of the images on which we want
+to compute the Fourier transform.
+using InputPixelType = float;
+constexpr unsigned int Dimension = 2;
+using InputImageType = itk::Image<InputPixelType, Dimension>;
+Then we select the pixel type to use for the mask image and instantiate the image type of the mask.
+using MaskPixelType = unsigned char;
+using MaskImageType = itk::Image<MaskPixelType, Dimension>;
+Both the input image and the mask image can be read from ﬁles or could be obtained as the output
+of a preprocessing pipeline. We omit here the details of reading the image since the process is quite
+standard.
+Now the itk::VnlForwardFFTImageFilter can be instantiated. Like most ITK ﬁlters, the FFT
+ﬁlter is instantiated using the full image type. By not setting the output image type, we decide to use
+the default one provided by the ﬁlter. Using this type we construct one instance of the ﬁlter.
+using FFTFilterType = itk::VnlForwardFFTImageFilter<InputImageType>;
+auto fftFilter = FFTFilterType::New();
+fftFilter->SetInput(inputReader->GetOutput());
+Since our purpose is to perform ﬁltering in the frequency domain by altering the weights of the
+image spectrum, we need a ﬁlter that will mask the Fourier transform of the input image with a
+binary image. Note that the type of the spectral image is taken here from the traits of the FFT ﬁlter.
+
+=== page 617 ===
+174 Chapter 2. Filtering
+using SpectralImageType = FFTFilterType::OutputImageType;
+using MaskFilterType =
+itk::MaskImageFilter<SpectralImageType, MaskImageType, SpectralImageType>;
+auto maskFilter = MaskFilterType::New();
+We connect the inputs to the mask ﬁlter by taking the outputs from the ﬁrst FFT ﬁlter and from the
+reader of the Mask image.
+maskFilter->SetInput1(fftFilter->GetOutput());
+maskFilter->SetInput2(maskReader->GetOutput());
+For the purpose of verifying the aspect of the spectrum after being ﬁltered with the mask, we can
+write out the output of the Mask ﬁlter to a ﬁle.
+using SpectralWriterType = itk::ImageFileWriter<SpectralImageType>;
+auto spectralWriter = SpectralWriterType::New();
+spectralWriter->SetFileName("filteredSpectrum.mhd");
+spectralWriter->SetInput(maskFilter->GetOutput());
+spectralWriter->Update();
+The output of the mask ﬁlter will contain the ﬁltered spectrum of the input image. We must then
+apply an inverse Fourier transform on it in order to obtain the ﬁltered version of the input image.
+For that purpose we create another instance of the FFT ﬁlter.
+using IFFTFilterType = itk::VnlInverseFFTImageFilter<SpectralImageType>;
+auto fftInverseFilter = IFFTFilterType::New();
+fftInverseFilter->SetInput(maskFilter->GetOutput());
+The execution of the pipeline can be triggered by invoking the Update() method in this last ﬁlter.
+Since this invocation can eventually throw an exception, the call must be placed inside a try/catch
+block.
+try
+{
+fftInverseFilter->Update();
+}
+catch (const itk::ExceptionObject & excp)
+{
+std::cerr << "Error: " << std::endl;
+std::cerr << excp << std::endl;
+return EXIT_FAILURE;
+}

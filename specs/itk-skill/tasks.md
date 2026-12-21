@@ -1,0 +1,62 @@
+---
+spec: itk-skill
+phase: implementation
+status: approved
+approved: 2026-12-21
+design_approved: 2026-12-21
+---
+
+# Implementation tasks — ITK skill
+
+**Constraints from the user (2026-12-21):** no ITK build on this machine, and no project test runs. "Just write the skill." Verification is therefore **static only**: `bash -n`, `python -m py_compile`, line counts, and review against the design. Anything that needs running ITK, Pixi environments or cookiecutter is **DEFERRED** to the first real use in another repo.
+
+Skill root: `.claude/skills/itk/` (below, `itk/`).
+
+- [x] **T1** Bundle the guide: text sections → `itk/guide/text/`, text-only `INDEX.md`, `itk_6_migration_guide.md` at `v6.0rc01`. Covers R8.1, R8.2. Verified: no PDFs, 1.9 MB, 66/66 INDEX links resolve.
+- [x] **T2** `scripts/guide-search.sh`. Covers R1.3, R8.2, R8.3. Verified: "composite filter" → §012 first; "EuclideanDistancePointMetric" → §057 Point Set Registration; an unknown term exits 1; no args exits 2.
+- [x] **T3** Templates: `pixi.toml`, `SuperBuild/CMakeLists.txt`, `SuperBuild/VerifyPin.cmake`, `gitignore`, `script.md`. Covers R6.3, R7.1, R7.3, R7.6, R7.8. Verified before the "stop testing" instruction: `pixi task list` lists all 8 tasks; `$HOME`/`$PIXI_PROJECT_ROOT` expand in `[activation.env]` (design risk retired); a configure-only SuperBuild run writes `ITK_WRAP_IMAGE_DIMS "2;3"`, `Module_RANSAC`, `ITK_WRAP_double` and the ccache launchers into the ITK initial cache; `VerifyPin.cmake` rejects a mismatched SHA. Its success path wasn't confirmed (the scratch clone was at the wrong commit), so that's DEFERRED.
+- [x] **T4** `scripts/init-project.sh`. Covers R7.1. Verify: `bash -n`; review.
+- [x] **T5** `scripts/new-module.sh` + `templates/module/` (composite `.h`/`.hxx`/test skeletons; ITKModuleTemplate pinned at `c1e0bbd`). Covers R3.2, R3.1, R3.6. Verify: `bash -n`; review. Running it is DEFERRED.
+- [x] **T6** `scripts/build-modules.sh`, `scripts/itk-link.sh`, `scripts/run-tests.sh`. Covers R4.2, R4.3, R7.10. Verify: `bash -n`; review.
+- [x] **T7** `scripts/itk-doctor.sh`. Covers R1.10, R7.5, R7.7, R7.10. Verify: `bash -n`; review.
+- [x] **T8** `scripts/freeze-requirements.py`. Covers R7.4, R7.5, R7.9. Verify: `py_compile`; review.
+- [x] **T9** `scripts/itk-search.py`. Covers R1.3. Verify: `py_compile`; review.
+- [x] **T10** Reference docs (`library-tiers`, `spec-addendum`, `composite-filter`, `superbuild`, `pixi-project`, `python-scripts`). Covers R1.2–R1.11, R2.2, R2.3, R3.x, R4.x, R5.x, R6.x, R7.x. Verify: review against the traceability table.
+- [x] **T11** `SKILL.md`. Covers R1.1, R1.2, R1.6, R1.9, R1.10, R2.1, NFR3. Verify: ≤150 lines; frontmatter parses.
+- [x] **T12** Install: `~/.claude/skills/itk` → `<repo>/.claude/skills/itk` (and `spec` and `/smell` re-pointed after the move). Covers NFR1. Verified with `ls -la`.
+- [x] **T14** Merge the SDD lifecycle into the ITK skill: `reference/sdd.md`, `templates/spec/*` (ITK sections built in), `scripts/spec-status.sh`, SKILL.md lifecycle section; remove `.claude/skills/spec` and its `~/.claude` link; update `agentic.md`. Covers R2.1, NFR1. Verified: SKILL.md 90 lines; no stale `/spec` or `spec-addendum` references; `bash -n spec-status.sh`.
+- [ ] **T13** DEFERRED to the first real use: SuperBuild, end-to-end example project, running the scripts, behavioral checks in a fresh session.
+
+## Verification report
+Static verification only (user instruction). **Ran** = executed here; **Static** = `bash -n` / `py_compile` / review; **DEFERRED** = needs a real project with a SuperBuild.
+
+| Requirement | How verified | Result |
+|---|---|---|
+| R1.1 | `SKILL.md` description lists the trigger terms; frontmatter parses (`name`, `description`) | Static ✔ · behavioral trigger DEFERRED |
+| R1.2–R1.8 | `SKILL.md` rule 2 + `library-tiers.md` (order, search procedure, tier-2 table, qualification rule, approval questions A/B) | Static ✔ · behavioral (ICP, MONAI) DEFERRED |
+| R1.3 | `guide-search.sh` | Ran ✔ (§012, §057; exit 1/2 paths) · `itk-search.py` DEFERRED |
+| R1.9–R1.11 | `SKILL.md` rule 7, `library-tiers.md`, `python-scripts.md` conversions; `Doctor` stray-ITK check | Static ✔ |
+| R2.1–R2.3 | `SKILL.md` lifecycle + `reference/sdd.md` + `templates/spec/*` | Static ✔ |
+| R3.1–R3.6 | `composite-filter.md`, `templates/module/*`, `new-module.sh` patches | Static ✔ · compile DEFERRED |
+| R4.1–R4.4 | `composite-filter.md` (wrap, pytest), `build-modules.sh` (ITK_DIR, warning scan), `itk-link.sh` | Static ✔ · build/import DEFERRED |
+| R5.1–R5.2 | `python-scripts.md`, `SKILL.md` rule 6 | Static ✔ |
+| R6.1–R6.7 | `python-scripts.md` procedure + `templates/script.md` | Static ✔ |
+| R7.1–R7.3 | `init-project.sh`, `templates/pixi.toml` | Ran ✔ `pixi task list` (8 tasks), `[activation.env]` expansion · `init-project.sh` itself Static |
+| R7.4–R7.5, R7.9 | `freeze-requirements.py` (`--check`), `Doctor` | Static ✔ · run DEFERRED |
+| R7.6, R7.8 | `templates/SuperBuild/*` | Ran ✔ configure-only (cache args incl. `2;3`, remote modules, ccache); `VerifyPin` rejects a wrong SHA · success path + build DEFERRED |
+| R7.7, R7.10 | `_common.sh::need_itk`, `itk-doctor.sh` (pin, tag, v6.0.0 notice) | Static ✔ |
+| R8.1–R8.3 | `guide/` | Ran ✔ no PDFs, 1.9 MB, 66/66 links; migration guide bundled |
+| NFR1 | `~/.claude/skills/itk` → `<repo>/.claude/skills/itk` | Ran ✔ |
+| NFR2 | `osx-arm64` + `linux-64`; scripts avoid bash-4 features | Static ✔ · Linux untested |
+| NFR3 | `SKILL.md` 90 lines; detail in `reference/` | Ran ✔ |
+| NFR4, NFR5 | Pixi-only tools (incl. `git`); `SKILL.md` rule 10 + `superbuild.md`; `Build` never triggers `SuperBuild` | Static ✔ |
+
+**Known gaps:** nothing here has been exercised against a real ITK build. The first real use should run, in order: `init-project.sh`, `pixi run SuperBuild`, `new-module.sh`, `Build`/`Test`/`TestPython`, a script plus its `.md`, `Freeze`, `Doctor`. That run will confirm the design's open risks: `Module_ITKTestKernel` with `BUILD_TESTING=OFF`, external-module wrapping registering in `itk.Configuration`, and ccache hit rates.
+
+## Changelog
+- 2026-12-21 Initial plan. ITK builds are out of bounds on this machine (user instruction), so the build-dependent verification is deferred.
+- 2026-12-21 Skill location changed to this repo's `.claude/skills/itk/` (NFR1).
+- 2026-12-21 Switched to static-only verification (user: "just write the skill"). T1–T3 and T12 done. Design note: Pixi's task shell has no `for` loops, so the C++ test loop moved into `scripts/run-tests.sh`.
+- 2026-12-21 T4–T11 done (static verification). Verification report filled in.
+- 2026-12-21 The user accepted the implementation and asked to merge SDD into the skill; T14 done.
+- 2026-12-21 Approved (final gate).

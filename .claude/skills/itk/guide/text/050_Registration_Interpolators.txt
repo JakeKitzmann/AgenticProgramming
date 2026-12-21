@@ -1,0 +1,170 @@
+
+=== page 719 ===
+276 Chapter 3. Registration
+X X
+Y
+Transform T(x)Y
+Moving Image
+Walk
+Iterator
+Moving Image Fixed ImageFixed Image
+Transform T(x)
+Figure 3.40: The moving image is mapped into the ﬁxed image space under some spatial transformation. An
+iterator walks through the ﬁxed image and its coordinates are mapped onto the moving image.
+3.10 Interpolators
+In the registration process, the metric typi-
+Figure 3.41: Grid positions of the ﬁxed image
+map to non-grid positions of the moving image.
+cally compares intensity values in the ﬁxed
+image against the corresponding values in the
+transformed moving image. When a point is
+mapped from one space to another by a trans-
+form, it will in general be mapped to a non-grid
+position. Therefore, interpolation is required to
+evaluate the image intensity at the mapped po-
+sition.
+Figure 3.40 (left) illustrates the mapping of
+the ﬁxed image space onto the moving image
+space. The transform maps points from the
+ﬁxed image coordinate system onto the mov-
+ing image coordinate system. The ﬁgure high-
+lights the region of overlap between the two
+images after the mapping. The right side illus-
+trates how an iterator is used to walk through a
+region of the ﬁxed image. Each one of the iter-
+ator positions is mapped by the transform onto
+the moving image space in order to ﬁnd the homologous pixel.
+Figure 3.41 presents a detailed view of the mapping from the ﬁxed image to the moving image.
+In general, the grid positions of the ﬁxed image will not be mapped onto grid positions of the
+moving image. Interpolation is needed for estimating the intensity of the moving image at these
+non-grid positions. The service is provided in ITK by interpolator classes that can be plugged into
+the registration method.
+The following interpolators are available:
+
+=== page 720 ===
+3.10. Interpolators 277
+• itk::NearestNeighborInterpolateImageFunction
+• itk::LinearInterpolateImageFunction
+• itk::BSplineInterpolateImageFunction
+• itk::WindowedSincInterpolateImageFunction
+In the context of registration, the interpolation method affects the smoothness of the optimization
+search space and the overall computation time. On the other hand, interpolations are executed
+thousands of times in a single optimization cycle. Hence, the user has to balance the simplicity of
+computation with the smoothness of the optimization when selecting the interpolation scheme.
+The basic input to an itk::InterpolateImageFunction is the image to be interpolated. Once
+an image has been deﬁned using SetInputImage(), a user can interpolate either at a point using
+Evaluate() or an index using EvaluateAtContinuousIndex().
+Interpolators provide the method IsInsideBuffer() that tests whether a particular image index or
+a physical point falls inside the spatial domain for which image pixels exist.
+3.10.1 Nearest Neighbor Interpolation
+The itk::NearestNeighborInterpolateImageFunction simply uses the intensity of the nearest
+grid position. That is, it assumes that the image intensity is piecewise constant with jumps mid-way
+between grid positions. This interpolation scheme is cheap as it does not require any ﬂoating point
+computations.
+3.10.2 Linear Interpolation
+The itk::LinearInterpolateImageFunction assumes that intensity varies linearly between
+grid positions. Unlike nearest neighbor interpolation, the interpolated intensity is spatially con-
+tinuous. However, the intensity gradient will be discontinuous at grid positions.
+3.10.3 B-Spline Interpolation
+The itk::BSplineInterpolateImageFunction represents the image intensity using B-spline
+basis functions. When an input image is ﬁrst connected to the interpolator, B-spline coefﬁcients
+are computed using recursive ﬁltering (assuming mirror boundary conditions). Intensity at a non-
+grid position is computed by multiplying the B-spline coefﬁcients with shifted B-spline kernels
+within a small support region of the requested position. Figure 3.42 illustrates on the left how the
+deformation values on the BSpline grid nodes are used for computing interpolated deformations in
+the rest of space. Note for example that when a cubic BSpline is used, the grid must have one extra
+node in one side of the image and two extra nodes on the other side, this along every dimension.
+
+=== page 721 ===
+278 Chapter 3. Registration
+Figure 3.42: The left side illustrates the BSpline grid and the deformations that are known on those nodes.
+The right side illustrates the region where interpolation is possible when the BSpline is of cubic order. The small
+arrows represent deformation values that were interpolated from the grid deformations shown on the left side of
+the diagram.
+Currently, this interpolator supports splines of order 0 to 5. Using a spline of order 0 is almost
+identical to nearest neighbor interpolation; a spline of order 1 is exactly identical to linear interpo-
+lation. For splines of order greater than 1, both the interpolated value and its derivative are spatially
+continuous.
+It is important to note that when using this scheme, the interpolated value may lie outside the range
+of input image intensities. This is especially important when handling unsigned data, as it is possible
+that the interpolated value is negative.
+3.10.4 Windowed Sinc Interpolation
+The itk::WindowedSincInterpolateImageFunction is the best possible interpolator for data
+that have been digitized in a discrete grid. This interpolator has been developed based on Fourier
+Analysis considerations. It is well known in signal processing that the process of sampling a spatial
+function using a periodic discrete grid results in a replication of the spectrum of that signal in the
+frequency domain.
+The process of recovering the continuous signal from the discrete sampling is equivalent to the
+removal of the replicated spectra in the frequency domain. This can be done by multiplying the
+spectra with a box function that will set to zero all the frequencies above the highest frequency in
+the original signal. Multiplying the spectrum with a box function is equivalent to convolving the
+spatial discrete signal with a sinc function
+
+=== page 722 ===
+3.10. Interpolators 279
+sinc(x) = sin(x)/x (3.15)
+The sinc function has inﬁnite support, which of course in practice can not really be implemented.
+Therefore, the sinc is usually truncated by multiplying it with a Window function. The Windowed
+Sinc interpolator is the result of such an operation.
+This interpolator presents a series of trade-offs in its utilization. Probably the most signiﬁcant is
+that the larger the window, the more precise will be the resulting interpolation. However, large
+windows will also result in long computation times. Since the user can select the window size in this
+interpolator, it is up to the user to determine how much interpolation quality is required in her/his
+application and how much computation time can be justiﬁed. For details on the signal processing
+theory behind this interpolator, please refer to Meijering et. al [41].
+The region of the image used for computing the interpolator is determined by the window radius.
+For example, in a 2D image where we want to interpolate the value at position (x,y) the following
+computation will be performed.
+I(x,y) =
+⌊x⌋+m
+∑
+i=⌊x⌋+1−m
+⌊y⌋+m
+∑
+j=⌊y⌋+1−m
+Ii, jK(x − i)K(y − j) (3.16)
+where m is the radius of the window. Typically, values such as 3 or 4 are reasonable for the window
+radius. The function kernel K(t) is composed by the sinc function and one of the windows listed
+above.
+K(t) = w(t)sinc(t) = w(t) sin(πt) πt (3.17)
+Some of the windows that can be used with this interpolator are
+Cosinus window
+w(x) = cos( πx 2m) (3.18)
+Hamming window
+w(x) = 0.54 + 0.46cos( πx m ) (3.19)
+Welch window
+w(x) = 1 − ( x2
+m2 ) (3.20)
+Lancos window
+w(x) = sinc( x m ) (3.21)
+Blackman window
+w(x) = 0.42 + 0.5cos( πx m ) + 0.08cos( 2πx m ) (3.22)
+
+=== page 723 ===
+280 Chapter 3. Registration
+The window functions listed above are available inside the itk::Function namespace. The conclu-
+sions of the referenced paper suggest to use the Welch, Cosine, Kaiser, and Lancos windows for m
+= 4,5. These are based on error in rotating medical images with respect to the linear interpolation
+method. In some cases the results achieve a 20-fold improvement in accuracy.
+This ﬁlter can be used in the same way you would use any ImageInterpolationFunction. For instance,
+you can plug it into the ResampleImageFilter class. In order to instantiate the ﬁlter you must choose
+several template parameters.
+using InterpolatorType =
+WindowedSincInterpolateImageFunction<TInputImage,
+VRadius,
+TWindowFunction,
+TBoundaryCondition,
+TCoordRep>;
+TInputImage is the image type, as for any other interpolator.
+VRadius is the radius of the kernel, i.e., the m from the formula above.
+TWindowFunction is the window function object, which you can choose from about ﬁve different
+functions deﬁned in this header. The default is the Hamming window, which is commonly used but
+not optimal according to the cited paper.
+TBoundaryCondition is the boundary condition class used to determine the values of pix-
+els that fall off the image boundary. This class has the same meaning here as in the
+itk::NeighborhoodIterator classes.
+TCoordRep is again standard for interpolating functions, and should be ﬂoat or double.
+The WindowedSincInterpolateImageFunction is probably not the interpolator that you want to use
+for performing registration. Its computation burden makes it too expensive for this purpose. The
+best use of this interpolator is for the ﬁnal resampling of the image, once the transform has been
+found using another less expensive interpolator in the registration process.

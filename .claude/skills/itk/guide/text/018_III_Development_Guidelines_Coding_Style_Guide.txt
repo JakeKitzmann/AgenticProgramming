@@ -1,0 +1,3789 @@
+
+=== page 336 ===
+APPENDIX
+THREE
+CODING STYLE GUIDE
+This chapter describes the ITK Coding Style. Developers must follow these conventions when
+submitting contributions to the toolkit.
+The following coding-style guidelines have been adopted by the ITK community. To a large extent
+these guidelines are a result of the fundamental architectural and implementation decisions made
+early in the project. For example, the decision was made to implement ITK with a C++ core using
+principles of generic programming, so the rules are oriented towards this style of implementation.
+All guidelines are strictly enforced, including whitespace indentation levels and style. Careful con-
+sideration and considerable discussion occurred in an attempt to ﬁnd coding styles consistent with
+accepted practices in the active community. The primary goal is to adhere to a common style to
+assist community members of the future to learn, use, maintain, and extend ITK. Given the fact that
+code is read many more times than it is written, a strong emphasis is placed on generating a common
+style that improves readability.
+Please do your best to be an outstanding member of the ITK community. The rules described here
+have been developed with the community as a whole in mind. Any contributor’s code is subject to
+style review, and it will likely not be accepted until it is consistent with these guidelines.
+C.1 Purpose
+The following document is a description of the accepted coding style for the NLM Insight Segmen-
+tation and Registration Toolkit (ITK). Developers who wish to contribute code to ITK should read
+and adhere to the standards described here.
+C.2 Overview
+This chapter is organized into the following sections:
+
+=== page 337 ===
+312 Appendix C. Coding Style Guide
+• System Overview & Philosophy: coding methodologies and motivation for the resulting
+style.
+• Copyright: the copyright header to be included in all ﬁles and other copyright issues.
+• Citations: guidelines to be followed when citing others’ work in the documentation.
+• Naming Conventions: patterns used to name classes, variables, template parameters, and
+instance variables.
+• Namespaces: the use of namespaces.
+• Aliasing Template Parameter Typenames: guidelines on aliasing template parameter type-
+names in a class.
+• The auto Keyword: when and when not to use the auto keyword.
+• Pipelines: useful tips when writing pipelines in ITK.
+• Initialization and Assignment: accepted standards for variable initialization and assignment.
+• Accessing Members: patterns to be used when accessing class members.
+• Code Layout and Indentation: accepted standards for arranging code including indentation
+style.
+• Empty Arguments in Methods: guidelines for specifying empty argument lists.
+• Ternary Operator: accepted standards for using the ternary operator.
+• Using Standard Macros (itkMacro.h): use of standard macros in header ﬁles.
+• Exception Handling: how to add exception handling to the system.
+• Messages: accepted guidelines to output messages to the error and standard outputs.
+• Concept Checking: speciﬁcs on the use of concept checking in ITK.
+• Printing Variables: guidelines to print member variable values.
+• Checking for Null: accepted standards for checking null values.
+• Writing Tests: additional rules speciﬁc to writing tests in ITK.
+• Doxygen Documentation System: basic Doxygen formatting instructions.
+• CMake Style: guidelines to write CMake ﬁles.
+• Documentation Style: a brief section describing the documentation philosophy adopted by
+the Insight Software Consortium.
+
+=== page 338 ===
+C.3. System Overview & Philosophy 313
+This style guide is an evolving chapter.
+Please discuss with the ITK community members if you wish to add, modify, or delete the rules
+described in these guidelines.
+See https://www.itk.org/ITK/help/mailing.html for more information about joining the ITK commu-
+nity members discussion. This forum is one of the best venues in which to propose changes to these
+style guidelines.
+C.3 System Overview & Philosophy
+The following implementation strategies have been adopted by the ITK community. These directly
+and indirectly affect the resulting code style. Understanding these aspects motivates the reasons for
+many of the style guidelines described in this chapter.
+The principle is that code is read many more times than it is written, and readability is far more
+important that writability.
+• Readability: the code is intended to be read by humans. Most of the time of debugging code
+is spent reading code.
+• Consistency: systematically following these guidelines will make the code more robust, and
+easier to read, which will at term save time to community members.
+• Conciseness: class, method and variable names should be concise, but self-contained. Ex-
+traordinarily long names and redundancies should be avoided.
+• Language: proper English must be used when writing the code and the documentation.
+• Documentation: document the code. Approximately one third of the code should be docu-
+mentation.
+Note as well that ITK follows American English spelling and norms.
+C.3.1 Clang Style
+ITK has adopted a .clang-format coding style conﬁguration ﬁle so that a number of coding style
+rules are applied to all C++ code with the clang-format binary. A consistent coding style is critical
+for readability and collaborative development.
+ITK has a pre-commit hook to automatically reformat any changed C++ ITK code to adhere to the
+style deﬁned in the .clang-format.
+
+=== page 339 ===
+314 Appendix C. Coding Style Guide
+C.3.2 Kitware Style
+Kitware Style (KWStyle) pre-commit hooks enforce a number of policies on any given patch set
+submitted to ITK.
+C.3.3 Implementation Language
+The core implementation language is C++. C++ was chosen for its ﬂexibility, performance, and
+familiarity to consortium members. ITK uses the full spectrum of C++ features including const and
+volatile correctness, namespaces, partial template specialization, operator overloading, traits, and
+iterators.
+Currently, C++11 and C++14 features are used in the code whenever they are available.
+A growing number of ITK classes offer a Python wrapping. Note that these are wrappers on the
+C++ counterparts. ITK’s Python wrappers can be easily installed. See Section 9.5 on page 216
+for further details. Users requiring a Python interface for ITK classes may refer to SimpleITK
+(https://www.simpleitk.org/).
+Additionally, SimpleITK offers interpreted language bindings for Java, C#, R, Tcl, and Ruby.
+C.3.4 Constants
+ITK does not deﬁne constants with #define in header ﬁles, hence do not declare constants using
+#define CONST_VALUE_NAME 3
+Use instead
+constexpr unsigned int ConstValueName = 3;
+or
+const typename OperatorType::ConstIterator opEnd = op.End();
+Add the const qualiﬁer to arguments which set the pipeline inputs and state functions, e.g.
+/** Set the marker image */
+void
+SetMaskImage(const MaskImageType * input)
+{
+// Process object is not const-correct so the const casting is required.
+this->SetNthInput(1, const_cast<TMaskImage *>(input));
+}
+
+=== page 340 ===
+C.3. System Overview & Philosophy 315
+C.3.5 Generic Programming and the STL
+Compile-time binding using methods of generic programming and template instantiation is the pre-
+ferred implementation style. This approach has demonstrated its ability to create efﬁcient, ﬂexible
+code. Use of the STL (Standard Template Library) is encouraged. STL is typically used by a class,
+rather than as serving as a base class for derivation of ITK classes. Other STL inﬂuences are iterators
+and traits. ITK deﬁnes a large set of iterators; however, the ITK iterator style differs in many cases
+from STL because STL iterators follow a linear traversal model; ITK iterators are often designed for
+2D, 3D, and even n-D traversal (see Section 6 on page 141 for further details on iterators).
+Traits are used heavily by ITK. ITK naming conventions supersede STL naming conventions; this
+difference is useful in that it indicates to the community member something of a boundary between
+ITK and STL.
+C.3.6 Portability
+ITK is designed to build and is systematically tested on a set of target operating system/compiler
+combinations and results are reported continuously to the dashboards using CDash. These combi-
+nations include Linux, macOS, and Windows operating systems, and various versions of compilers
+for each. This ensures that the code complies with the particular requirements on each of these
+environments. See Section 10.2 on page 236 for further details.
+When sufﬁcient demand or need is detected, ITK maintainers add machines to the dashboard. Note
+that since the dashboard is open to submissions from remote locations, other user conﬁgurations can
+be tested dynamically. For a detailed and updated view, visit the ITK dashboard.
+Since some of these compilers do not support all C++ features, the ITK community has had to back
+off some important C++ features (such as partial specialization) because of limitations in compilers
+(e.g., MSVC 6.0).
+ITK’s open source philosophy, as well as its design, and heavy use of templates has made it possible
+to improve the support of many of these compilers over time. Indeed, ITK has been incorporated to
+the Microsoft Visual Studio and Intel C++ Compiler (ICC) build validation suites as of April 2017.
+This means that ITK is being used by these teams in their benchmarks and validation cycles before
+a version of their compiler is released to the market.
+C.3.7 Multi-Layer Architecture
+ITK is designed with a multi-layer architecture in mind. That is, three layers: a templated layer,
+a run-time layer, and an application layer. The templated (or generic) layer is written in C++ and
+requires signiﬁcant programming skills and domain knowledge. The run-time layer is generated
+automatically using the Swig-based wrapping system to produce language bindings to Python. The
+interpreted layer is easier to use than the templated layer, and can be used for prototyping and
+
+=== page 341 ===
+316 Appendix C. Coding Style Guide
+smaller-sized application development. Finally, the application layer is not directly addressed by
+ITK other than providing simple examples of applications.
+C.3.8 CMake Build Environment
+The ITK build environment is CMake. CMake is an open-source, advanced cross-platform build
+system that enables community members to write simple makeﬁles (named CMakeLists.txt) that
+are processed to generated native build tools for a particular operating system/compiler combination.
+See the CMake web pages at https://www.cmake.org for more information.
+See Section 2.2 on page 11 for speciﬁcs about the use of CMake in ITK.
+Section C.27 on page 384 provides a reference to the recommended style of makeﬁles in ITK.
+C.3.9 Doxygen Documentation System
+The Doxygen open-source system is used to generate on-line documentation. Doxygen requires the
+embedding of simple comments in the code which is in turn extracted and formatted into documen-
+tation.
+Note that ITK prefers the backslash (\) style versus the at-sign (@) style to write the documentation
+commands (e.g. \class).
+For more information about Doxygen, please visit https://www.doxygen.nl/index.html.
+C.3.10 vnl Math Library
+ITK has adopted the vnl – visual numerics library. Vnl is a portion of the vxl image understanding
+environment. See http://vxl.sourceforge.net/ for more information about vxl and vnl.
+C.3.11 Reference Counting
+ITK has adopted reference counting via so-called itk::SmartPointer to manage object refer-
+ences. While alternative approaches such as automatic garbage collection were considered, their
+overhead due to memory requirements, performance, and lack of control as to when to delete mem-
+ory, precluded these methods. SmartPointers manage the reference to objects, automatically in-
+crementing and deleting an instance’s reference count, deleting the object when the count goes to
+zero.
+An important note about SmarPointers refers to their destruction: the Delete() method on an ITK
+smart pointer must never be called directly; if a SmartPointer object itkSmartPtr needs to be
+deleted:
+
+=== page 342 ===
+C.4. Copyright 317
+itkSmartPtr = nullptr;
+must be done instead. The ITK smart pointer will determine whether the object should be destroyed.
+See Section 3.2.4 on page 28 for further details.
+C.4 Copyright
+ITK has adopted a standard copyright. This copyright should be placed at the head of every source
+code ﬁle. The current copyright header and license reads as follows:
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+See Chapter A.1 for further details on the ITK license.
+C.5 Citations
+Give credit to others’ work. If when writing some piece of code (whether it is a class, group of
+classes or algorithm in a method) the theory, framework or implementation are based on some sci-
+entiﬁc work, cite the work. In general, a citation to the peer-reviewed scientiﬁc publication, includ-
+ing its Digital Object Identiﬁer (DOI), is preferred. This helps avoiding issues with web links. In
+absence of such a reference, it is recommended that the link to the URL is written as it is (i.e. even
+if the maximum line width is exceeded). Do not use URL shortening services.
+When documenting a class header, if citations are required, use the Doxygen \par References
+command to list the references in a separate and clearly visible paragraph.
+For instance,
+
+=== page 343 ===
+318 Appendix C. Coding Style Guide
+namespace itk
+{
+/** \class DiffusionTensor3DReconstructionImageFilter
+* \brief This class takes as input one or more reference image (acquired in the
+* absence of diffusion sensitizing gradients) and 'n' diffusion
+* weighted images and their gradient directions and computes an image of
+* tensors. (with DiffusionTensor3D as the pixel type). Once that is done, you
+* can apply filters on this tensor image to compute FA, ADC, RGB weighted
+* maps, etc.
+*
+* ...
+*
+* \par References
+* \li<a href="http://lmi.bwh.harvard.edu/papers/pdfs/2002/westinMEDIA02.pdf">[1]
+* </a>
+* Carl-Fredrik Westin, Stephan E. Maier, Hatsuho Mamata, Arya Nabavi, Ferenc
+* Andras Jolesz, and Ron Kikinis. "Processing and visualization for Diffusion
+* tensor MRI. Medical Image Analysis, 6(2):93-108, 2002
+* \li<a href="splweb.bwh.harvard.edu:8000/pages/papers/westin/ISMRM2002.pdf">[2]
+* </a>
+* Carl-Fredrik Westin, and Stephan E. Maier. A Dual Tensor Basis Solution to the
+* Stejskal-Tanner Equations for DT-MRI. Proceedings of the 10th International
+* Society of Magnetic Resonance In Medicine (ISMRM) Scientific Meeting \&
+* Exhibition, Honolulu (HW, USA), 2002.
+*
+* ...
+*
+* \sa DiffusionTensor3D SymmetricSecondRankTensor
+* \ingroup MultiThreaded TensorObjects
+* \ingroup ITKDiffusionTensorImage
+*/
+template <typename TReferenceImagePixelType,
+typename TGradientImagePixelType = TReferenceImagePixelType,
+typename TTensorPixelType = double,
+typename TMaskImageType = Image<unsigned char, 3>>
+class ITK_TEMPLATE_EXPORT DiffusionTensor3DReconstructionImageFilter
+: public ImageToImageFilter<Image<TReferenceImagePixelType, 3>,
+Image<DiffusionTensor3D<TTensorPixelType>, 3>>
+{
+...
+};
+} // end namespace itk
+The recommended bibliography style for citations is the LATEXplain style.
+Or in a method body,
+template <unsigned int VDimension>
+void
+Solver<VDimension>::ApplyBC(int dimension, unsigned int matrix)
+
+=== page 344 ===
+C.6. Naming Conventions 319
+{
+...
+// Store the appropriate value in bc correction vector (-K12*u2)
+//
+// See
+// http://titan.colorado.edu/courses.d/IFEM.d/IFEM.Ch04.d/IFEM.Ch04.pdf
+// chapter 4.1.3 (Matrix Forms of DBC Application Methods) for more
+// info.
+m_LinearSystem->AddVectorValue(*cc, -d * fixedvalue, 1);
+}
+C.6 Naming Conventions
+In general, names are constructed by using case change to indicate separate words, as in TimeStamp.
+Other general rules that must be followed in naming ITK constructs are:
+• Underscores are not used (with the sole exception of enums and member variables).
+• Variable names are chosen carefully with the intention to convey the meaning behind the code.
+• Names are generally spelled out; use of abbreviations is discouraged. While this does result
+in long names, it self-documents the code (e.g. use Dimension, point, size, or vector,
+instead of D, pt, sz, or vec, respectively). Abbreviations are allowable when in common use,
+and should be in uppercase as in RGB, or ID for “identiﬁer”.)
+The above general conventions must be followed in all cases. Depending on whether the name is a
+• class
+• ﬁle
+• variable
+• other name
+variations on this theme result as explained in the following subsections.
+C.6.1 ITK
+The acronym for the NLM Insight Segmentation and Registration Toolkit must always be written in
+capitals, i.e. ITK, when referring to it, e.g. in class documentation.
+
+=== page 345 ===
+320 Appendix C. Coding Style Guide
+C.6.2 Naming Namespaces
+Namespaces must be written in lowercase, e.g.
+namespace itk
+{
+...
+} // end namespace itk
+C.6.3 Naming Classes
+Classes are:
+• Named beginning with a capital letter.
+• Placed in the appropriate namespace, typically itk:: (see Section C.7 on page 335).
+• Named according to the following general rule:
+class name = <algorithm><input><concept>
+In this formula, the name of the algorithm or process (possibly with an associated adjective
+or adverb) comes ﬁrst, followed by an input type (if the class is a ﬁlter), and completed by a
+concept name.
+A concept is an informal classiﬁcation describing what a class does. There are many concepts in
+ITK, the more common or important being:
+• Accessor: Access and convert between types.
+• Adaptor: Provide access to a portion of a complex pixel type.
+• Boundary: The boundary of a cell.
+• Calculator: Compute information.
+• Classiﬁer: Classify a pixel.
+• Container: A container of objects such as points or cells.
+• Estimator: Estimate a value or condition.
+• Factory: Object factories are used to create instances.
+
+=== page 346 ===
+C.6. Naming Conventions 321
+• Filter: A class that participates in the data processing pipeline. Filters typically take one or
+more inputs and produce one or more outputs.
+• Function: Evaluate a function at a given position.
+• Identiﬁer: A unique ID for accessing points, cells, or other entities.
+• Interface: Classes that specify an abstract interface.
+• Interpolator: Interpolate data values, for example at non-pixel values.
+• Iterator: Traverse data in various ways (e.g., forward, backward, within a region, etc.)
+• Mapper: Transform data from one form into another.
+• Metric: Compute similarity between two objects.
+• Operator: A class that applies a user-speciﬁed function to a region.
+• Optimizer: A class that performs numerical optimization.
+• Pointer: A itk::SmartPointer to an instance of a class. Almost all instances in ITK are
+referred to via SmartPointers.
+• Reader: A class that reads a single data object (e.g., image or mesh).
+• Reference: A type that refers to another object.
+• Region: A subset of a data object, such as an image region.
+• Source: A ﬁlter that initiates the data processing pipeline such as a reader or a procedural data
+generator.
+• Threader: A class that manages multi-threading.
+• Traits: A collection of template parameters used to control the instantiation of other classes.
+• Transform: Various types of transformations including afﬁne, procedural, and so on.
+• Writer: A ﬁlter that terminates the data processing pipeline by writing data to disk or to a
+communications port.
+The naming of classes is an art form; please review existing names to catch the spirit of the naming
+convention.
+Conventions adopted in ITK for naming classes include:
+
+=== page 347 ===
+322 Appendix C. Coding Style Guide
+• The “To” convention (such as in itk::ImageToImageFilter) is generally used for base
+classes, and when a ﬁlter converts from one data type to another. Derived classes do not
+continue the “To” convention. Classes like itk::HistogramToTextureFeaturesFilter,
+or itk::ImageToHistogram do not produce an image as outputs, but change the data type
+or produce a set of features. The expectation of an ITK ﬁlter name is that it maintains the
+same type (even when changing the dimensionality as when changing from an itk::Image
+to a itk::VectorImage) unless it has the “To” naming conventions.
+• Adding the Base appendix to a base class name is generally discouraged.
+Example names include:
+• ShrinkImageFilter
+• TriangleCell
+• ScalarImageRegionIterator
+• NeighborhoodIterator
+• MapContainer
+• BackwardDifferenceOperator
+C.6.4 Naming Files
+Files should have the same name as the class, with an “itk” prepended.
+Header ﬁles are named .h, while implementation ﬁles are named either .cxx or .hxx, depending
+on whether they are implementations of templated classes.
+For example, the class itk::Image
+• is declared in the ﬁle itkImage.h and
+• is deﬁned in the ﬁle itkImage.hxx (because itk::Image is templated).
+The class itk::Object
+• is declared in the ﬁle itkObject.h and
+• is deﬁned in the ﬁle itkObject.cxx.
+
+=== page 348 ===
+C.6. Naming Conventions 323
+Naming Tests
+Following the TestDriver philosophy, see Section 9.4 on page 213, test ﬁles must be named with
+the same name used to name the main method contained in the test ﬁle (.cxx). This name should
+generally be indicative of the class tested, e.g.
+int
+itkTobogganImageFilterTest(int argc, char * argv[])
+for a test that checks the itk::TobogganImageFilter class, and contained in the test ﬁle named
+itkTobogganImageFilterTest.cxx.
+Note that all test ﬁles should start with the lowercase itk preﬁx. Hence, the main method name
+in a test is the sole exception to the method naming convention of starting all method names with
+capitals (see C.6.6).
+A test’s input argument number should always be named argc, and the input arguments argv for
+the sake of consistency.
+If due to some constraint (e.g. nature of input images, number of input images, dimensionality) a
+class has multiple test ﬁles with minor changes in its content, the test ﬁles should be named following
+the convention
+test filename = <filename><variation>
+In this formula, the ﬁlename comes ﬁrst, and is completed by the variation tested, conveying the
+meaning behind the test, e.g.
+itkSimpleImageRegistrationTest.cxx
+itkSimpleImageRegistrationTestWithMaskAndSampling.cxx
+When the same test ﬁle is used by multiple tests in the corresponding CMakeLists.txt, for example,
+with different parameters, these different tests should be named following the convention
+test name = <filename><variation>
+In this formula, the ﬁlename comes ﬁrst, and is completed by the variation tested, conveying the
+meaning behind the test, e.g.
+itk_add_test(NAME itkHConcaveImageFilterTestFullyConnectedOff
+COMMAND ITKMathematicalMorphologyTestDriver
+--compare-MD5
+${ITK_TEST_OUTPUT_DIR}/itkHConcaveImageFilterTestFullyConnectedOff.png
+bd1b5ab47f54cd97b5c6b454bee130e2
+itkHConcaveImageFilterTest DATA{${ITK_DATA_ROOT}/Input/Input-RA-Short.nrrd}
+${ITK_TEST_OUTPUT_DIR}/itkHConcaveImageFilterTestFullyConnectedOff.png 2000
+0)
+
+=== page 349 ===
+324 Appendix C. Coding Style Guide
+itk_add_test(NAME itkHConcaveImageFilterTestFullyConnectedOn
+COMMAND ITKMathematicalMorphologyTestDriver
+--compare-MD5
+${ITK_TEST_OUTPUT_DIR}/itkHConcaveImageFilterTestFullyConnectedOn.png
+c7116406ded975955965226f6a69e28d
+itkHConcaveImageFilterTest DATA{${ITK_DATA_ROOT}/Input/Input-RA-Short.nrrd}
+${ITK_TEST_OUTPUT_DIR}/itkHConcaveImageFilterTestFullyConnectedOn.png 2000 1)
+If the test checks features that span multiple classes or other general features, the ﬁlename should
+adhere to the general convention of conveying the meaning behind the code, e.g.
+int
+itkSingleLevelSetWhitakerImage2DWithCurvatureTest(int argc, char * argv[])
+means that the itk::WhitakerSparseLevelSetImage class is tested on two dimensions, using
+the itk::LevelSetEquationCurvatureTerm class to represent the curvature term in the level-set
+evolution PDE.
+However, in these last cases, readability of the test name is important, and too long test names are
+discouraged.
+See Section 9.4 on page 213 for further details about the ITK testing framework.
+C.6.5 Examples
+C.6.6 Naming Methods and Functions
+Global functions and class methods, either static or class members, are named beginning with
+a capital letter. The biggest challenge when naming methods and functions is to be consis-
+tent with existing names. For example, given the choice between ComputeBoundingBox() and
+CalculateBoundingBox(), the choice is ComputeBoundingBox() because “Compute” is used
+elsewhere in the system in similar settings (i.e. the concepts described in Section C.6.3 should
+be used whenever possible).
+Note that in the above example CalcBoundingBox() is not allowed because it is not spelled out.
+Method argument names should be included in their declaration.
+When declaring class methods, it is generally recommended to follow a logical order, not alphabet-
+ical, and group them by blocks separated by empty lines for the sake of readability.
+The deﬁnition of the methods should follow this same order.
+
+=== page 350 ===
+C.6. Naming Conventions 325
+C.6.7 Naming Class Data Members
+Class data members are prepended with m as in m Size. This clearly indicates the origin of data
+members, and differentiates them from all other variables. Furthermore, it is a key requirement for
+the correct application of the ITK macros (such as the Get##name and Set##name methods).
+RadiusType m_Radius;
+When declaring class data members, it is generally recommended to follow a logical order, not
+alphabetical, and group them by blocks separated by empty lines for the sake of readability.
+C.6.8 Naming Enumerations
+ITK uses strongly-typed enumerations through the enum class keyword. Enumerations in ITK
+need to declared within a dedicated class and be declared as public. The class name must be ap-
+pended with the Enums label (even when the class contains a single strongly-typed enumeration).
+Enumeration classes must declare their identiﬁer before the enum-list is speciﬁed, it must start with
+capitals and be written with case change, and it shall not bear the Type appendix. The type of
+the enumeration must be deﬁned explicitly. The streaming operator << must be overloaded to de-
+ﬁne enumerations are printed. The enum-list must be speciﬁed in capitals. The documentation or
+comments added for each enum-list entry, if necessary, need not to be aligned.
+For example,
+/**
+* \class MathematicalMorphologyEnums
+* \brief Mathematical Morphology enum classes.
+* \ingroup ITKMathematicalMorphology
+*/
+class MathematicalMorphologyEnums
+{
+public:
+/**\class Algorithm
+* \brief Algorithm or implementation used in the dilation/erosion operations.
+* \ingroup ITKMathematicalMorphology
+*/
+enum class Algorithm : uint8_t
+{
+BASIC = 0,
+HISTO = 1,
+ANCHOR = 2,
+VHGW = 3
+};
+};
+/** Define how to print enumeration values. */
+extern ITKMathematicalMorphology_EXPORT std::ostream &
+
+=== page 351 ===
+326 Appendix C. Coding Style Guide
+operator<<(std::ostream & out,
+const MathematicalMorphologyEnums::Algorithm value);
+The enumeration streaming method needs to be deﬁned the implementation ﬁle, e.g.:
+std::ostream &
+operator<<(std::ostream & out,
+const MathematicalMorphologyEnums::Algorithm value)
+{
+return out << [value] {
+switch (value)
+{
+case MathematicalMorphologyEnums::Algorithm::BASIC:
+return "itk::MathematicalMorphologyEnums::Algorithm::BASIC";
+case MathematicalMorphologyEnums::Algorithm::HISTO:
+return "itk::MathematicalMorphologyEnums::Algorithm::HISTO";
+case MathematicalMorphologyEnums::Algorithm::ANCHOR:
+return "itk::MathematicalMorphologyEnums::Algorithm::ANCHOR";
+case MathematicalMorphologyEnums::Algorithm::VHGW:
+return "itk::MathematicalMorphologyEnums::Algorithm::VHGW";
+default:
+return "INVALID VALUE FOR "
+"itk::MathematicalMorphologyEnums::Algorithm";
+}
+}();
+}
+Enumeration classes do not need to have their corresponding integral value speciﬁed, although it
+may be allowed (i.e. BASIC = 0,).
+For the sake of brevity aliases can be deﬁned for an enum class. These shall be appended with the
+Enum label, e.g.
+using AlgorithmEnum = MathematicalMorphologyEnums::Algorithm;
+When calling an enum class entry from within a class, it may not be called with the Self:: class
+alias, e.g.
+if (algo == AlgorithmEnum::BASIC)
+{
+m_BasicFilter->SetKernel(this->GetKernel());
+}
+else if (algo == AlgorithmEnum::HISTO)
+{
+m_HistogramFilter->SetKernel(this->GetKernel());
+}
+else if (flatKernel != nullptr && flatKernel->GetDecomposable() &&
+algo == AlgorithmEnum::ANCHOR)
+{
+m_AnchorFilter->SetKernel(*flatKernel);
+
+=== page 352 ===
+C.6. Naming Conventions 327
+}
+else if (flatKernel != nullptr && flatKernel->GetDecomposable() &&
+algo == AlgorithmEnum::VHGW)
+{
+m_VHGWFilter->SetKernel(*flatKernel);
+}
+else
+{
+itkExceptionMacro(<< "Invalid algorithm");
+}
+C.6.9 Naming Local Variables
+Local variables begin in lowercase. There is more ﬂexibility in the naming of local variables, but
+they should adhere to the general convention of conveying the meaning behind the code.
+Please remember that others will review, maintain, ﬁx, study and extend your code. Any bread
+crumbs that you can drop in the way of explanatory variable names and comments will go a long
+way towards helping other community members.
+Temporary Variable Naming
+Every effort should be made to properly name temporary variables of any type that may be used in
+a reduced part of a method, such as in
+...
+// Resize the schedules
+ScheduleType schedule(m_NumberOfLevels, ImageDimension);
+schedule.Fill(0);
+m_Schedule = schedule;
+...
+For such temporary variables whose naming would be overly wordy to express their meaning or may
+be misleading, or may be re-used at multiple stages within a method (e.g. using the name output
+for intermediate results), the name tmp can be used.
+...
+ValueType dimension = static_cast<ValueType>(ImageDimension);
+NormalVectorFilterType normalVectorFilter = NormalVectorFilterType::New();
+...
+normalVectorFilter->SetIsoLevelLow(-m_CurvatureBandWidth - dimension);
+normalVectorFilter->SetIsoLevelHigh(m_CurvatureBandWidth + dimension);
+...
+// Move the pixel container and image information of the image we are working
+// on into a temporary image to use as the input to the mini-pipeline. This
+
+=== page 353 ===
+328 Appendix C. Coding Style Guide
+// avoids a complete copy of the image.
+typename OutputImageType::Pointer output = this->GetOutput();
+auto tmp = OutputImageType::New();
+tmp->SetRequestedRegion(output->GetRequestedRegion());
+tmp->SetBufferedRegion(output->GetBufferedRegion());
+tmp->SetLargestPossibleRegion(output->GetLargestPossibleRegion());
+tmp->SetPixelContainer(output->GetPixelContainer());
+tmp->CopyInformation(output);
+typename SparseImageType::Pointer sparseNormalImage =
+normalVectorFilter->GetOutput();
+this->ComputeCurvatureTarget(tmp, sparseNormalImage);
+m_LevelSetFunction->SetSparseTargetImage(sparseNormalImage);
+Variable Initialization
+A basic type variable declared and not being assigned immediately within a method should be ini-
+tialized to its zero value.
+Note the weight variable in the following example:
+template <typename TInputImage>
+double
+WarpHarmonicEnergyCalculator<TInputImage>::EvaluateAtNeighborhood(
+ConstNeighborhoodIteratorType & it) const
+{
+vnl_matrix_fixed<double, ImageDimension, VectorDimension> J;
+PixelType next, prev;
+double weight = 0;
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+next = it.GetNext(i);
+prev = it.GetPrevious(i);
+weight = 0.5 * m_DerivativeWeights[i];
+for (unsigned int j = 0; j < VectorDimension; ++j)
+{
+J[i][j] = weight *
+(static_cast<double>(next[j]) - static_cast<double>(prev[j]));
+}
+}
+const double norm = J.fro_norm();
+return norm * norm;
+}
+
+=== page 354 ===
+C.6. Naming Conventions 329
+Take into account that many ITK variables, such as itk::ImageRegion class instances initialize
+themselves to zero, so they do not need to be initialized unless required. The following declaration
+would create a matrix with all zero by default:
+// Define the dimension of the images
+constexpr unsigned int ImageDimension = 2;
+...
+// Declare the type of the size
+using SizeType = itk::Size<ImageDimension>;
+SizeType size;
+size[0] = 100;
+size[1] = 100;
+// Declare the type of the index to access images
+using IndexType = itk::Index<ImageDimension>;
+IndexType start;
+start[0] = 0;
+start[1] = 0;
+// Declare the type of the Region
+using RegionType = itk::ImageRegion<ImageDimension>;
+RegionType region;
+region.SetIndex(start);
+region.SetSize(size);
+Control Statement Variable Naming
+Control statement variables names should be clear and concise. For simple counters over arrays,
+lists, maps elements or matrices, the i, j, k order is preferred, i.e. when requiring to walking over
+multiple dimensions, over, for example ii.
+If more than three nested control statements are required, there is probably a better design that can
+be implemented.
+For iterators, inIt and outIt are recommended if both input and output structures are involved.
+Otherwise, it can be used.
+Variable Scope
+Control statement variables should have a local scope. Hence, instead of declaring a method-scope
+variable and re-using it,
+
+=== page 355 ===
+330 Appendix C. Coding Style Guide
+unsigned int i;
+for (i = 0; i < ImageDimension; ++i)
+{
+Something();
+}
+...
+for (i = 0; i < ImageDimension; ++i)
+{
+SomethingElse();
+}
+it is recommended to limit the scope of the variables to the control statements in which they are
+required:
+unsigned int i = 0;
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+Something();
+}
+...
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+SomethingElse();
+}
+C.6.10 Naming Template Parameters
+Template parameters follow the usual rules with naming except that they should start with either the
+capital letter “T” or “V”. Type parameters (such as the pixel type) begin with the letter “T” while
+value template parameters (such as the dimensionality) begin with the letter “V”.
+template <typename TPixel, unsigned int VImageDimension = 2>
+class ITK_TEMPLATE_EXPORT Image : public ImageBase<VImageDimension>
+For template parameters the use of typename is preferred over class. Very early
+C++ compilers did not have a typename keyword, and class was purposed for declar-
+ing template parameters. It was later discovered that this lead to ambiguity in some
+valid code constructs, and the typename key word was added. It is often agreed
+(https://blogs.msdn.com/b/slippman/archive/2004/08/11/212768.aspx) that typename is marginally
+more expressive in its intent and ITK should consistently use typename instead of class.
+
+=== page 356 ===
+C.6. Naming Conventions 331
+C.6.11 Naming Typedefs
+Type aliases are absolutely essential in generic programming. They signiﬁcantly improve the read-
+ability of code, and facilitate the declaration of complex syntactic combinations. Unfortunately, cre-
+ation of type aliases is tantamount to creating another programming language. Hence type aliases
+must be used in a consistent fashion. The general rule for type alias names is that they end in the
+word “Type”. For example,
+using PixelType = TPixel;
+However, there are many exceptions to this rule that recognize that ITK has several important con-
+cepts that are expressed partially in the names used to implement the concept. An iterator is a
+concept, as is a container or pointer. These concepts are used in preference to Type at the end of a
+type alias as appropriate. For example,
+using PixelContainer = typename ImageTraits::PixelContainer;
+Here “Container” is a concept used in place of “Type”. ITK currently identiﬁes the following con-
+cepts used when naming type aliases:
+• Self as in
+using Self = Image;
+All classes should deﬁne this type alias.
+• Superclass as in
+using Superclass = ImageBase<VImageDimension>;
+All classes should deﬁne the Superclass type alias.
+• Pointer as in a smart pointer to an object as in
+using Pointer = SmartPointer<Self>;
+All classes should deﬁne the Pointer type alias.
+• Container is a type of container class.
+• Iterator an iterator over some container class.
+• Identifier or id such as a point or cell identiﬁer.
+
+=== page 357 ===
+332 Appendix C. Coding Style Guide
+C.6.12 Naming Constants
+Constants must start with capital letters, e.g.
+constexpr unsigned int CodeAxisField = 14;
+C.6.13 Using Operators to Pointers
+The indirection unary operator (*) must be placed next to the variable, e.g.
+int
+itkTransformFileReaderTest(int argc, char * argv[])
+or
+const InputImageType * inputPtr = this->GetInput();
+The reference or address unary operator (&) must be placed next to the variable, e.g.
+const typename FixedImageType::RegionType & fixedRegion =
+m_FixedImage->GetLargestPossibleRegion();
+or
+::PrintSelf(std::ostream & os, Indent indent) const
+C.6.14 Using Operators to Arrays
+The subscript operator ([]) must be placed next to the variable, e.g.
+int
+itkGaborKernelFunctionTest(int argc, char * argv[])
+or
+unsigned int
+GetSplitInternal(unsigned int dim,
+unsigned int i,
+unsigned int numberOfPieces,
+IndexValueType regionIndex[],
+SizeValueType regionSize[]) const override;
+
+=== page 358 ===
+C.6. Naming Conventions 333
+C.6.15 Using Underscores
+Do not use undersocres. The only exception is when deﬁning preprocessor variables and macros
+(which are discouraged). In this case, underscores are allowed to separate words.
+C.6.16 Include Guards
+An include guard’s case must mimic the one used for a ﬁle, with the ﬁle extension separated by an
+undersore
+#ifndef itkImage_h
+#define itkImage_h
+// Class declaration code
+#endif
+and
+#ifndef itkImage_hxx
+#define itkImage_hxx
+// Template class implementation code
+#endif
+Note that include guards in implementation ﬁles are to be used only for templated classes.
+C.6.17 Preprocessor Directives
+Some of the worst code contains many preprocessor directives and macros such as
+#if defined(__APPLE__) && (__clang_major__ == 3) && \
+(__clang_minor__ == 0) && defined(NDEBUG) && defined(__x86_64__)
+cc = -1.0 * itk::Math::sqr(1.0 / (cc + itk::Math::eps));
+#else
+cc = -1.0 * itk::Math::sqr(1.0 / cc);
+#endif
+Do not use them except in a very limited sense (to support minor differences in compilers or op-
+erating systems). If a class makes extensive use of preprocessor directives, it is a candidate for
+separation into multiple sub-classes.
+However, if such directives are to be used, they should start in column one, regardless of the required
+indentation level of the code they contain.
+
+=== page 359 ===
+334 Appendix C. Coding Style Guide
+C.6.18 Header Includes
+Headers in ITK must be included using quotes (“ ”)
+#include "itkImageRegion.h"
+Only the required headers should be included. If an included header already includes a header for a
+class also used in the current ﬁle, the header for that class should not be included.
+Header includes are preferred over forward declarations. Forward declarations are only used to
+prevent circular dependencies.
+C.6.19 Const Correctness
+As a general rule, the const type qualiﬁer must be used for:
+• Arguments which set the pipeline inputs, e.g.
+/** Set the marker image. */
+void
+SetMaskImage(const MaskImageType * input)
+{
+// Process object is not const-correct so the const casting is required.
+this->SetNthInput(1, const_cast<TMaskImage *>(input));
+}
+/** Set the input image. */
+void
+SetInput1(const InputImageType * input)
+{
+this->SetInput(input);
+}
+/** Set the marker image. */
+void
+SetInput2(const MaskImageType * input)
+{
+this->SetMaskImage(input);
+}
+• Accessor / state functions, e.g.
+bool
+GetUseVectorBasedAlgorithm() const
+{
+return HistogramType::UseVectorBasedAlgorithm();
+}
+
+=== page 360 ===
+C.7. Namespaces 335
+C.6.20 Integer Type Speciﬁers
+Throughout the code base, the built-in type unsigned int is spelled exactly like that: “unsigned
+int” (rather than just “unsigned”). Other built-in integer types should in general be speciﬁed by their
+shortest form. For example, “short”, “long”, and “long long” are preferred to “signed short int”,
+“signed long int”, and “signed long long int”.
+Within the itk namespace, integer type aliases from C++ Standard headers for C library facilities
+(like <cstdlib> and <cstdint>) should generally be used without a std:: preﬁx. For example,
+“size t”, “int8 t”, and “uintmax t” are preferred to “std::size t”, “std::int8 t”, and “std::uintmax -
+t”. When using any of those type aliases, the ITK header ﬁle “itkIntTypes.h” may need to be
+#included, to ensure that those types are declared within the itk namespace.
+C.7 Namespaces
+All classes should be placed in the itk:: namespace. Additional sub-namespaces are being de-
+signed to support special functionality, e.g.
+namespace itk
+{
+namespace fem
+{
+...
+} // end namespace fem
+} // end namespace itk
+Please see current documentation to determine if there is a sub-namespace relevant to a speciﬁc
+situation. Normally sub-namespaces are used for helper ITK classes.
+Code should not use using namespace. This is to avoid namespace conﬂicts, but, more importantly,
+to improve readability.
+When declaring or deﬁning members of the itk:: namespace, for example, the itk:: namespace
+preﬁx should not be added. That is, code within namespace itk {... }” should not use itk::.
+The :: global namespace should be used when referring to a global function, e.g.
+// Execute the filter
+clock_t start = ::clock();
+m_Filter->UpdateLargestPossibleRegion();
+clock_t stop = ::clock();
+It helps clarifying exactly which method is exactly being invoked and where it originates.
+Note that itk:: should only be used outside the itk:: namespace.
+
+=== page 361 ===
+336 Appendix C. Coding Style Guide
+C.8 Aliasing Template Parameter Typenames
+The public class typename’s should be limited to the types that are required to be available by other
+classes. The typename’s can clutter a class API and can restrict future refactoring that changes the
+types when unnecessary.
+For instance,
+template <typename TPixel, unsigned int VImageDimension = 2>
+class ITK_TEMPLATE_EXPORT Image : public ImageBase<VImageDimension>
+{
+public:
+ITK_DISALLOW_COPY_AND_MOVE(Image);
+/** Standard class type alias. */
+using Self = Image;
+using Superclass = ImageBase<VImageDimension>;
+using Pointer = SmartPointer<Self>;
+using ConstPointer = SmartPointer<const Self>;
+using ConstWeakPointer = WeakPointer<const Self>;
+...
+/** Pixel type alias support. Used to declare pixel type in filters
+* or other operations. */
+using PixelType = TPixel;
+...
+or
+template <typename TImage>
+class ITK_TEMPLATE_EXPORT ImageRegionIterator
+: public ImageRegionConstIterator<TImage>
+{
+public:
+/** Standard class type alias. */
+using Self = ImageRegionIterator;
+using Superclass = ImageRegionConstIterator<TImage>;
+/** Types inherited from the Superclass */
+using IndexType = typename Superclass::IndexType;
+using SizeType = typename Superclass::SizeType;
+...
+C.9 Pipelines
+The following is a set of useful tips that must be taken into account when developing ITK code:
+
+=== page 362 ===
+C.10. The auto Keyword 337
+• Do call Update() before using the pipeline output.
+• Do call UpdateLargestPossibleRegion() when reusing a reader.
+When reusing a reader you must call:
+reader->UpdateLargestPossibleRegion()
+instead of the usual:
+reader->Update()
+Otherwise the extent of the previous image is kept, and in some cases lead to Exceptions being
+thrown if the second image is smaller than the ﬁrst one.
+• Do not assume inputImage->SetRequestedRegion(smallRegion) will make the ﬁlter
+faster! The ﬁlter might run on the entire input image regardless. To make it run on a smaller
+block, get a new itk::RegionOfInterestImageFilter, say ROIfilter, and do:
+ROIfilter->SetInput(inputImage);
+ROIfilter->SetRegionOfInterest(smallRegion);
+CCfilter->SetInput(ROIfilter->GetOutput());
+• On a newly-manually-created image, do initialize the pixel values if you expect them to be so!
+ITK does not initialize the image buffer when you call Allocate(). It is your responsibility
+to initialize the pixel values, either by calling Allocate(true) or ﬁlling the image buffer as
+in:
+image->FillBuffer(0); // Initialize it to all dark.
+C.10 The auto Keyword
+Available since C++11, the auto keyword speciﬁes that a variable’s type is automatically deduced
+from its initializer.
+The auto keyword should be used to specify a type in the following cases:
+• The type is duplicated on the left side of an initialization when it is mandated on the right side,
+e.g. when there is an explicit cast or initializing with new or ITK’s ::New().
+• When obtaining container elements, when the element type is obvious from the type of the
+container.
+
+=== page 363 ===
+338 Appendix C. Coding Style Guide
+• When the type does not matter because it is not being used for anything other than equality
+comparison.
+• When declaring iterators in a for loop.
+• When a trailing return type is used in a function declaration.
+• When creating lambda functions.
+All other cases should not use auto, but a semantic type name should be used that conveys meaning,
+as described in Section C.6 and Section C.6.11 on page 331.
+Application or example code that uses ITK, as opposed to the toolkit itself, may use auto more
+liberally.
+C.11 Initialization and Assignment
+All member variables must be initialized when they are declared. For such purpose, brace initializ-
+ers, e.g.
+private:
+double m_InnerRadius{ 1.0 };
+double m_Thickness{ 1.0 };
+bool m_Normalize{ false };
+bool m_BrightCenter{ false };
+PixelType m_InteriorValue{};
+PixelType m_AnnulusValue{ NumericTraits<PixelType>::OneValue() };
+PixelType m_ExteriorValue{};
+SpacingType m_Spacing{ 1.0 };
+and brace list initialization, e.g.
+private:
+IndexType m_Index = { { 0 } };
+SizeType m_Size = { { 0 } };
+are preferred over initialization lists in the method constructor, e.g.
+template <typename TInputImage, typename TOutputImage>
+SpecializedFilter<TInputImage, TOutputImage>::SpecializedFilter()
+: m_BackgroundValue{}
+, m_ForegroundValue(NumericTraits<OutputImagePixelType>::OneValue())
+{
+...
+}
+
+=== page 364 ===
+C.12. Accessing Members 339
+or assignment:
+template <typename TInputImage, typename TOutputImage>
+SpecializedFilter<TInputImage, TOutputImage>::SpecializedFilter()
+{
+m_BackgroundValue = {};
+m_ForegroundValue = NumericTraits<OutputImagePixelType>::OneValue();
+...
+}
+Exceptions to this guideline:
+Private data members that are just there to add padding bytes between other (member) variables
+(typically to avoid false sharing in the context of multi-threading) should not be initialized. Such a
+padding data member is typically declared as a C-style array of a (possibly unsigned) character type.
+A data member that is declared as std::unique ptr<T> or itk::SmartPointer<T> should not
+have an empty {} initializer at its declaration, at least for now, because of a GCC issue (prior to
+GCC release 9.2), which would cause compilation errors when the type T is an incomplete (forward
+declared) class type.
+Another exception is made for low level utility classes for which data member initialization would
+cause a signiﬁcant performance penalty. This is why for example FixedArray::m InternalArray
+and Index::m InternalArray do not have a default member initializer.
+C.12 Accessing Members
+The C++ keyword this must be used when calling a class’ own methods:
+template <typename TInputImage, typename TOutputImage>
+void
+ExpandImageFilter<TInputImage, TOutputImage>::GenerateInputRequestedRegion()
+{
+// Call the superclass' implementation of this method
+Superclass::GenerateInputRequestedRegion();
+// Get pointers to the input and output
+InputImageType * inputPtr = const_cast<InputImageType *>(this->GetInput());
+const OutputImageType * outputPtr = this->GetOutput();
+...
+}
+The use of the explicit this-> pointer helps clarifying which method is exactly being invoked and
+where it originates.
+
+=== page 365 ===
+340 Appendix C. Coding Style Guide
+The value of a member variables or data within a class must be retrieved calling the variable name
+directly, i.e. the use of its getter method (i.e. GetMyVariable()) is discouraged for such purpose.
+Similarly, the use of the this keyword when calling self data members is discouraged, i.e.
+template <typename TInputImage, typename TOutputImage>
+void
+InterpolateImageFilter<InputImage, TOutputImage>::PrintSelf(
+std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Distance: " << m_Distance << std::endl;
+...
+}
+is preferred over
+template <typename TInputImage, typename TOutputImage>
+void
+InterpolateImageFilter<TInputImage, TOutputImage>::PrintSelf(
+std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Distance: " << m_Distance << std::endl;
+...
+}
+C.13 Code Layout and Indentation
+The following are the accepted ITK code layout rules and indentation style. After reading this
+section, you may wish to visit many of the source ﬁles found in ITK. This will help crystallize the
+rules described here.
+C.13.1 General Layout
+• Each line of code should take no more than 200 characters.
+• Break the code across multiple lines as necessary.
+• Use lots of white space to separate logical blocks of code, intermixed with comments.
+• To a large extent the structure of code directly expresses its implementation.
+
+=== page 366 ===
+C.13. Code Layout and Indentation 341
+• The appropriate indentation level is two spaces for each level of indentation.
+• Do not use tabs; set up your editor to insert spaces. Using tabs may look good in your editor
+but will wreak havoc in others.
+• The declaration of variables within classes, methods, and functions should be one declaration
+per line:
+int i = 0;
+int j = 0;
+char * stringName;
+A short code snippet in ITK might look like:
+if (condition)
+{
+unsigned int numberOfIterations = 100;
+filter->SetNumberOfIterations(numberOfIterations);
+filter->Update();
+filter->Print(std::cout);
+}
+The body of a method must always be indented, starting with an indentation of two white spaces,
+and indenting the rest of the body as described in this section.
+C.13.2 Class Layout
+Classes are declared (.h) using the following guidelines:
+• Begin with the Copyright notice.
+• Follow with include guards (e.g #ifndef itkBoxImageFilter h)).
+• Follow with the necessary includes. Include only what is necessary to avoid dependency
+problems.
+• Place the class in the correct namespace.
+• public methods come ﬁrst.
+• protected methods follow.
+• private members come last.
+• public data members are forbidden.
+• End the namespaces.
+
+=== page 367 ===
+342 Appendix C. Coding Style Guide
+• Templated classes require a special preprocessor directive to control the manual instantiation
+of templates. See the example below and look for ITK MANUAL INSTANTIATION.
+• Close the include guards.
+The class layout looks something like this:
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+#ifndef itkImage_h
+#define itkImage_h
+#include "itkImageRegion.h"
+#include "itkImportImageContainer.h"
+#include "itkDefaultPixelAccessor.h"
+#include "itkDefaultPixelAccessorFunctor.h"
+#include "itkPoint.h"
+#include "itkFixedArray.h"
+#include "itkWeakPointer.h"
+#include "itkNeighborhoodAccessorFunctor.h"
+#include <type_traits>
+namespace itk
+{
+/** \class Image
+* \brief Templated N-dimensional image class.
+*
+* Detailed documentation...
+*/
+template <typename TPixel, unsigned int VImageDimension = 2>
+class ITK_TEMPLATE_EXPORT Image : public ImageBase<VImageDimension>
+{
+public:
+...
+
+=== page 368 ===
+C.13. Code Layout and Indentation 343
+protected:
+...
+private:
+...
+};
+} // end namespace itk
+#ifndef ITK_MANUAL_INSTANTIATION
+# include "itkImage.hxx"
+#endif
+#endif // itkImage_h
+Many of the guidelines for the class declaration ﬁle are applied to the class deﬁnition (.hxx, .cxx)
+ﬁle:
+• Begin with the Copyright notice.
+• Follow with include guards in case of templated classes (e.g #ifndef
+itkBoxImageFilter hxx)).
+• Follow with the necessary includes. Include only what is necessary to avoid dependency
+problems.
+• Place the class in the correct namespace.
+• The constructor come ﬁrst.
+• The destructor follows.
+• The PrintSelf member come last.
+• End the namespaces.
+• Close the include guards if present.
+The class deﬁnition layout looks something like this:
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+
+=== page 369 ===
+344 Appendix C. Coding Style Guide
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+/*=========================================================================
+*
+* Portions of this file are subject to the VTK Toolkit Version 3 copyright.
+*
+* Copyright (c) Ken Martin, Will Schroeder, Bill Lorensen
+*
+* For complete copyright, license and disclaimer of warranty information
+* please refer to the NOTICE file at the top of the ITK source tree.
+*
+*=========================================================================*/
+#ifndef itkImage_hxx
+#define itkImage_hxx
+#include "itkProcessObject.h"
+#include <algorithm>
+namespace itk
+{
+template <typename TPixel, unsigned int VImageDimension>
+Image<TPixel, VImageDimension>::Image()
+{
+m_Buffer = PixelContainer::New();
+}
+...
+template <typename TPixel, unsigned int VImageDimension>
+void
+Image<TPixel, VImageDimension>::PrintSelf(std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "PixelContainer: " << std::endl;
+m_Buffer->Print(os, indent.GetNextIndent());
+}
+} // end namespace itk
+#endif
+Note that ITK headers are included ﬁrst, and system or third party libraries follow.
+
+=== page 370 ===
+C.13. Code Layout and Indentation 345
+C.13.3 Method Deﬁnition
+Methods are deﬁned across multiple lines. This is to accommodate the extremely long deﬁnitions
+possible when using templates. The starting and ending brace should be in column one, and the
+following order must be followed:
+• The ﬁrst line is the template declaration.
+• The second line is the method return type.
+• The third line is the class qualiﬁer and the name of the method.
+e.g.
+template <typename TPixel, unsigned int VImageDimension>
+unsigned int
+Image<TPixel, VImageDimension>::GetNumberOfComponentsPerPixel() const
+{
+...
+}
+The same rules apply for non-templated classes:
+void
+Bruker2DSEQImageIO::PrintSelf(std::ostream & os, Indent indent) const
+{
+...
+}
+If the line length exceed the threshold set by the automatic style enforcement tool, they will be
+automatically be formatted.
+Due to different line length rules in this text book, the name of the method may be split into a
+separate line.
+C.13.4 Use of Braces
+Braces in Control Sequences
+Braces must be used to delimit the scope of an if, for, while, switch, or other control structure.
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+...
+}
+
+=== page 371 ===
+346 Appendix C. Coding Style Guide
+or when using an if:
+if (condition)
+{
+...
+}
+else if (otherCondition)
+{
+...
+}
+else
+{
+...
+}
+In switch statement cases, the constant-expression statement bodies should not be enclosed with
+braces:
+switch (m_OperationQ.front())
+{
+case Self::SET_PRIORITY_LEVEL:
+m_PriorityLevel = m_LevelQ.front();
+m_LevelQ.pop();
+break;
+case Self::SET_LEVEL_FOR_FLUSHING:
+m_LevelForFlushing = m_LevelQ.front();
+m_LevelQ.pop();
+break;
+...
+default:
+break;
+}
+In do-while statements the opening/closing braces must lie on a line of their own:
+do
+{
+k += 1;
+p *= rand->GetVariate();
+} while (p > L);
+Braces in Arrays
+When initializing an array, no space shall be left between the ﬁrst value and the opening brace, and
+the last argument and closing brace:
+
+=== page 372 ===
+C.13. Code Layout and Indentation 347
+// Define the image size in image coordinates, and origin and spacing in
+// physical coordinates.
+SizeType size = { { 20, 20, 20 } };
+double origin[3] = { 0.0, 0.0, 0.0 };
+double spacing[3] = { 1, 1, 1 };
+C.13.5 Indentation and Tabs
+The ITK style bans the use of tabs. Contributors should conﬁgure their editors to use white spaces
+instead of tabs. The size of the indent in ITK is ﬁxed to two white spaces.
+template <typename TInputImage, typename TOutputImage = TInputImage>
+class ITK_TEMPLATE_EXPORT SpecializedFilter
+: public ImageToImageFilter<TInputImage, TOutputImage>
+{
+public:
+using Self = SpecializedFilter;
+using Superclass = ImageToImageFilter<TInputImage, TOutputImage>;
+using Pointer = SmartPointer<Self>;
+using ConstPointer = SmartPointer<const Self>;
+/** Method for creation through the object factory. */
+itkNewMacro(Self);
+/** Run-time type information (and related methods) */
+itkOverrideGetNameOfClassMacro(SpecializedFilter);
+...
+};
+or for the implementation of a given method:
+template <typename TInputImage, typename TOutputImage>
+void
+SpecializedFilter<TInputImage, TOutputImage>::GenerateData() const
+{
+// Allocate the outputs.
+this->AllocateOutputs();
+// Create a process accumulator for tracking the progress of this
+// minipipeline.
+auto progress = ProgressAccumulator::New();
+progress->SetMiniPipelineFilter(this);
+...
+}
+ITK uses the Allman indentation style, with the braces associated with a control statement on the
+
+=== page 373 ===
+348 Appendix C. Coding Style Guide
+next line, indented to the same level as the control statement. Thus, source code in the body of the
+brackets must be indented.
+while (x == y)
+{
+Something();
+}
+C.13.6 White Spaces
+As a general rule, a single white space should be used to separate every word.
+However, no white space shall be added between type names, keywords, and method names and the
+following marks:
+• An opening angle bracket (<) and the template keyword.
+• An opening round bracket (() and its preceding word (e.g. in method declarations and deﬁni-
+tions).
+• An opening/closing brace ({/}) and its subsequent/preceding word (e.g. when initializing an
+array).
+• An opening or closing square bracket ([, ] ) and its contents (e.g. when specifying the index
+of an array).
+• The constant expression termination colon in a switch statement (e.g. case Self::SET -
+PRIORITY LEVEL:).
+• Semicolons (;) and their preceding word (e.g. end of a statement, etc.).
+To the contrary, a single white space should be added between
+• An opening angle bracket (<) and the subsequent template, variable or keyword.
+• A closing angle bracket (>) and the preceding and subsequent words (such as in type aliases).
+• An opening/closing round bracket ((/)) and its subsequent/preceding word (e.g. in method
+argument lists).
+• Individual members in a list separated by commas (e.g. SizeType size = 20, 20, 20, or
+data[i, j]). The comma must be always placed next to a given element, and be followed
+by the single white space.
+• Operators(i.e. +, -, =, ==, +=, <<, etc. ) and the left-hand and right-hand arguments.
+
+=== page 374 ===
+C.13. Code Layout and Indentation 349
+• The ternary operators (?, :) and the left-hand condition, and right-hand values.
+• Control statements (i.e. if, for, while, switch, etc.) and their conditional statements or
+arguments.
+• The different parts of a for control statement.
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+...
+}
+• A method call parentheses and its content
+this->SomeMethod(param, a + b);
+Thus, for a class declaration we would write
+template <typename TInputImage, typename TOutputImage = TInputImage>
+class ITK_TEMPLATE_EXPORT SpecializedFilter
+: public ImageToImageFilter<TInputImage, TOutputImage>
+{
+public:
+using Self = SpecializedFilter;
+using Superclass = ImageToImageFilter<TInputImage, TOutputImage>;
+using Pointer = SmartPointer<Self>;
+using ConstPointer = SmartPointer<const Self>;
+/** Method for creation through the object factory. */
+itkNewMacro(Self);
+/** Run-time type information (and related methods) */
+itkOverrideGetNameOfClassMacro(SpecializedFilter);
+// ...
+};
+And for a class constructor we would write
+template <typename TInputImage, typename TOutputImage>
+SpecializedFilter<TInputImage, TOutputImage>::SpecializedFilter()
+{
+// The filter requires two inputs
+this->SetNumberOfRequiredInputs(2);
+}
+Trailing white spaces are not allowed in ITK.
+
+=== page 375 ===
+350 Appendix C. Coding Style Guide
+C.13.7 Grouping
+Unnecessary parentheses for grouping hinder reading the code. The C++ precedence and associativ-
+ity (the order in which the operands are evaluated) of operators must be taken into account to avoid
+using unnecessary parentheses.
+As a general principle, these apply to condition expressions, and statements where mathematical,
+logical or bitwise operations are performed.
+Conditional Expressions
+In conditional expressions contained in control statements (e.g. if, for, while, etc.) composed by
+multiple operands (e.g. joined using the logical operators), assignments and other constructs where
+such expressions are involved, the use of excessive parentheses is discouraged.
+For example, the style below:
+if (modelFile == "tri3-q.meta" && (s == 2 || s == 1))
+{
+...
+}
+else
+{
+...
+}
+is recommended over:
+if ((modelFile == "tri3-q.meta") && ((s == 2) || (s == 1)))
+{
+...
+}
+else
+{
+...
+}
+Assignments
+In assignments, the operator precedence and associativity rules apply to help keeping the code read-
+able and void of operators in-excess. In assignments that do not involve long expressions that would
+otherwise be hard and time-consuming to interpret, the use of parentheses should be avoided.
+For example, in
+
+=== page 376 ===
+C.13. Code Layout and Indentation 351
+sum[dim] += (component * weight);
+grouping is not necessary, as only a single operator exists in the right-hand operand. Hence, instead
+of writing the above code, community members should rather write:
+sum[dim] += component * weight;
+Return Statements
+In return statements, using parentheses should be avoided when they are not strictly necessary for
+the evaluation of the returned term. For example, when returning variables or method calls, as in:
+OutputType
+Evaluate(const PointType & point) const override
+{
+ContinuousIndexType index;
+this->GetInputImage()->TransformPhysicalPointToContinuousIndex(point,
+index);
+// No thread info passed in, so call method that doesn't need thread
+// identifier.
+return this->EvaluateDerivativeAtContinuousIndex(index);
+}
+The same principle applies when returning the result of an algebraic, logical or bitwise operation
+that does not require using parentheses to specify evaluation preference, such as in:
+template <typename TPoint>
+double
+SimpleSignedDistance(const TPoint & p)
+{
+...
+return accum - radius;
+}
+instead of writing return (accum - radius);.
+Or in:
+bool
+RealTimeStamp::operator>(const Self & other) const
+{
+if (this->m_Seconds > other.m_Seconds)
+{
+return true;
+
+=== page 377 ===
+352 Appendix C. Coding Style Guide
+}
+if (this->m_Seconds < other.m_Seconds)
+{
+return false;
+}
+return this->m_MicroSeconds > other.m_MicroSeconds;
+}
+Or in:
+IntegerType mixBits(const IntegerType & u, const IntegerType & v) const
+{
+return hiBit(u) | loBits(v);
+}
+C.13.8 Alignment
+In every ITK ﬁle, the following code parts always start in column one:
+• Copyright notice.
+• Namespace opening/closing braces.
+• Include guards.
+The following speciﬁc parts of a class declaration always start in column one:
+• Class documentation.
+• Template declaration.
+• Class declaration, including its opening/closing braces.
+• Manual instantiation preprocessor directives.
+• Access modiﬁers.
+For instance,
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+
+=== page 378 ===
+C.13. Code Layout and Indentation 353
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+#ifndef itkImage_h
+#define itkImage_h
+#include "itkImageBase.h"
+namespace itk
+{
+/** \class Image
+* \brief Templated N-dimensional image class.
+*
+* Detailed documentation...
+*/
+template <typename TPixel, unsigned int VImageDimension = 2>
+class ITK_TEMPLATE_EXPORT Image : public ImageBase<VImageDimension>
+{
+public:
+...
+protected:
+...
+private:
+...
+};
+} // end namespace itk
+#ifndef ITK_MANUAL_INSTANTIATION
+# include "itkImage.hxx"
+#endif
+#endif // itkImage_h
+In a class implementation, the following code parts always start in column one:
+• Method deﬁnition,
+• Method opening/closing braces.
+
+=== page 379 ===
+354 Appendix C. Coding Style Guide
+For instance,
+template <typename TPixel, unsigned int VImageDimension>
+unsigned int
+Image<TPixel, VImageDimension>::GetNumberOfComponentsPerPixel() const
+{
+...
+}
+Member data declarations should also be aligned when they are declared in consecutive lines.
+std::string m_FileName;
+ConstTransformListType m_TransformList;
+bool m_AppendMode{ false };
+bool m_UseCompression{ false };
+typename TransformIOType::Pointer m_TransformIO;
+By virtue of the principles in Section , method calls on consecutive lines should not align their
+parentheses, i.e. use:
+normalVectorFilter->SetIsoLevelLow(-m_CurvatureBandWidth - dimension);
+normalVectorFilter->SetIsoLevelHigh(m_CurvatureBandWidth + dimension);
+normalVectorFilter->SetMaxIteration(m_MaxNormalIteration);
+normalVectorFilter->SetUnsharpMaskingFlag(m_NormalProcessUnsharpFlag);
+normalVectorFilter->SetUnsharpMaskingWeight(m_NormalProcessUnsharpWeight);
+avoiding:
+normalVectorFilter->SetIsoLevelLow (-m_CurvatureBandWidth - dimension);
+normalVectorFilter->SetIsoLevelHigh (m_CurvatureBandWidth + dimension);
+normalVectorFilter->SetMaxIteration (m_MaxNormalIteration);
+normalVectorFilter->SetUnsharpMaskingFlag (m_NormalProcessUnsharpFlag);
+normalVectorFilter->SetUnsharpMaskingWeight(m_NormalProcessUnsharpWeight);
+The same principle applies to consecutive statements involving any type of operator. Prefer:
+double weight = 0.;
+double distance = 0.;
+over
+double weight = 0.;
+double distance = 0.;
+Lines exceeding the recommended line length in ITK that are split in several lines must be consec-
+utive, and must be aligned with two-space indentation:
+
+=== page 380 ===
+C.13. Code Layout and Indentation 355
+if (coeff.size() > m_MaximumKernelWidth)
+{
+itkWarningMacro(
+"Kernel size has exceeded the specified maximum width of "
+<< m_MaximumKernelWidth << " and has been truncated to "
+<< static_cast<unsigned long>(coeff.size())
+<< " elements. You can raise "
+"the maximum width using the SetMaximumKernelWidth method.");
+break;
+}
+is preferred over
+if (coeff.size() > m_MaximumKernelWidth)
+{
+itkWarningMacro("Kernel size has exceeded the specified maximum width of "
+<< m_MaximumKernelWidth << " and has been truncated to "
+<< static_cast<unsigned long>(coeff.size()) << " elements. You can raise "
+"the maximum width using the SetMaximumKernelWidth method.");
+break;
+}
+The same principle applies to method declarations:
+unsigned int
+GetSplitInternal(unsigned int dim,
+unsigned int i,
+unsigned int numberOfPieces,
+IndexValueType regionIndex[],
+SizeValueType regionSize[]) const override;
+is preferred over
+unsigned int GetSplitInternal( unsigned int dim,
+unsigned int i,
+unsigned int numberOfPieces,
+IndexValueType regionIndex[],
+SizeValueType regionSize[] ) const override;
+C.13.9 Line Splitting Policy
+Lines exceeding the recommended line length in ITK must be split in the necessary amount of lines.
+This policy is enforced by the KWStyle pre-commit hooks (see Section C.3.2 on page 314).
+If a line has to be split, the following preference order is established in ITK:
+
+=== page 381 ===
+356 Appendix C. Coding Style Guide
+• Split the right-hand operand in an assignment =, e.g.
+const typename FixedImageType::RegionType & fixedRegion =
+m_FixedImage->GetLargestPossibleRegion();
+• Split after the comma separator (,) in a list, e.g.
+using FilterType = AddImageFilter<BiasFieldControlPointLatticeType,
+BiasFieldControlPointLatticeType,
+BiasFieldControlPointLatticeType>
+• Split before the math operator (+, *, ||, &&, etc.) in an arithmetic or logical operation:, e.g.
+while (m_ElapsedIterations++ < m_MaximumNumberOfIterations[m_CurrentLevel]
+&& m_CurrentConvergenceMeasurement > m_ConvergenceThreshold)
+or
+centerFixedIndex[k] =
+static_cast<ContinuousIndexValueType>(fixedIndex[k])
++ static_cast<ContinuousIndexValueType>(fixedSize[k] - 1) / 2.0;
+C.13.10 Empty Lines
+As a general rule, empty lines should be used to separate code blocks that semantically belong to
+separate operations, or when a portion of code is too long. In the latter case, adding documentation
+lines contributes to the readability of the code.
+However, no empty lines shall be added between:
+• The accessor type (public, protected, private) and the declaration that immediately fol-
+lows it.
+• An opening/closing brace ({/}) and its subsequent/preceding line (e.g. nested namespace
+braces, method deﬁnition and its body, control statements, etc).
+However, an empty line should exist in a header ﬁle (.h)
+• Between the Copyright notice and the include guards (e.g. #ifndef itkBoxImageFilter -
+h).
+• Between the pre-processor directives and the header includes.
+• Between the header includes and the ITK namespace (i.e. namespace itk).
+
+=== page 382 ===
+C.13. Code Layout and Indentation 357
+• Between the ITK namespace brace and the class documentation.
+• Between the class documentation and the class declaration.
+• Between the access modiﬁer and its preceding declaration, unless for the ﬁrst declaration of
+public.
+• Between method declarations (including their corresponding documentation block).
+• Between a member method declaration and any member variable declaration that immediately
+follows.
+• Between the ITK namespace end brace }// end namespace itk and further pre-processor
+directives #ifndef ITK MANUAL INSTANTIATION.
+• Between the closing pre-processor directives and include guards #endif.
+For instance,
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+#ifndef itkBoxImageFilter_h
+#define itkBoxImageFilter_h
+#include "itkImageToImageFilter.h"
+#include "itkCastImageFilter.h"
+namespace itk
+{
+/** \class BoxImageFilter
+* \brief A base class for all the filters working on a box neighborhood.
+*
+* This filter provides the code to store the radius information about the
+* neighborhood used in the subclasses.
+* It also conveniently reimplement the GenerateInputRequestedRegion() so
+* that region is well defined for the provided radius.
+
+=== page 383 ===
+358 Appendix C. Coding Style Guide
+*
+* \author Gaetan Lehmann. Biologie du Developpement et de la Reproduction,
+* INRA de Jouy-en-Josas, France.
+* \ingroup ITKImageFilterBase
+*/
+template <typename TInputImage, typename TOutputImage>
+class ITK_TEMPLATE_EXPORT BoxImageFilter
+: public ImageToImageFilter<TInputImage, TOutputImage>
+{
+public:
+ITK_DISALLOW_COPY_AND_ASSIGN(BoxImageFilter);
+/** Standard class type alias. */
+using Self = BoxImageFilter;
+using Superclass = ImageToImageFilter<TInputImage, TOutputImage>;
+...
+protected:
+BoxImageFilter();
+˜BoxImageFilter() override = default;
+void
+GenerateInputRequestedRegion() override;
+void
+PrintSelf(std::ostream & os, Indent indent) const override;
+private:
+RadiusType m_Radius;
+};
+} // end namespace itk
+#ifndef ITK_MANUAL_INSTANTIATION
+# include "itkBoxImageFilter.hxx"
+#endif
+#endif // itkBoxImageFilter_h
+An empty line should exist in an implementation ﬁle (.cxx, .hxx):
+• Between the Copyright notice and the include guard (e.g. #ifndef itkBoxImageFilter -
+hxx).
+• Between the pre-processor directives and the header includes.
+• Between the header includes and the class implementation.
+• Between the ITK namespace end brace }// end namespace itk and closing include guard
+#endif.
+
+=== page 384 ===
+C.13. Code Layout and Indentation 359
+Two empty lines are recommended between method deﬁnitions for the sake of readability. For
+instance,
+/*=========================================================================
+*
+* Copyright NumFOCUS
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*
+*=========================================================================*/
+#ifndef itkSpecializedImageFilter_hxx
+#define itkSpecializedImageFilter_hxx
+#include "itkProgressAccumulator.h"
+namespace itk
+{
+template <typename TInputImage, typename TOutputImage>
+SpecializedImageFilter<TInputImage, TOutputImage>::SpecializedImageFilter()
+{
+this->DynamicMultiThreadingOn();
+}
+template <typename TInputImage, typename TOutputImage>
+void
+SpecializedImageFilter<TInputImage, TOutputImage>::SetRadius(
+const RadiusType & radius)
+{
+if (m_Radius != radius)
+{
+m_Radius = radius;
+this->Modified();
+}
+}
+template <typename TInputImage, typename TOutputImage>
+void
+SpecializedImageFilter<TInputImage, TOutputImage>::PrintSelf(
+std::ostream & os,
+Indent indent) const
+
+=== page 385 ===
+360 Appendix C. Coding Style Guide
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Radius: " << m_Radius << std::endl;
+}
+} // end namespace itk
+#endif // itkSpecializedImageFilter_hxx
+Logical code blocks that must dwell in the same method but which may not be tightly related can be
+separated by two empty lines at most, e.g.
+int
+itkHMinimaImageFilterTest(int argc, char * argv[])
+{
+...
+hMinimaFilter->SetInput(reader->GetOutput());
+// Run the filter
+ITK_TRY_EXPECT_NO_EXCEPTION(hMinimaFilter->Update());
+// Write the output
+using WriterType = itk::ImageFileWriter<OutputImageType>;
+auto writer = WriterType::New();
+writer->SetFileName(argv[2]);
+writer->SetInput(hMinimaFilter->GetOutput());
+ITK_TRY_EXPECT_NO_EXCEPTION(writer->Update());
+std::cout << "Test finished." << std::endl;
+return EXIT_SUCCESS;
+}
+However, it is preferable to use a single empty line and use a comment block using the // character
+to describe the part of the code at issue, as in:
+int
+itkHMinimaImageFilterTest(int argc, char * argv[])
+{
+if (argc != 5)
+{
+std::cerr << "Missing parameters." << std::endl;
+std::cerr << "Usage: " << itkNameOfTestExecutableMacro(argv);
+std::cerr << " inputImageFile"
+<< " outputImageFile"
+<< " height"
+<< " fullyConnected" << std::endl;
+
+=== page 386 ===
+C.13. Code Layout and Indentation 361
+return EXIT_FAILURE;
+}
+// Define the input and output pixel types and their associated image types.
+constexpr unsigned int Dimension = 2;
+using InputPixelType = short;
+using OutputPixelType = unsigned char;
+...
+}
+or just have an empty line before and after the comment, such as in:
+template <typename TInputImage, typename TMaskImage, typename TOutputImage>
+void
+N4BiasFieldCorrectionImageFilter<TInputImage, TMaskImage, TOutputImage>::
+SharpenImage(const RealImageType * unsharpenedImage,
+RealImageType * sharpenedImage) const
+{
+const auto maskImageBufferRange =
+MakeImageBufferRange(this->GetMaskImage());
+const auto confidenceImageBufferRange =
+MakeImageBufferRange(this->GetConfidenceImage());
+const MaskPixelType maskLabel = this->GetMaskLabel();
+const bool useMaskLabel = this->GetUseMaskLabel();
+// Build the histogram for the uncorrected image. Store copy
+// in a vnl_vector to utilize vnl FFT routines. Note that variables
+// in real space are denoted by a single uppercase letter whereas their
+// frequency counterparts are indicated by a trailing lowercase 'f'.
+RealType binMaximum = NumericTraits<RealType>::NonpositiveMin();
+RealType binMinimum = NumericTraits<RealType>::max();
+ImageRegionConstIterator<RealImageType> itU(
+unsharpenedImage, unsharpenedImage->GetLargestPossibleRegion());
+...
+}
+Empty lines are not allowed to contain white spaces in ITK.
+Logical blocks may be separated by a single-line comment (// Comment) if necessary
+in the implementation ﬁle (.h). No comment line or any other separation string (e.g.
+/***********************/) must be placed between the deﬁnition of two methods in the im-
+plementation ﬁle (.cxx, .hxx).
+
+=== page 387 ===
+362 Appendix C. Coding Style Guide
+C.13.11 New Line Character
+Use std::endl to introduce a new line instead of \n in string literals, e.g.
+template <typename TInputImage>
+void
+MinimumMaximumImageCalculator<TInputImage>::PrintSelf(std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Minimum: "
+<< static_cast<typename NumericTraits<PixelType>::PrintType>(m_Minimum)
+<< std::endl;
+os << indent << "Maximum: "
+<< static_cast<typename NumericTraits<PixelType>::PrintType>(m_Maximum)
+<< std::endl;
+os << indent << "IndexOfMinimum: " << m_IndexOfMinimum << std::endl;
+os << indent << "IndexOfMaximum: " << m_IndexOfMaximum << std::endl;
+itkPrintSelfObjectMacro(Image);
+os << indent << "Region: " << std::endl;
+m_Region.Print(os, indent.GetNextIndent());
+os << indent << "RegionSetByUser: " << m_RegionSetByUser << std::endl;
+}
+C.13.12 End Of File Character
+The ﬁle must be terminated by a (preferably single) blank line. This policy is enforced by the
+KWStyle pre-commit hooks (see Section C.3.2 on page 314).
+C.14 Increment/decrement Operators
+Systematically use the pre-increment(decrement) syntax, instead of the post-increment(decrement)
+syntax:
+for (unsigned int i = 0; i < ImageDimension; ++i)
+{
+...
+}
+Although the advantage can be very little when using it with a standard type, in the case of iterators
+over potentially large structures, the optimization performed by modern compilers may involve a
+signiﬁcant advantage:
+
+=== page 388 ===
+C.15. Trailing Return Types 363
+while (it != m_Container.end())
+{
+...
+++it;
+}
+C.15 Trailing Return Types
+Whenever choosing between a trailing return type (as introduced with C++11) and the old form of
+having the return type before the function name (as was already supported by C++98), prefer the
+form that is the shortest, and the simplest.
+In the following example, the old form is preferred over a trailing return type:
+// Preferred:
+template <typename T1, typename T2>
+bool
+AlmostEquals(T1 x1, T2 x2)
+// Rather than:
+template <typename T1, typename T2>
+auto
+AlmostEquals(T1 x1, T2 x2) -> bool
+In the following example, a trailing return type is preferred over the old form:
+// Preferred:
+template <typename TValue, unsigned int VLength>
+auto
+FixedArray<TValue, VLength>::Size() const -> SizeType
+// Rather than:
+template <typename TValue, unsigned int VLength>
+typename FixedArray<TValue, VLength>::SizeType
+FixedArray<TValue, VLength>::Size() const
+C.16 Empty Arguments in Methods
+The use of the void keyword is discouraged for methods not requiring input arguments. Hence, they
+are declared and called with an empty opening/closing parenthesis pair:
+
+=== page 389 ===
+364 Appendix C. Coding Style Guide
+/** Method doc. */
+void
+methodName();
+and
+this->methodName();
+C.17 Ternary Operator
+The use of the ternary operator
+for (unsigned int i = 0; i < m_NumOfThreads; ++i)
+{
+for (unsigned int j = (i == 0 ? 0 : m_Boundary[i - 1] + 1);
+j <= m_Boundary[i];
+++j)
+{
+m_GlobalZHistogram[j] = m_Data[i].m_ZHistogram[j];
+}
+}
+is generally discouraged in ITK, especially in cases where complicated statements have any part of
+the ternary operator.
+Thus, the above should be expanded to
+for (unsigned int i = 0; i < m_NumOfThreads; ++i)
+{
+if (i == 0)
+{
+for (unsigned int j = 0; j <= m_Boundary[i]; ++j)
+{
+m_GlobalZHistogram[j] = m_Data[i].m_ZHistogram[j];
+}
+}
+else
+{
+for (unsigned int j = m_Boundary[i - 1] + 1; j <= m_Boundary[i]; ++j)
+{
+m_GlobalZHistogram[j] = m_Data[i].m_ZHistogram[j];
+}
+}
+}
+or, performing a code refactoring:
+
+=== page 390 ===
+C.18. Using Standard Macros 365
+for (unsigned int j = 0; j <= m_Boundary[i]; ++j)
+{
+m_GlobalZHistogram[j] = m_Data[0].m_ZHistogram[j];
+}
+for (unsigned int i = 1; i < m_NumOfThreads; ++i)
+{
+for (unsigned int j = m_Boundary[i - 1] + 1; j <= m_Boundary[i]; ++j)
+{
+m_GlobalZHistogram[j] = m_Data[i].m_ZHistogram[j];
+}
+}
+However, in simple constructs, such as when initializing a variable that could be const, e.g.
+for (unsigned int i = 0; j < ImageDimension; ++i)
+{
+const elementSign = (m_Step[i] > 0) ? 1.0 : -1.0;
+flipMatrix[i][i] = elementSign;
+}
+a ternary operator can have signiﬁcant advantage in terms of the reading speed over the alternative
+if-else statement with duplicated syntax:
+for (unsigned int i = 0; j < ImageDimension; ++i)
+{
+if (m_Step[i] > 0)
+{
+elementSign = 1.0;
+}
+else
+{
+elementSign = -1.0;
+}
+flipMatrix[i][i] = elementSign;
+}
+And hence, the ternary operator is accepted in such cases.
+C.18 Using Standard Macros
+There are several macros deﬁned in the ﬁle itkMacro.h. These macros should be used because
+they perform several important operations that if not done correctly can cause serious, hard to debug
+problems in the system.
+These operations are:
+• Object modiﬁed time is properly managed.
+
+=== page 391 ===
+366 Appendix C. Coding Style Guide
+• Debug information is printed.
+• Reference counting is handled properly.
+• Disallow copy semantics by deleting copy constructor and assignment operator.
+Some of the more important object macros are:
+• itkNewMacro(T): Creates the static class method New() that interacts with the object factory
+to instantiate objects. The method returns a SmartPointer<T> properly reference counted.
+• itkOverrideGetNameOfClassMacro(thisClass): Adds an override of the
+GetNameOfClass() method to the class.
+• ITK DISALLOW COPY AND ASSIGN(TypeName): Disallow copying by declaring copy con-
+structor and assignment operator deleted. This must be declared in the public section.
+• itkDebugMacro(x): If debug is set on a subclass of itk::Object, prints debug information
+to the appropriate output stream.
+• itkStaticConstMacro(name, type, value): Creates a static const member of type
+type and sets it to the value value.
+• itkSetMacro(name, type): Creates a method SetName() that takes an argument of type
+type.
+• itkGetMacro(name, type): Creates a method GetName() that returns a non-const value of
+type type.
+• itkGetConstMacro(name, type): Creates a method GetName() that returns a const value
+of type type.
+• itkSetStringMacro(name): Creates a method SetName() that takes an argument of type
+const char*.
+• itkGetStringMacro(name): Creates a method GetName() that returns an argumentof type
+const char*.
+• itkBooleanMacro(name): Creates two methods named NameOn and NameOff that set
+true/false boolean values.
+• itkSetObjectMacro(name, type): Creates a method SetName() that takes argument type
+type *. For ITK objects, itkSetObjectMacro must be used in lieu of itkSetMacro.
+• itkGetConstObjectMacro(name, type): Creates a method named GetName() that returns
+a itk::SmartPointer to a type type.
+• itkSetConstObjectMacro(name, type): Creates a method SetName() that takes an argu-
+ment of type const type *.
+
+=== page 392 ===
+C.18. Using Standard Macros 367
+• itkGetConstObjectMacro(name, type): Creates a method named GetName() that returns
+a const itk::SmartPointer to a type type.
+• itkSetClampMacro(name, type, min, max): Creates a method named SetName() that
+takes an argument of type type constraining it to the [min, max] closed interval.
+Furthermore, the ITK symbol visibility is governed by some macros using the following rules:
+• $ModuleName EXPORT: export for non-templated classes.
+• ITK TEMPLATE EXPORT: export for templated classes.
+• ITK FORWARD EXPORT: export for forward declarations.
+This supports the all the combinations of:
+• macOS, Linux and Windows operating systems,
+• the shared BUILD SHARED LIBS ON and OFF static linking modes,
+• explicit and implicit template instantiation,
+• the CMake CMAKE CXX VISIBILITY PRESET ﬂag set to hidden (i.e.
+-fvisibility=hidden),
+• the CMake ﬂag CMAKE WINDOWS EXPORT ALL SYMBOLS:BOOL=ON.
+Please review this ﬁle and become familiar with these macros.
+All classes must declare the basic macros for object creation and run-time type information (RTTI):
+/** Method for creation through the object factory. */
+itkNewMacro(Self);
+/** Run-time type information (and related methods). */
+itkOverrideGetNameOfClassMacro(Image);
+Basic types (e.g. int, double, etc.) must be returned by value using the method deﬁned through
+the itkGetMacro macro; member data pointers that must not be modiﬁed should be returned using
+the method deﬁned through the itkGetConstMacro.
+When using a macro that accepts a statement, a semi-colon (;) is not required for the argument, e.g.
+ITK_TRY_EXPECT_NO_EXCEPTION(writer->Update());
+
+=== page 393 ===
+368 Appendix C. Coding Style Guide
+C.19 Exception Handling
+ITK exceptions are deﬁned in itkExceptionObject.h. Derived exception classes include:
+• itkImageFileReaderException.h for exceptions thrown while trying to read image ﬁles
+(i.e. DICOM ﬁles, JPEG ﬁles, metaimage ﬁles, etc.).
+• itkMeshFileReaderException.h for exceptions thrown while trying to read mesh ﬁles.
+• itkMeshFileWriterrException.h for exceptions thrown while trying to write mesh ﬁles.
+Methods throwing exceptions must indicate so in their declaration as in:
+/** Initialize the components related to supporting multiple threads. */
+virtual void
+MultiThreadingInitialize() throw(ExceptionObject);
+When a code block is liable to throw an exception, a try/catch block must be used to deal with the
+exception. The following rules apply to such blocks
+• The exception object should generally be redirected to the error output std::cerr and be
+trailed with a line break std::endl.
+• In classes that have a member to store the error messages (e.g. m ExceptionMessage), the
+exception description must be obtained using GetDescription() and be assigned to the ex-
+ception message member.
+• Otherwise, the error shall be re-thrown to the caller.
+For instance,
+try
+{
+// Code liable to throw an exception
+}
+catch (const ExceptionObject & exc)
+{
+std::cerr << exc << std::endl;
+}
+catch (const std::exception & exc)
+{
+std::cerr << exc.what() << std::endl;
+}
+For instance,
+
+=== page 394 ===
+C.19. Exception Handling 369
+try
+{
+m_ExceptionMessage = "";
+this->TestFileExistanceAndReadability();
+}
+catch (const ExceptionObject & exc)
+{
+m_ExceptionMessage = exc.GetDescription();
+}
+For instance,
+// Do the optimization
+try
+{
+m_Optimizer->StartOptimization();
+}
+catch (const ExceptionObject & exc)
+{
+// An error has occurred in the optimization.
+// Update the parameters.
+m_LastTransformParameters = m_Optimizer->GetCurrentPosition();
+// Pass the exception to the caller
+throw exc;
+}
+Exceptions can also be thrown outside try/catch blocks, when there is sufﬁcient evidence for that,
+e.g. a ﬁlename to be read is empty. In such cases, depending on the exception class the following
+information should be included:
+• the ﬁle
+• the line
+• the error message
+of the related exception, e.g.
+if (m_FileName == "")
+{
+throw MeshFileReaderException(
+__FILE__, __LINE__, "FileName must be specified", ITK_LOCATION);
+}
+See Section 3.2.5 on page 29 for details about error handling in ITK.
+
+=== page 395 ===
+370 Appendix C. Coding Style Guide
+C.19.1 Errors in Pipelines
+When in a function an element must have a given value, a check must ensure that such condition is
+met. The condition is generally being non-null (e.g. for I/O images), or different from zero (e.g. for
+sizes, etc.).
+When the I/O objects are not set, the ITK itkAssertInDebugAndIgnoreInReleaseMacro macro
+is used: the ITK processing framework should handle this situation and throw the appropriate ex-
+ception (e.g. the itk::ProcessObject class), such macro assertion is preferred over an exception,
+e.g.
+template <typename TInputImage, typename TOutputImage>
+void
+BinShrinkImageFilter<TInputImage,
+TOutputImage>::GenerateInputRequestedRegion()
+{
+// Call the superclass' implementation of this method.
+Superclass::GenerateInputRequestedRegion();
+// Get pointers to the input and output.
+InputImageType * inputPtr = const_cast<InputImageType *>(this->GetInput());
+const OutputImageType * outputPtr = this->GetOutput();
+itkAssertInDebugAndIgnoreInReleaseMacro(inputPtr != nullptr);
+itkAssertInDebugAndIgnoreInReleaseMacro(outputPtr);
+...
+}
+e.g
+template <typename TInputImage, typename TOutputImage>
+void
+PatchBasedDenoisingBaseImageFilter<TInputImage, TOutputImage>::
+SetPatchWeights(const PatchWeightsType & weights)
+{
+itkAssertOrThrowMacro(
+this->GetPatchLengthInVoxels() == weights.GetSize(),
+"Unexpected patch size encountered while setting patch weights");
+...
+}
+The itkAssertInDebugAndIgnoreInReleaseMacro macro is useful for logic checks in perfor-
+mance sections that should never be violated. itkAssertOrThrowMacro is ﬁne for non-performance
+critical sections where it would be helpful to also add an error message.
+
+=== page 396 ===
+C.20. Messages 371
+C.20 Messages
+C.20.1 Messages in Macros
+Messages written for debugging purposes which are deemed to be appropriate to remain in the code,
+and those reported when raising exceptions should be using the output stream operator (<<) to add
+the message to any previous string in the buffer. Messages should start with capitals and should not
+ﬁnish with a period. Self-contained sentences must be streamed.
+itkDebugMacro(<< "Computing Bayes Rule");
+or
+itkExceptionMacro(<< "The size of the mask differs from the input image");
+C.20.2 Messages in Tests
+ITK tests are run automatically, and hence, results are not read by humans. Although at times it
+may be beneﬁcial (e.g. when a large number of regressions are done in a test, checking different
+image types, or using different approaches), tests should not generally contain messages sent to the
+standard output.
+One of the general exceptions is a message at the end of the test signaling that the test has ended:
+...
+std::cout << "Test finished." << std::endl;
+return EXIT_SUCCESS;
+In case of test failure, this allows ITK maintainers to know whether the issue came from the test
+execution or from a potential regression against a baseline.
+When failures are to be reported in a test (i.e. if an insufﬁcient number of test arguments are provided
+or a regression fails), messages must be redirected to the error output.
+When an insufﬁcient number of parameters are found, the test arguments should be written in medial
+capitals, starting with lower cases.
+if (argc != 3)
+{
+std::cerr << "Missing parameters." << std::endl;
+std::cerr << "Usage: " << itkNameOfTestExecutableMacro(argv);
+std::cerr << " inputImage outputImage" << std::endl;
+return EXIT_FAILURE;
+}
+
+=== page 397 ===
+372 Appendix C. Coding Style Guide
+If the length of the message is longer than 200 characters, the argument list must be split in its
+individual components, leaving a white space at the beginning of each line, and the std::cerr
+redirection should only exist on the ﬁrst line. A ﬁnal line break must be always added. Optional
+arguments must be enclosed in square brackets [].
+if (argc < 3)
+{
+std::cerr << "Missing parameters." << std::endl;
+std::cerr << "Usage: " << itkNameOfTestExecutableMacro(argv);
+std::cerr << " inputImage"
+<< " outputImage"
+<< " [foregroundValue]"
+<< " [backgroundValue]" << std::endl;
+return EXIT_FAILURE;
+}
+When a regression fails in a check, it must be clearly stated that the test failed, and details about the
+method that failed to return the correct value, as well as the expected and returned values, must be
+provided:
+bool tf = colors->SetColor(0, 0, 0, 0, name);
+if (tf != true)
+{
+std::cerr << "Test failed!" << std::endl;
+std::cerr << "Error in itk::ColorTable::SetColor" << std::endl;
+std::cerr << "Expected: " << true << ", but got: " << tf << std::endl;
+return EXIT_FAILURE;
+}
+If any index is involved (i.e. the test failure stems from a given index position when checking the
+values of a list, image, etc.), the index at issue must be speciﬁed in the message:
+// Check the content of the result image
+const OutputImageType::PixelType expectedValue =
+static_cast<OutputImageType::PixelType>(valueA * valueB);
+const OutputImageType::PixelType epsilon = 1e-6;
+while (!oIt.IsAtEnd())
+{
+if (!itk::Math::FloatAlmostEqual(oIt.Get(), expectedValue, 10, epsilon))
+{
+std::cerr.precision(
+static_cast<int>(itk::Math::abs(std::log10(epsilon))));
+std::cerr << "Test failed!" << std::endl;
+std::cerr << "Error in pixel value at index [" << oIt.GetIndex() << "]"
+<< std::endl;
+std::cerr << "Expected value " << expectedValue << std::endl;
+std::cerr << " differs from " << oIt.Get();
+std::cerr << " by more than " << epsilon << std::endl;
+return EXIT_FAILURE;
+}
+
+=== page 398 ===
+C.21. Concept Checking 373
+++oIt;
+}
+C.21 Concept Checking
+C.22 Printing Variables
+All member variables, regardless of whether they are publicly exposed or not, must be printed in a
+class’ PrintSelf method. Besides being an important sanity check that allows to identify uninitial-
+ized variables, it allows to know the state of a class instance at any stage.
+The basic conventions for printing member variables are:
+• Each variable must be printed on a new line and be indented.
+• The name of the variable must immediately follow to the indentation.
+• The Superclass must always be printed.
+Thus, the general layout for printing member variables is:
+Superclass::PrintSelf(os, indent);
+os << indent << "<MemberVariableName>" << <MemberVariableValue> << std::endl;
+The following additional conventions apply to printing member variables:
+• When printing constructs such as matrices, double indentation should be used to print its
+contents using itk::Indent::GetNextIndent().
+• Objects that can be null (such as itk::SmartPointer) must be printed using the
+itkPrintSelfObjectMacro macro.
+• Without harm to the previous convention, constructs such as images can be printed using the
+Print method.
+• Objects that have been declared as a type alias must be casted statically using the
+NumericTraits<Type>::PrintType helper formatting.
+• The order of the variables should be the same used in their declaration.
+For instance,
+
+=== page 399 ===
+374 Appendix C. Coding Style Guide
+template <typename TInputImage>
+void
+MinimumMaximumImageCalculator<TInputImage>::PrintSelf(std::ostream & os,
+Indent indent) const
+{
+Superclass::PrintSelf(os, indent);
+os << indent << "Minimum: "
+<< static_cast<typename NumericTraits<PixelType>::PrintType>(m_Minimum)
+<< std::endl;
+os << indent << "Maximum: "
+<< static_cast<typename NumericTraits<PixelType>::PrintType>(m_Maximum)
+<< std::endl;
+os << indent << "IndexOfMinimum: " << m_IndexOfMinimum << std::endl;
+os << indent << "IndexOfMaximum: " << m_IndexOfMaximum << std::endl;
+itkPrintSelfObjectMacro(Image);
+os << indent << "Region: " << std::endl;
+m_Region.Print(os, indent.GetNextIndent());
+os << indent << "RegionSetByUser: " << m_RegionSetByUser << std::endl;
+}
+C.23 Checking for Null
+ITK’s itk::SmartPointer constructs can be checked against the null pointer using either the
+syntax
+itkSmartPtr.IsNull();
+or
+itkSmartPtr == nullptr;
+The latter, being more explicit, is preferred over the former.
+C.24 Writing Tests
+The following section provides additional rules that apply to writing tests in ITK.
+C.24.1 Code Layout in Tests
+The following general layout is recommended for ITK unit tests:
+
+=== page 400 ===
+C.24. Writing Tests 375
+• Input argument number check.
+• Input image read (or generation).
+• foo class instantiation and basic object checks (e.g. ITK EXERCISE BASIC OBJECT -
+METHODS).
+• foo class properties’ input argument read and test (e.g. using the macros in
+itkTestingMacro.h, such as ITK TEST SET GET VALUE, etc.).
+• foo class Update().
+• Regression checks.
+• Output image write.
+Note that constant declarations (e.g. image dimensions, etc.) and type alias declarations (e.g. pixel
+and image types, etc.) should be local to where they are used for the sake of readability. If the test
+main body uses them, they should be put after the input argument number check section.
+C.24.2 Regressions in Tests
+Tests should run as long as possible to report as much failures as possible before returning
+int
+itkAbsImageFilterAndAdaptorTest(int, char *[])
+{
+int testStatus = EXIT_SUCCESS;
+...
+// Check the content of the result image.
+const OutputImageType::PixelType epsilon = 1e-6;
+ot.GoToBegin();
+it.GoToBegin();
+while (!ot.IsAtEnd())
+{
+std::cout.precision(
+static_cast<int>(itk::Math::abs(std::log10(epsilon))));
+std::cout << ot.Get() << " = ";
+std::cout << itk::Math::abs(it.Get()) << std::endl;
+const InputImageType::PixelType input = it.Get();
+const OutputImageType::PixelType output = ot.Get();
+const OutputImageType::PixelType absolute = itk::Math::abs(input);
+if (!itk::Math::FloatAlmostEqual(absolute, output, 10, epsilon))
+{
+std::cerr.precision(
+static_cast<int>(itk::Math::abs(std::log10(epsilon))));
+std::cerr << "Test failed!" << std::endl;
+std::cerr << "Error in pixel value at index [" << oIt.GetIndex() << "]"
+
+=== page 401 ===
+376 Appendix C. Coding Style Guide
+<< std::endl;
+std::cerr << "Expected value "
+<< "abs(" << input << ") = " << absolute << std::endl;
+std::cerr << " differs from " << output();
+std::cerr << " by more than " << epsilon << std::endl;
+testStatus = EXIT_FAILURE;
+}
+++ot;
+++it;
+}
+//
+// Test AbsImageAdaptor
+//
+...
+// Check the content of the diff image.
+std::cout << "Comparing the results with those of an Adaptor" << std::endl;
+std::cout << "Verification of the output " << std::endl;
+// Create an iterator for going through the image output.
+OutputIteratorType dt(diffImage, diffImage->GetRequestedRegion());
+dt.GoToBegin();
+while (!dt.IsAtEnd())
+{
+std::cout.precision(
+static_cast<int>(itk::Math::abs(std::log10(epsilon))));
+const OutputImageType::PixelType diff = dt.Get();
+if (!itk::Math::FloatAlmostEqual(
+diff, (OutputImageType::PixelType)0, 10, epsilon))
+{
+std::cerr.precision(
+static_cast<int>(itk::Math::abs(std::log10(epsilon))));
+std::cerr << "Test failed!" << std::endl;
+std::cerr << "Error in pixel value at index [" << dt.GetIndex() << "]"
+<< std::endl;
+std::cerr << "Expected difference " << diff << std::endl;
+std::cerr << " differs from 0 ";
+std::cerr << " by more than " << epsilon << std::endl;
+testStatus = EXIT_FAILURE;
+}
+++dt;
+}
+std::cout << "Test finished." << std::endl;
+return testStatus;
+}
+Note that when dealing with real numbers, a tolerance parameter must be speciﬁed in or-
+der to avoid precision issues. Furthermore, setting the output message precision with
+std::cerr.precision(int n); is recommended to allow for easy identiﬁcation of the magni-
+
+=== page 402 ===
+C.24. Writing Tests 377
+tude of the error.
+When the magnitude of the error needs to be reported, as in the above examples, the error message
+should be split into different lines, all starting with the error output redirection std::cerr << "";.
+Care must be taken to appropriately add white space for a correct formatting of the message.
+C.24.3 Arguments in Tests
+Tests generally require input arguments, whether the ﬁlename of an input image, the output im-
+age ﬁlename for regression purposes, or a variety of other parameters to be set to a ﬁlter instance.
+However, some tests are self-contained and do not need any input parameter.
+In such cases, the test’s main method argument variables do not need to be speciﬁed. The generally
+accepted syntax for these cases is:
+int
+itkVersionTest(int, char *[])
+Otherwise, it may happen that some test may or may not accept arguments, depending on the imple-
+mentation. In such cases, the itkNotUsed ITK macro must be used to avoid compiler warnings:
+int
+itkGaborKernelFunctionTest(int itkNotUsed(argc), char * itkNotUsed(argv)[])
+When a test requires input arguments, a basic sanity check on the presence of the required arguments
+must be made. If the test does not have optional arguments, the exact match for the input arguments
+must be checked:
+if (argc != 3)
+{
+std::cerr << "Missing parameters." << std::endl;
+std::cerr << "Usage: " << itkNameOfTestExecutableMacro(argv);
+std::cerr << " inputImage outputImage " << std::endl;
+return EXIT_FAILURE;
+}
+If the test does have optional arguments, the presence of the set of compulsory arguments must be
+checked:
+if (argc < 3)
+{
+std::cerr << "Missing parameters." << std::endl;
+std::cerr << "Usage: " << itkNameOfTestExecutableMacro(argv);
+std::cerr << " inputImage"
+<< " outputImage"
+<< " [foregroundValue]"
+
+=== page 403 ===
+378 Appendix C. Coding Style Guide
+<< " [backgroundValue]" << std::endl;
+return EXIT_FAILURE;
+}
+C.24.4 Testing Enumeration Streaming
+The enumeration class streaming operator overload needs to be tested, e.g.
+// Test streaming enumeration for MathematicalMorphologyEnums::Algorithm
+// elements
+const std::set<itk::MathematicalMorphologyEnums::Algorithm> allAlgorithm{
+itk::MathematicalMorphologyEnums::Algorithm::BASIC,
+itk::MathematicalMorphologyEnums::Algorithm::HISTO,
+itk::MathematicalMorphologyEnums::Algorithm::ANCHOR,
+itk::MathematicalMorphologyEnums::Algorithm::VHGW
+};
+for (const auto & ee : allAlgorithm)
+{
+std::cout << "STREAMED ENUM VALUE MathematicalMorphologyEnums::Algorithm: "
+<< ee << std::endl;
+}
+C.24.5 Test Return Value
+Tests must always return a value of type int, even if bool is tempting:
+int
+itkVersionTest(int, char *[])
+Thus, if a test requires a variable to store its exit value due to the need of multiple regressions, an
+int variable must be declared:
+int
+itkAbsImageFilterAndAdaptorTest(int, char *[])
+{
+int testStatus = EXIT_SUCCESS;
+...
+return testStatus;
+Tests must exit gracefully using the values EXIT SUCCESS (in case of success) or EXIT FAILURE
+(in case of failure) deﬁned in the stdlib.h library values. Other ways of exiting tests such as
+exit(1);, exit(255);, or exit(EXIT FAILURE); are not allowed in ITK.
+
+=== page 404 ===
+C.25. Writing Examples 379
+C.25 Writing Examples
+Many ITK examples are used in this software guide to demonstrate ITK’s architecture and develop-
+ment.
+Thanks to scripting work, parts of the *.cxx example ﬁles within special placeholders are included
+in this software guide. The LATEXplaceholders available to the code for such purpose are:
+• Software Guide : BeginLatex and Software Guide : EndLatex: the text within these place-
+holders is included in this software guide for text explanations, e.g.
+// Software Guide : BeginLatex
+//
+// Noise present in the image can reduce the capacity of this filter to grow
+// large regions. When faced with noisy images, it is usually convenient to
+// pre-process the image by using an edge-preserving smoothing filter. Any of
+// the filters discussed in Section˜\ref{sec:EdgePreservingSmoothingFilters}
+// could be used to this end. In this particular example we use the
+// \doxygen{CurvatureFlowImageFilter}, so we need to include its header
+// file.
+//
+// Software Guide : EndLatex
+• Software Guide : BeginCodeSnippet and Software Guide : EndCodeSnippet: the text
+within these placeholders is included in this software guide for verbatim code snippets, e.g.
+// Software Guide : BeginCodeSnippet
+#include "itkCurvatureFlowImageFilter.h"
+// Software Guide : EndCodeSnippet
+Note that anything inside these gets inserted into the document; avoid blank lines or too much
+whitespace. Make sure any LATEXcomments included in the code are correct in terms of grammar,
+spelling, and are complete sentences.
+Note that the code should not exceed 79 columns or it will go out of margins in the ﬁnal document.
+It is recommended that the LATEXcomment blocks are aligned to the code for the sake of readability.
+C.26 Doxygen Documentation System
+Doxygen is an open-source, powerful system for automatically generating documentation from
+source code. To use Doxygen effectively, the developer must insert comments, delimited in a spe-
+cial way, that Doxygen extracts to produce the documentation. While there are a large number of
+options to Doxygen, ITK community members are required at a minimum to insert Doxygen com-
+mands listed in this section.
+
+=== page 405 ===
+380 Appendix C. Coding Style Guide
+See more at https://www.stack.nl/ dimitri/doxygen/
+C.26.1 General Principles
+ITK uses a subset of C-style Doxygen markdown. No other markdown style (e.g. Qt, Javadoc) shall
+be used.
+In ITK, documentation is placed before the documented construct (i.e. a class, a method, a variable,
+etc.).
+Although not the general rule, if a comment is too short or applies to a single line so that it is a clear
+candidate to dwell on that line, it can be placed on the same line using the // comment style, and
+leaving a single space before the statement-ending ; and the comment itself, e.g.
+template <typename TInputImage, typename TOutputImage>
+void
+SpecializedImageFilter<TInputImage, TOutputImage>::SpecializedMethod()
+{
+...
+OutputVectorRealType lambda11 = -(x1 * v1) / ((x - x1) * v1); // upper left
+OutputVectorRealType lambda12 = -(x1 * v2) / ((x - x1) * v2); // upper right
+OutputVectorRealType lambda21 = -(x2 * v1) / ((x - x2) * v1); // lower left
+OutputVectorRealType lambda22 = -(x2 * v2) / ((x - x2) * v2); // lower right
+...
+}
+Correct English and complete, grammatically correct sentences must be used when documenting.
+Finish the sentences with a period (.).
+C.26.2 Documenting Classes
+Classes must be documented using the \class, \brief, and \ingroup Doxygen commands, fol-
+lowed by the detailed class description. The comment starts with /**, each subsequent line has an
+aligned *, and the comment block terminates with a */ on a line of its own. A single white space
+should exist between these keywords/characters and the documentation body, e.g.
+/** \class Object
+* \brief Base class for most ITK classes.
+*
+* Object is the second-highest level base class for most itk objects.
+* It extends the base object functionality of LightObject by
+* implementing debug flags/methods and modification time tracking.
+*
+* \ingroup Module
+*/
+
+=== page 406 ===
+C.26. Doxygen Documentation System 381
+The \ingroup and other additional Doxygen keywords must be separated from their preceding and
+following lines by an empty comment * line.
+Doxygen keywords that may most commonly apply to complete a class documentation are
+• \note
+• \sa
+Math formulas in class documentation are formatted following the LATEXguidelines. For more infor-
+mation, please visit https://www.stack.nl/ dimitri/doxygen/manual/formulas.html.
+Every class must be documented.
+C.26.3 Documenting Methods
+The method Doxygen documentation must be placed in the header ﬁle (.h).
+A single white space should separate the comment characters (/**, *, or */) and the comment itself.
+The starting (/**) and ending (*/) comment characters must be placed on the same lines as the
+comment text, and the lines with the asterisk (*) character should be aligned, e.g.
+/** Provides opportunity for the data object to insure internal
+* consistency before access. Also causes owning source/filter (if
+* any) to update itself. The Update() method is composed of
+* UpdateOutputInformation(), PropagateRequestedRegion(), and
+* UpdateOutputData(). This method may call methods that throw an
+* InvalidRequestedRegionError exception. This exception will leave
+* the pipeline in an inconsistent state. You will need to call
+* ResetPipeline() on the last ProcessObject in your pipeline in
+* order to restore the pipeline to a state where you can call
+* Update() again. */
+virtual void
+Update();
+The base class virtual method documentation is automatically applied for such methods in derived
+class unless they are overridden. Virtual methods whose meaning or set of instructions differs from
+their base class need to be documented in the derived classes. If the base class method documentation
+applies, they need not to be documented in derived classes (e.g. the PrinSelf method).
+Intra-method documentation must be done where necessary using single-line comment style, and
+must be repeated for every line. A single white space should separate the comment character // and
+the comment itself, e.g.
+// We wish to copy whole lines, otherwise just use the basic implementation.
+// Check that the number of internal components match.
+if (inRegion.GetSize()[0] != outRegion.GetSize()[0] ||
+NumberOfInternalComponents !=
+
+=== page 407 ===
+382 Appendix C. Coding Style Guide
+ImageAlgorithm::PixelSize<OutputImageType>::Get(outImage))
+{
+ImageAlgorithm::DispatchedCopy<InputImageType, OutputImageType>(
+inImage, outImage, inRegion, outRegion);
+return;
+}
+Self-contained, complete sentences must end with a period.
+Every method must be documented.
+C.26.4 Documenting Data Members
+Class member variables should be documented through their corresponding Get##name/Set##name
+methods, using a comment block style shown in the following example:
+public:
+/** Set/Get the standard deviation of the Gaussian used for smoothing. */
+itkSetMacro(Sigma, SigmaArrayType);
+itkGetConstMacro(Sigma, SigmaArrayType);
+private:
+SigmaArrayType m_Sigma;
+The documentation block must be aligned to the Get##name/Set##name method indentation.
+For bool type variables, the recommended way of documenting its default value is using “On” for
+true and “Off” for false:
+/** Set/Get direction along the gradient to search.
+* Set to true to use the direction that the gradient is pointing;
+* set to false for the opposite direction. */
+itkGetConstMacro(Polarity, bool);
+itkSetMacro(Polarity, bool);
+itkBooleanMacro(Polarity);
+Member variables that do not have either a Get##name or a Set##name method should also be
+documented following the above guidelines.
+C.26.5 Documenting Macros
+The documentation block in a macro should start in column one, and should be placed immediately
+before the macro deﬁnition, and will use /* as the starting character, immediately followed by the
+body of the documentation, which shall be split into different lines starting with asterisks (*), aligned
+
+=== page 408 ===
+C.26. Doxygen Documentation System 383
+to the preceding asterisk character, with a single white space indentation for the text, and will end
+with the */ character. The macro deﬁnition should have a double indentation, e.g.
+/** This macro is used to print debug (or other information). They are
+* also used to catch errors, etc. Example usage looks like:
+* itkDebugMacro(<< "this is debug info" << this->SomeVariable); */
+#if defined(NDEBUG)
+# define itkDebugMacro(x)
+# define itkDebugStatement(x)
+#else
+# define itkDebugMacro(x) \
+do \
+{ \
+if (this->GetDebug() && ::itk::Object::GetGlobalWarningDisplay()) \
+{ \
+std::ostringstream itkmsg; \
+itkmsg << "Debug: In " __FILE__ ", line " << __LINE__ << "\n" \
+<< this->GetNameOfClass() << " (" << this << "): " x \
+<< "\n\n"; \
+::itk::OutputWindowDisplayDebugText(itkmsg.str().c_str()); \
+} \
+} while (0)
+C.26.6 Documenting Tests
+Generally, an ITK test does not need to have a documentation block stating its purpose if this is re-
+stricted to testing a single class. However, for tests that check multiple classes or complex pipelines,
+documenting its motivation and purpose, as well as its general schema, is recommended.
+The documentation block should start in column one, and should be placed immediately before the
+main method, and will use /* as the starting character, immediately followed by the body of the
+documentation, which shall be split into different lines starting with asterisks (*), aligned to the
+preceding asterisk character, with a single white space indentation for the text, and will end with the
+*/ character, e.g.
+/* Test the SetMetricSamplingPercentage and SetMetricSamplingPercentagePerLevel.
+* We only need to explicitly run the SetMetricSamplingPercentage method because
+* it invokes the SetMetricSamplingPercentagePerLevel method. */
+int
+itkImageRegistrationSamplingTest(int, char *[])
+It is recommended to document the body of the test with single-line comment style where appropri-
+ate.
+
+=== page 409 ===
+384 Appendix C. Coding Style Guide
+C.27 CMake Style
+For writing CMake scripts, the community member is referred to the standard CMake style.
+C.28 Documentation Style
+The Insight Software Consortium has adopted the following guidelines for producing supplemental
+documentation (documentation not produced by Doxygen):
+• The common denominator for documentation is either PDF or HTML. All documents in the
+system should be available in these formats, even if they are mastered by another system.
+• Presentations are acceptable in Microsoft PowerPoint format.
+• Administrative and planning documents are acceptable in Microsoft Word format (either
+.docx or .rtf).
+• Larger documents, such as the user’s or developer’s guide, are written in LATEX.
+
+=== page 410 ===
+BIBLIOGRAPHY
+[1] M. H. Austern. Generic Programming and the STL:. Professional Computing Series. Addison-
+Wesley, 1999. 3.2.1
+[2] K.R. Castleman. Digital Image Processing. Prentice Hall, Upper Saddle River, NJ, 1996. 6.4.1,
+6.4.2
+[3] E. Gamma, R. Helm, R. Johnson, and J. Vlissides. Design Patterns, Elements of Reusable
+Object-Oriented Software. Professional Computing Series. Addison-Wesley, 1995. 3.2.6, 4.3.9,
+8.6
+[4] R.C. Gonzalez and R.E. Woods. Digital Image Processing. Addison-Wesley, Reading, MA,
+1993. 6.4.1, 6.4.1, 6.4.2
+[5] H. Gray. Gray’s Anatomy. Merchant Book Company, sixteenth edition, 2003. 4.1.5
+[6] H. Lodish, A. Berk, S. Zipursky, P. Matsudaira, D. Baltimore, and J. Darnell. Molecular Cell
+Biology. W. H. Freeman and Company, 2000. 4.1.5
+[7] D. Malacara. Color Vision and Colorimetry: Theory and Applications. SPIE PRESS, 2002.
+4.1.5, 4.1.5
+[8] D. Musser and A. Saini. STL Tutorial and Reference Guide. Professional Computing Series.
+Addison-Wesley, 1996. 3.2.1
+[9] G. Wyszecki. Color Science: Concepts and Methods, Quantitative Data and Formulae. Wiley-
+Interscience, 2000. 4.1.5, 4.1.5
+
+=== page 411 ===
+
+
+=== page 412 ===
+INDEX
+Accept()
+itk::Mesh, 102
+AddVisitor()
+itk::Mesh, 102
+BoundaryFeature, 86
+BufferedRegion, 196
+CDash, 236
+CellAutoPointer, 73
+TakeOwnership(), 74, 77, 80, 83, 90
+CellBoundaryFeature, 86
+CellDataContainer
+Begin(), 77, 81
+ConstIterator, 77, 81
+End(), 77, 81
+Iterator, 77, 81
+CellDataIterator
+increment, 78, 81
+Value(), 78, 81
+CellInterface
+iterating points, 100
+PointIdsBegin(), 100
+PointIdsEnd(), 100
+CellInterfaceVisitor, 97, 98
+requirements, 97, 99
+Visit(), 97, 99
+CellIterator
+increment, 75
+Value(), 75
+CellMultiVisitorType, 102
+CellsContainer
+Begin(), 75, 85, 91, 94
+End(), 75, 85, 91, 94
+CellType
+creation, 74, 77, 80, 83, 90
+GetNumberOfPoints(), 75
+PointIdIterator, 86, 91
+PointIdsBegin(), 86, 91
+PointIdsEnd(), 86, 91
+Print(), 75
+CellVisitor, 97, 98, 101
+CMake, 12
+downloading, 12
+Command/Observer design pattern, 30
+const-correctness, 65, 67
+ConstIterator, 65, 67
+convolution
+kernels, 168
+operators, 168
+convolution ﬁltering, 167
+Dashboard, 236
+data object, 34, 195
+data processing pipeline, 35, 195
+discussion, 7
+
+=== page 413 ===
+388 Index
+down casting, 75
+Downloading, 10
+edge detection, 164
+error handling, 29
+event handling, 30
+exceptions, 29
+factory, 27
+ﬁlter, 35, 195
+overview of creation, 196
+forward iteration, 142
+garbage collection, 28
+Gaussian blurring, 170
+Generic Programming, 141
+generic programming, 26, 141
+GetBoundaryAssignment()
+itk::Mesh, 88
+GetNumberOfBoundaryFeatures()
+itk::Mesh, 88
+GetNumberOfFaces()
+TetrahedronCell, 100
+GetPointId(), 99
+Git, 235
+Hello World, 21
+image region, 195
+ImageAdaptor
+RGB blue channel, 185
+RGB green channel, 185
+RGB red channel, 184
+ImageAdaptors, 181
+ImageLinearIteratorWithIndex
+4D images, 152
+InvokeEvent(), 30
+iteration region, 142
+Iterators
+advantages of, 141
+and 4D images, 152
+and bounds checking, 144
+and image lines, 151
+and image regions, 142, 145, 146, 148
+and image slices, 154
+const, 142
+construction of, 142, 148
+deﬁnition of, 141
+Get(), 144
+GetIndex(), 144
+GoToBegin(), 142
+GoToEnd(), 142
+image, 141–179
+image dimensionality, 148
+IsAtBegin(), 144
+IsAtEnd(), 144
+neighborhood, 159–179
+operator++(), 143
+operator+=(), 143
+operator–, 143
+operator-=(), 143
+programming interface, 142–146
+Set(), 144
+SetPosition(), 144
+speed, 146, 148
+Value(), 145
+iterators
+neighborhood
+and convolution, 168
+ITK
+advanced conﬁguration, 14
+building, 18
+conﬁguration, 14
+discussion, 7
+downloading release, 10
+Git repository, 10, 235
+history, 8
+installation, 18
+modules, 14
+itk::ArrowSpatialObject, 113
+itk::AutomaticTopologyMeshSource, 92
+AddPoint(), 93
+AddTetrahedron(), 93
+header, 92
+IdentiﬁerArrayType, 92
+IdentiﬁerType, 92
+itk::AutoPointer, 73
+
+=== page 414 ===
+Index 389
+TakeOwnership(), 74, 77, 80, 83, 90
+itk::BlobSpatialObject, 114
+itk::Cell
+CellAutoPointer, 73
+itk::CellInterface
+GetPointId(), 99
+itk::Command, 30
+itk::CovariantVector, 70
+Header, 68
+Instantiation, 68
+itk::PointSet, 68
+itk::DefaultStaticMeshTraits
+Header, 79
+Instantiation, 79
+itk::DTITubeSpatialObject, 134
+itk::EllipseSpatialObject, 115
+itk::GaussianSpatialObject, 117
+itk::GroupSpatialObject, 118
+itk::GroupSpatialObject - Continued, 119
+itk::Image, 34
+Allocate(), 43
+direction, 48
+GetPixel(), 45, 53
+Header, 41
+Index, 42, 49
+IndexType, 42
+Instantiation, 41
+itk::ImageRegion, 42
+New(), 42
+origin, 47
+PhysicalPoint, 49
+Pointer, 42
+read, 44
+RegionType, 42
+SetDirection(), 48
+SetOrigin(), 47
+SetPixel(), 45
+SetRegions(), 43
+SetSpacing(), 47
+Size, 42
+SizeType, 42
+Spacing, 47
+TransformPhysicalPointToIndex(), 49
+Vector pixel, 54
+itk::ImageRandomConstIteratorWithIndex,
+158–159
+and statistics, 158
+begin and end positions, 158
+example of using, 158
+ReinitializeSeed(), 158
+sample size, 158
+SetNumberOfSamples(), 158
+itk::ImageSliceIteratorWithIndex
+example of using, 155–157
+IsAtEndOfSlice(), 154
+IsAtReverseEndOfSlice(), 154
+NextSlice(), 154
+PreviousSlice(), 154
+SetFirstDirection(), 154
+SetSecondDirection(), 154
+itk::ImageAdaptor
+Header, 182, 183, 186, 188
+Instantiation, 182, 183, 186, 188
+performing computation, 188
+RGB blue channel, 185
+RGB green channel, 185
+RGB red channel, 184
+itk::ImageFileReader
+GetOutput(), 44
+Instantiation, 44
+New(), 44
+Pointer, 44
+RGB Image, 53
+SetFileName(), 44
+Update(), 44
+itk::ImageLinearIteratorWithIndex, 151–154
+example of using, 151–152
+GoToBeginOfLine(), 151
+GoToEndOfLine(), 151
+GoToReverseBeginOfLine(), 151
+IsAtEndOfLine(), 151
+IsAtReverseEndOfLine(), 151
+NextLine(), 151
+PreviousLine(), 151
+itk::ImageMaskSpatialObject, 123
+itk::ImageRegionIterator, 146–148
+
+=== page 415 ===
+390 Index
+example of using, 146–148
+itk::ImageRegionIteratorWithIndex,
+148–150
+example of using, 149–150
+itk::ImageSliceIteratorWithIndex, 154–157
+itk::ImageSpatialObject, 121
+itk::ImportImageFilter
+Header, 55
+Instantiation, 55
+New(), 55
+Pointer, 55
+SetRegion(), 55
+itk::LandmarkSpatialObject, 124
+itk::LineCell
+Header, 72
+header, 82, 89
+Instantiation, 73, 76, 80, 82, 84, 89, 90
+SetPointId(), 84, 90
+itk::LineSpatialObject, 126
+itk::MapContainer
+InsertElement(), 60, 63
+itk::Mesh, 34, 70
+Accept(), 98, 102
+AddVisitor(), 98, 102
+BoundaryFeature, 86
+Cell data, 76
+CellInterfaceVisitorImplementation, 97,
+101
+CellAutoPointer, 73
+CellFeatureCount, 88
+CellInterfaceVisitor, 97–99, 101
+CellIterator, 91, 94
+CellsContainer, 85, 91, 94
+CellsIterators, 85
+CellType, 73
+CellType casting, 75
+CellVisitor, 97, 98, 101
+Dynamic, 70
+GetBoundaryAssignment(), 88
+GetCellData(), 77, 81
+GetCells(), 75, 85, 91, 94
+GetNumberOfBoundaryFeatures(), 88
+GetNumberOfCells(), 75
+GetNumberOfPoints(), 71
+GetPoints(), 72, 85, 90
+Header ﬁle, 70
+Inserting cells, 74
+Instantiation, 71, 76, 82, 89
+Iterating cell data, 77, 81
+Iterating cells, 75
+K-Complex, 82, 92
+MultiVisitor, 102
+New(), 71, 73, 76, 80, 82, 89
+PixelType, 76, 82, 89
+Pointer, 76, 80, 82, 89
+Pointer(), 71
+PointIterator, 90
+PointsContainer, 85, 90
+PointsIterators, 85
+PointType, 71, 73, 76, 80, 82, 89
+PolyLine, 88
+SetBoundaryAssignment(), 86
+SetCell(), 74, 77, 80, 83, 90
+SetPoint(), 71, 73, 76, 80, 82, 89
+Static, 70
+traits, 73
+itk::MeshSpatialObject, 127
+itk::PixelAccessor
+performing computation, 188
+with parameters, 186, 188
+itk::PointSet, 57
+data iterator, 65
+Dynamic, 57
+GetNumberOfPoints(), 59, 61
+GetPoint(), 59
+GetPointData(), 62, 63, 65, 67
+GetPoints(), 60, 61, 65, 67
+Instantiation, 58
+iterating point data, 65
+iterating points, 65
+itk::CovariantVector, 68
+New(), 58
+PixelType, 62
+PointDataContainer, 63
+PointDataIterator, 69
+Pointer, 58
+
+=== page 416 ===
+Index 391
+PointIterator, 67
+points iterator, 65
+PointsContainer, 59
+PointType, 58
+RGBPixel, 64
+SetPoint(), 59, 65, 66, 69
+SetPointData(), 62, 63, 65, 66, 69
+SetPoints(), 60
+Static, 57
+Vector pixels, 66
+itk::ReadWriteSpatialObject, 137
+itk::RGBPixel, 52
+GetBlue(), 53
+GetGreen(), 53
+GetRed(), 53
+header, 52
+Image, 52
+Instantiation, 52, 64
+itk::SpatialObjectToImageStatistics-
+Calculator, 138
+itk::SpatialObjectHierarchy, 106
+itk::SpatialObjectToImageFilter
+Update(), 130
+itk::SpatialObjectTransform, 108
+itk::SurfaceSpatialObject, 130
+itk::TetrahedronCell
+header, 82
+Instantiation, 82, 83
+SetPointId(), 83
+itk::TriangleCell
+header, 82
+Instantiation, 82, 83
+SetPointId(), 83
+itk::TubeSpatialObject, 132
+itk::Vector, 54
+header, 54
+Instantiation, 54
+itk::Image, 54
+itk::PointSet, 66
+itk::VectorContainer
+InsertElement(), 60, 63
+itk::VertexCell
+header, 82, 89
+Instantiation, 82, 89
+LargestPossibleRegion, 195
+LineCell
+GetNumberOfPoints(), 75
+Print(), 75
+mapper, 35, 195
+mesh region, 195
+modiﬁed time, 196
+module, 209
+include, 212
+src, 213
+test, 213
+third-party, 231
+top level, 209
+wrapping, 216
+MultiVisitor, 102
+Neighborhood iterators
+active neighbors, 175
+as stencils, 175
+boundary conditions, 163
+bounds checking, 163
+construction of, 159
+examples, 164
+inactive neighbors, 175
+radius of, 159
+shaped, 175
+NeighborhoodIterator
+examples, 164
+GetCenterPixel(), 162
+GetImagePointer(), 162
+GetIndex(), 163
+GetNeighborhood(), 163
+GetNeighborhoodIndex(), 163
+GetNext(), 162
+GetOffset(), 163
+GetPixel(), 162
+GetPrevious(), 162
+GetRadius(), 159
+GetSlice(), 163
+NeedToUseBoundaryConditionOff(),
+164
+
+=== page 417 ===
+392 Index
+NeedToUseBoundaryConditionOn(),
+164
+OverrideBoundaryCondition(), 164
+ResetBoundaryCondition(), 164
+SetCenterPixel(), 162
+SetNeighborhood(), 163
+SetNext(), 162
+SetPixel(), 162, 164
+SetPrevious(), 162
+Size(), 162
+NeighborhoodIterators, 162, 163
+numerics, 33
+object factory, 27
+pipeline
+downstream, 196
+execution details, 199
+information, 196
+modiﬁed time, 196
+overview of execution, 197
+PropagateRequestedRegion, 200
+streaming large data, 197
+ThreadedFilterExecution, 201
+UpdateOutputData, 201
+UpdateOutputInformation, 199
+upstream, 196
+PixelAccessor
+RGB blue channel, 185
+RGB green channel, 185
+RGB red channel, 184
+PointDataContainer
+Begin(), 63
+End(), 64
+increment ++, 64
+InsertElement(), 63
+Iterator, 63
+New(), 63
+Pointer, 63
+PointIdIterator, 86, 91
+PointIdsBegin(), 86, 91, 100
+PointIdsEnd(), 86, 91, 100
+PointsContainer
+Begin(), 61, 72, 85, 90
+End(), 61, 72, 85, 90
+InsertElement(), 60
+Iterator, 61, 72
+New(), 60
+Pointer, 60
+Size(), 61
+Print(), 75
+process object, 35, 195
+ProgressEvent(), 30
+Python, 37
+Quality Dashboard, 236
+reader, 35
+region, 195
+RequestedRegion, 196
+reverse iteration, 142, 145
+scene graph, 36
+SetBoundaryAssignment()
+itk::Mesh, 86
+SetCell()
+itk::Mesh, 74
+ShapedNeighborhoodIterator, 175
+ActivateOffset(), 175
+ClearActiveList(), 175
+DeactivateOffset(), 175
+examples of, 176
+GetActiveIndexListSize(), 175
+Iterator::Begin(), 176
+Iterator::End(), 176
+smart pointer, 28
+Sobel operator, 164, 167
+source, 35, 195
+spatial object, 36
+streaming, 35
+template, 26
+TetrahedronCell
+GetNumberOfFaces(), 100
+VNL, 33
+wrapping, 37
+
+=== page 418 ===
+The ITK Software Guide
+Book 2: Design and Functionality
+Fourth Edition
+Updated for ITK version 5.4.0
+Hans J. Johnson, Matthew M. McCormick, Luis Ib´a˜nez,
+and the Insight Software Consortium
+May 21, 2024
+https://itk.org
+https://discourse.itk.org/
+
+=== page 419 ===
+
+
+=== page 420 ===
+The purpose of computing is Insight, not numbers.
+Richard Hamming
+
+=== page 421 ===
+
+
+=== page 422 ===
+ABSTRACT
+The National Library of Medicine Insight Segmentation and Registration Toolkit, shortened as the
+Insight Toolkit (ITK), is an open-source software toolkit for performing registration and segmenta-
+tion. Segmentation is the process of identifying and classifying data found in a digitally sampled
+representation. Typically the sampled representation is an image acquired from such medical instru-
+mentation as CT or MRI scanners. Registration is the task of aligning or developing correspondences
+between data. For example, in the medical environment, a CT scan may be aligned with a MRI scan
+in order to combine the information contained in both.
+ITK is a cross-platform software. It uses a build environment known as CMake to manage platform-
+speciﬁc project generation and compilation process in a platform-independent way. ITK is imple-
+mented in C++. ITK’s implementation style employs generic programming, which involves the
+use of templates to generate, at compile-time, code that can be applied generically to any class or
+data-type that supports the operations used by the template. The use of C++ templating means that
+the code is highly efﬁcient and many issues are discovered at compile-time, rather than at run-time
+during program execution. It also means that many of ITK’s algorithms can be applied to arbitrary
+spatial dimensions and pixel types.
+An automated wrapping system integrated with ITK generates an interface between C++ and a high-
+level programming language Python. This enables rapid prototyping and faster exploration of ideas
+by shortening the edit-compile-execute cycle. In addition to automated wrapping, the SimpleITK
+project provides a streamlined interface to ITK that is available for C++, Python, Java, CSharp, R,
+Tcl and Ruby.
+Developers from around the world can use, debug, maintain, and extend the software because ITK
+is an open-source project. ITK uses a model of software development known as Extreme Program-
+ming. Extreme Programming collapses the usual software development methodology into a simulta-
+neous iterative process of design-implement-test-release. The key features of Extreme Programming
+are communication and testing. Communication among the members of the ITK community is what
+helps manage the rapid evolution of the software. Testing is what keeps the software stable. An
+extensive testing process supported by the system known as CDash measures the quality of ITK
+
+=== page 423 ===
+code on a daily basis. The ITK Testing Dashboard is updated continuously, reﬂecting the quality of
+the code at any moment.
+The most recent version of this document is available online at
+https://itk.org/ItkSoftwareGuide.pdf. This book is a guide for developing software
+with ITK; it is the second of two companion books. This book covers detailed design and
+functionality for reading and writing images, ﬁltering, registration, segmentation, and performing
+statistical analysis. The ﬁrst book covers building and installation, general architecture and design,
+as well as the process of contributing in the ITK community.
+
+=== page 424 ===
+CONTRIBUTORS
+The Insight Toolkit (ITK) has been created by the efforts of many talented individuals and presti-
+gious organizations. It is also due in great part to the vision of the program established by Dr. Terry
+Yoo and Dr. Michael Ackerman at the National Library of Medicine.
+This book lists a few of these contributors in the following paragraphs. Not all developers of ITK are
+credited here, so please visit the Web pages at https://itk.org/ITK/project/parti.html for the names of
+additional contributors, as well as checking the GIT source logs for code contributions.
+The following is a brief description of the contributors to this software guide and their contributions.
+Luis Ib´a˜nez is principal author of this text. He assisted in the design and layout of the text, im-
+plemented the bulk of the LATEX and CMake build process, and was responsible for the bulk of the
+content. He also developed most of the example code found in the Insight/Examples directory.
+Will Schroeder helped design and establish the organization of this text and the Insight/Examples
+directory. He is principal content editor, and has authored several chapters.
+Lydia Ng authored the description for the registration framework and its components, the section
+on the multiresolution framework, and the section on deformable registration methods. She also
+edited the section on the resampling image ﬁlter and the sections on various level set segmentation
+algorithms.
+Joshua Cates authored the iterators chapter and the text and examples describing watershed seg-
+mentation. He also co-authored the level-set segmentation material.
+Jisung Kim authored the chapter on the statistics framework.
+Julien Jomier contributed the chapter on spatial objects and examples on model-based registration
+using spatial objects.
+Karthik Krishnan reconﬁgured the process for automatically generating images from all the exam-
+ples. Added a large number of new examples and updated the Filtering and Segmentation chapters
+
+=== page 425 ===
+vi
+for the second edition.
+Stephen Aylward contributed material describing spatial objects and their application.
+Tessa Sundaram contributed the section on deformable registration using the ﬁnite element method.
+Mark Foskey contributed the examples on the itk::AutomaticTopologyMeshSource class.
+Mathieu Malaterre contributed the entire section on the description and use of DICOM readers and
+writers based on the GDCM library. He also contributed an example on the use of the VTKImageIO
+class.
+Gavin Baker contributed the section on how to write composite ﬁlters. Also known as minipipeline
+ﬁlters.
+Since the software guide is generated in part from the ITK source code itself, many ITK developers
+have been involved in updating and extending the ITK documentation. These include David Doria,
+Bradley Lowekamp, Mark Foskey, Ga¨etan Lehmann, Andreas Schuh, Tom Vercauteren, Cory
+Quammen, Daniel Blezek, Paul Hughett, Matthew McCormick, Josh Cates, Arnaud Gelas,
+Jim Miller, Brad King, Gabe Hart, Hans Johnson.
+Hans Johnson, Kent Williams, Constantine Zakkaroff, Xiaoxiao Liu, Ali Ghayoor, and
+Matthew McCormick updated the documentation for the initial ITK Version 4 release.
+Luis Ib´a˜nez and S´ebastien Barr´e designed the original Book 1 cover. Xiaoxiao Liu, Bill
+Lorensen, Luis Ib´a˜nez, and Matthew McCormick created the 3D printed anatomical objects that
+were photographed by S´ebastien Barr´e for the Book 2 cover. Steve Jordan designed the layout of
+the covers.
+
+=== page 426 ===
+CONTENTS
+1 Reading and Writing Images 1
+1.1 Basic Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1
+1.2 Pluggable Factories . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+1.3 Using ImageIO Classes Explicitly . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+1.4 Reading and Writing RGB Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+1.5 Reading, Casting and Writing Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+1.6 Extracting Regions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+1.7 Extracting Slices . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+1.8 Reading and Writing Vector Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+1.8.1 The Minimal Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+1.8.2 Producing and Writing Covariant Images . . . . . . . . . . . . . . . . . . . . . . . 17
+1.8.3 Reading Covariant Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+1.9 Reading and Writing Complex Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+1.10 Extracting Components from Vector Images . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+1.11 Reading and Writing Image Series . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+1.11.1 Reading Image Series . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+1.11.2 Writing Image Series . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+1.11.3 Reading and Writing Series of RGB Images . . . . . . . . . . . . . . . . . . . . . . 29
+1.12 Reading and Writing DICOM Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+1.12.1 Foreword . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+
+=== page 427 ===
+viii CONTENTS
+1.12.2 Reading and Writing a 2D Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+1.12.3 Reading a 2D DICOM Series and Writing a Volume . . . . . . . . . . . . . . . . . . 37
+1.12.4 Reading a 2D DICOM Series and Writing a 2D DICOM Series . . . . . . . . . . . . 40
+1.12.5 Printing DICOM Tags From One Slice . . . . . . . . . . . . . . . . . . . . . . . . . 44
+1.12.6 Printing DICOM Tags From a Series . . . . . . . . . . . . . . . . . . . . . . . . . . 48
+1.12.7 Changing a DICOM Header . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 51
+2 Filtering 55
+2.1 Thresholding . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 55
+2.1.1 Binary Thresholding . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 55
+2.1.2 General Thresholding . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 58
+2.2 Edge Detection . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 61
+2.2.1 Canny Edge Detection . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 61
+2.3 Casting and Intensity Mapping . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 63
+2.3.1 Linear Mappings . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 63
+2.3.2 Non Linear Mappings . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 66
+2.4 Gradients . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 69
+2.4.1 Gradient Magnitude . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 69
+2.4.2 Gradient Magnitude With Smoothing . . . . . . . . . . . . . . . . . . . . . . . . . 70
+2.4.3 Derivative Without Smoothing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 73
+2.5 Second Order Derivatives . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 74
+2.5.1 Second Order Recursive Gaussian . . . . . . . . . . . . . . . . . . . . . . . . . . . 74
+2.5.2 Laplacian Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 79
+Laplacian Filter Recursive Gaussian . . . . . . . . . . . . . . . . . . . . . . . . . . . 79
+2.6 Neighborhood Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 84
+2.6.1 Mean Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 84
+2.6.2 Median Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 86
+2.6.3 Mathematical Morphology . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 87
+Binary Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 88
+Grayscale Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 90
+2.6.4 Voting Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 93
+Binary Median Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 93
+
+=== page 428 ===
+CONTENTS ix
+Hole Filling Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 97
+Iterative Hole Filling Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 98
+2.7 Smoothing Filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 101
+2.7.1 Blurring . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 101
+Discrete Gaussian . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 103
+Binomial Blurring . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 104
+Recursive Gaussian IIR . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 106
+2.7.2 Local Blurring . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 109
+Gaussian Blur Image Function . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 110
+2.7.3 Edge Preserving Smoothing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 110
+Introduction to Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . 110
+Gradient Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 111
+Curvature Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 114
+Curvature Flow . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 115
+MinMaxCurvature Flow . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 118
+Bilateral Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 121
+2.7.4 Edge Preserving Smoothing in Vector Images . . . . . . . . . . . . . . . . . . . . . 124
+Vector Gradient Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . 125
+Vector Curvature Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . 126
+2.7.5 Edge Preserving Smoothing in Color Images . . . . . . . . . . . . . . . . . . . . . 128
+Gradient Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 128
+Curvature Anisotropic Diffusion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 130
+2.8 Distance Map . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 134
+2.9 Geometric Transformations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 137
+2.9.1 Filters You Should be Afraid to Use . . . . . . . . . . . . . . . . . . . . . . . . . . 137
+2.9.2 Change Information Image Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . 137
+2.9.3 Flip Image Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 137
+2.9.4 Resample Image Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 139
+Introduction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 139
+Importance of Spacing and Origin . . . . . . . . . . . . . . . . . . . . . . . . . . . . 144
+A Complete Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 152
+
+=== page 429 ===
+x CONTENTS
+Rotating an Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 155
+Rotating and Scaling an Image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 157
+Resampling using a deformation ﬁeld . . . . . . . . . . . . . . . . . . . . . . . . . . 159
+Subsampling and image in the same space . . . . . . . . . . . . . . . . . . . . . . . . 160
+Resampling an Anisotropic image to make it Isotropic . . . . . . . . . . . . . . . . . 164
+2.10 Frequency Domain . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 169
+2.10.1 Computing a Fast Fourier Transform (FFT) . . . . . . . . . . . . . . . . . . . . . . 169
+2.10.2 Filtering on the Frequency Domain . . . . . . . . . . . . . . . . . . . . . . . . . . . 172
+2.11 Extracting Surfaces . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 175
+2.11.1 Surface extraction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 175
+3 Registration 179
+3.1 Registration Framework . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 179
+3.2 ”Hello World” Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 181
+3.3 Features of the Registration Framework . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 192
+3.4 Monitoring Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 195
+3.5 Multi-Modality Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 199
+3.5.1 Mattes Mutual Information . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 200
+3.6 Center Initialization . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 207
+3.6.1 Rigid Registration in 2D . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 207
+3.6.2 Initializing with Image Moments . . . . . . . . . . . . . . . . . . . . . . . . . . . . 215
+3.6.3 Similarity Transform in 2D . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 221
+3.6.4 Rigid Transform in 3D . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 223
+3.6.5 Centered Initialized Afﬁne Transform . . . . . . . . . . . . . . . . . . . . . . . . . 230
+3.7 Multi-Resolution Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 233
+3.7.1 Fundamentals . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 235
+3.7.2 Fundamentals . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 236
+3.8 Multi-Stage Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 242
+3.8.1 Fundamentals . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 243
+3.8.2 Cascaded Multistage Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . 251
+3.9 Transforms . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 256
+3.9.1 Geometrical Representation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 256
+
+=== page 430 ===
+CONTENTS xi
+3.9.2 Transform General Properties . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 259
+3.9.3 Identity Transform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 260
+3.9.4 Translation Transform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 260
+3.9.5 Scale Transform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 261
+3.9.6 Scale Logarithmic Transform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+3.9.7 Euler2DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+3.9.8 CenteredRigid2DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 264
+3.9.9 Similarity2DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 266
+3.9.10 QuaternionRigidTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 267
+3.9.11 VersorTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+3.9.12 VersorRigid3DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+3.9.13 Euler3DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 269
+3.9.14 Similarity3DTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 270
+3.9.15 Rigid3DPerspectiveTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+3.9.16 AfﬁneTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+3.9.17 BSplineDeformableTransform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 273
+3.9.18 KernelTransforms . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 274
+3.10 Interpolators . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 276
+3.10.1 Nearest Neighbor Interpolation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 277
+3.10.2 Linear Interpolation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 277
+3.10.3 B-Spline Interpolation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 277
+3.10.4 Windowed Sinc Interpolation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 278
+3.11 Metrics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 281
+3.11.1 Mean Squares Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 283
+Exploring a Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 283
+3.11.2 Normalized Correlation Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 286
+3.11.3 Mutual Information Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 286
+Parzen Windowing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 287
+Mattes et al. Implementation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 288
+3.11.4 Normalized Mutual Information Metric . . . . . . . . . . . . . . . . . . . . . . . . 288
+3.11.5 Demons metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 289
+
+=== page 431 ===
+xii CONTENTS
+3.11.6 ANTS neighborhood correlation metric . . . . . . . . . . . . . . . . . . . . . . . . 289
+3.12 Optimizers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 290
+3.12.1 Registration using the One plus One Evolutionary Optimizer . . . . . . . . . . . . . 292
+3.12.2 Registration using masks constructed with Spatial objects . . . . . . . . . . . . . . . 294
+3.12.3 Rigid registrations incorporating prior knowledge . . . . . . . . . . . . . . . . . . . 296
+3.13 Deformable Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 299
+3.13.1 FEM-Based Image Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . 299
+3.13.2 BSplines Image Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 302
+3.13.3 Level Set Motion for Deformable Registration . . . . . . . . . . . . . . . . . . . . . 304
+3.13.4 BSplines Multi-Grid Image Registration . . . . . . . . . . . . . . . . . . . . . . . . 308
+3.13.5 BSplines Multi-Grid Image Registration in 3D . . . . . . . . . . . . . . . . . . . . . 311
+3.13.6 Image Warping with Kernel Splines . . . . . . . . . . . . . . . . . . . . . . . . . . 312
+3.13.7 Image Warping with BSplines . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 314
+3.14 Demons Deformable Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 318
+3.14.1 Asymmetrical Demons Deformable Registration . . . . . . . . . . . . . . . . . . . . 319
+3.14.2 Symmetrical Demons Deformable Registration . . . . . . . . . . . . . . . . . . . . 323
+3.15 Visualizing Deformation ﬁelds . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 327
+3.15.1 Visualizing 2D deformation ﬁelds . . . . . . . . . . . . . . . . . . . . . . . . . . . 327
+3.15.2 Visualizing 3D deformation ﬁelds . . . . . . . . . . . . . . . . . . . . . . . . . . . 327
+3.16 Model Based Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 333
+3.17 Point Set Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 343
+3.17.1 Point Set Registration in 2D . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 345
+3.17.2 Point Set Registration in 3D . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 347
+3.17.3 Point Set to Distance Map Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . 349
+3.18 Registration Troubleshooting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 350
+3.18.1 Too many samples outside moving image buffer . . . . . . . . . . . . . . . . . . . . 351
+3.18.2 General heuristics for parameter ﬁne-tunning . . . . . . . . . . . . . . . . . . . . . 351
+4 Segmentation 355
+4.1 Region Growing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 355
+4.1.1 Connected Threshold . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 356
+4.1.2 Otsu Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 359
+
+=== page 432 ===
+CONTENTS xiii
+4.1.3 Neighborhood Connected . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 363
+4.1.4 Conﬁdence Connected . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 366
+Application of the Conﬁdence Connected ﬁlter on the Brain Web Data . . . . . . . . . 370
+4.1.5 Isolated Connected . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 370
+4.1.6 Conﬁdence Connected in Vector Images . . . . . . . . . . . . . . . . . . . . . . . . 373
+4.2 Segmentation Based on Watersheds . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 377
+4.2.1 Overview . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 377
+4.2.2 Using the ITK Watershed Filter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 379
+4.3 Level Set Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 383
+4.3.1 Fast Marching Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 385
+4.3.2 Shape Detection Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 393
+4.3.3 Geodesic Active Contours Segmentation . . . . . . . . . . . . . . . . . . . . . . . . 402
+4.3.4 Threshold Level Set Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . 405
+4.3.5 Canny-Edge Level Set Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . 411
+4.3.6 Laplacian Level Set Segmentation . . . . . . . . . . . . . . . . . . . . . . . . . . . 415
+4.3.7 Geodesic Active Contours Segmentation With Shape Guidance . . . . . . . . . . . . 418
+4.4 Feature Extraction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 428
+4.4.1 Hough Transform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 429
+Line Extraction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 429
+Circle Extraction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 433
+5 Statistics 437
+5.1 Data Containers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 437
+5.1.1 Sample Interface . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 438
+5.1.2 Sample Adaptors . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 440
+ImageToListSampleAdaptor . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 440
+PointSetToListSampleAdaptor . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 442
+5.1.3 Histogram . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 446
+5.1.4 Subsample . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 449
+5.1.5 MembershipSample . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 451
+5.1.6 MembershipSampleGenerator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 454
+5.1.7 K-d Tree . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 456
+
+=== page 433 ===
+xiv CONTENTS
+5.2 Algorithms and Functions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 461
+5.2.1 Sample Statistics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 462
+Mean and Covariance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 462
+Weighted Mean and Covariance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 464
+5.2.2 Sample Generation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 466
+SampleToHistogramFilter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 466
+NeighborhoodSampler . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 468
+5.2.3 Sample Sorting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 470
+5.2.4 Probability Density Functions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 473
+Gaussian Distribution . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 473
+5.2.5 Distance Metric . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 474
+Euclidean Distance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 474
+5.2.6 Decision Rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 476
+Maximum Decision Rule . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 476
+Minimum Decision Rule . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 477
+Maximum Ratio Decision Rule . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 477
+5.2.7 Random Variable Generation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 478
+Normal (Gaussian) Distribution . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 479
+5.3 Statistics applied to Images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 479
+5.3.1 Image Histograms . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 479
+Scalar Image Histogram with Adaptor . . . . . . . . . . . . . . . . . . . . . . . . . . 479
+Scalar Image Histogram with Generator . . . . . . . . . . . . . . . . . . . . . . . . . 482
+Color Image Histogram with Generator . . . . . . . . . . . . . . . . . . . . . . . . . 484
+Color Image Histogram Writing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 487
+5.3.2 Image Information Theory . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 490
+Computing Image Entropy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 491
+Computing Images Mutual Information . . . . . . . . . . . . . . . . . . . . . . . . . 494
+5.4 Classiﬁcation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 500
+5.4.1 k-d Tree Based k-Means Clustering . . . . . . . . . . . . . . . . . . . . . . . . . . 501
+5.4.2 K-Means Classiﬁcation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 507
+5.4.3 Bayesian Plug-In Classiﬁer . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 510
+
+=== page 434 ===
+CONTENTS xv
+5.4.4 Expectation Maximization Mixture Model Estimation . . . . . . . . . . . . . . . . . 516
+5.4.5 Classiﬁcation using Markov Random Field . . . . . . . . . . . . . . . . . . . . . . 519
+
+=== page 435 ===
+
+
+=== page 436 ===
+LIST OF FIGURES
+1.1 Collaboration diagram of the ImageIO classes . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+1.2 Use cases of ImageIO factories . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+1.3 Class diagram of ImageIO factories . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2.1 BinaryThresholdImageFilter transfer function . . . . . . . . . . . . . . . . . . . . . . . . . . 56
+2.2 BinaryThresholdImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 58
+2.3 ThresholdImageFilter using the threshold-below mode. . . . . . . . . . . . . . . . . . . . . . 59
+2.4 ThresholdImageFilter using the threshold-above mode . . . . . . . . . . . . . . . . . . . . . 59
+2.5 ThresholdImageFilter using the threshold-outside mode . . . . . . . . . . . . . . . . . . . . . 59
+2.6 Sigmoid Parameters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 66
+2.7 Effect of the Sigmoid ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 68
+2.8 GradientMagnitudeImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 71
+2.9 GradientMagnitudeRecursiveGaussianImageFilter output . . . . . . . . . . . . . . . . . . . . 73
+2.10 Effect of the Derivative ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 75
+2.11 Output of the LaplacianRecursiveGaussianImageFilter. . . . . . . . . . . . . . . . . . . . . . 82
+2.12 Effect of the MedianImageFilter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 86
+2.13 Effect of the Median ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 88
+2.14 Effect of erosion and dilation in a binary image. . . . . . . . . . . . . . . . . . . . . . . . . . 91
+2.15 Effect of erosion and dilation in a grayscale image. . . . . . . . . . . . . . . . . . . . . . . . 93
+2.16 Effect of the BinaryMedian ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 95
+
+=== page 437 ===
+xviii List of Figures
+2.17 Effect of many iterations on the BinaryMedian ﬁlter. . . . . . . . . . . . . . . . . . . . . . . 96
+2.18 Effect of the VotingBinaryHoleFilling ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . 99
+2.19 Effect of the VotingBinaryIterativeHoleFilling ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . 102
+2.20 DiscreteGaussianImageFilter Gaussian diagram. . . . . . . . . . . . . . . . . . . . . . . . . . 103
+2.21 DiscreteGaussianImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 105
+2.22 BinomialBlurImageFilter output. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 106
+2.23 Output of the SmoothingRecursiveGaussianImageFilter. . . . . . . . . . . . . . . . . . . . . 109
+2.24 GradientAnisotropicDiffusionImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . 113
+2.25 CurvatureAnisotropicDiffusionImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . 116
+2.26 CurvatureFlowImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 118
+2.27 MinMaxCurvatureFlow computation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 119
+2.28 MinMaxCurvatureFlowImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . 121
+2.29 BilateralImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 124
+2.30 VectorGradientAnisotropicDiffusionImageFilter output . . . . . . . . . . . . . . . . . . . . . 126
+2.31 VectorCurvatureAnisotropicDiffusionImageFilter output . . . . . . . . . . . . . . . . . . . . 128
+2.32 VectorGradientAnisotropicDiffusionImageFilter on RGB . . . . . . . . . . . . . . . . . . . . 131
+2.33 VectorCurvatureAnisotropicDiffusionImageFilter output on RGB . . . . . . . . . . . . . . . . 133
+2.34 Various Anisotropic Diffusion compared . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 133
+2.35 DanielssonDistanceMapImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . 135
+2.36 SignedDanielssonDistanceMapImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . 137
+2.37 Effect of the FlipImageFilter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 139
+2.38 Effect of the Resample ﬁlter . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 142
+2.39 Analysis of resampling in common coordinate system . . . . . . . . . . . . . . . . . . . . . . 142
+2.40 ResampleImageFilter with a translation by (−30,−50) . . . . . . . . . . . . . . . . . . . . . 143
+2.41 ResampleImageFilter. Analysis of a translation by (−30,−50) . . . . . . . . . . . . . . . . . 144
+2.42 ResampleImageFilter highlighting image borders . . . . . . . . . . . . . . . . . . . . . . . . 145
+2.43 ResampleImageFilter selecting the origin of the output image . . . . . . . . . . . . . . . . . . 146
+2.44 ResampleImageFilter origin in the output image . . . . . . . . . . . . . . . . . . . . . . . . . 147
+2.45 ResampleImageFilter selecting the origin of the input image . . . . . . . . . . . . . . . . . . 148
+2.46 ResampleImageFilter use of naive viewers . . . . . . . . . . . . . . . . . . . . . . . . . . . . 149
+2.47 ResampleImageFilter and output image spacing . . . . . . . . . . . . . . . . . . . . . . . . . 150
+
+=== page 438 ===
+List of Figures xix
+2.48 ResampleImageFilter naive viewers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 150
+2.49 ResampleImageFilter with non-unit spacing . . . . . . . . . . . . . . . . . . . . . . . . . . . 151
+2.50 Effect of a rotation on the resampling ﬁlter. . . . . . . . . . . . . . . . . . . . . . . . . . . . 152
+2.51 Input and output image placed in a common reference system . . . . . . . . . . . . . . . . . . 153
+2.52 Effect of the Resample ﬁlter rotating an image . . . . . . . . . . . . . . . . . . . . . . . . . . 156
+2.53 Effect of the Resample ﬁlter rotating and scaling an image . . . . . . . . . . . . . . . . . . . 159
+3.1 Image Registration Concept . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 179
+3.2 A Typical Registration Framework Components . . . . . . . . . . . . . . . . . . . . . . . . . 180
+3.3 Registration Framework Components . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 180
+3.4 Fixed and Moving images in registration framework . . . . . . . . . . . . . . . . . . . . . . . 187
+3.5 HelloWorld registration output images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 189
+3.6 Pipeline structure of the registration example . . . . . . . . . . . . . . . . . . . . . . . . . . 189
+3.7 Trace of translations and metrics during registration . . . . . . . . . . . . . . . . . . . . . . . 191
+3.8 Registration Coordinate Systems . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 193
+3.9 Command/Observer and the Registration Framework . . . . . . . . . . . . . . . . . . . . . . 198
+3.10 Multi-Modality Registration Inputs . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 203
+3.11 MattesMutualInformationImageToImageMetricv4 output images . . . . . . . . . . . . . . . . 204
+3.12 MattesMutualInformationImageToImageMetricv4 output plots . . . . . . . . . . . . . . . . . 205
+3.13 MattesMutualInformationImageToImageMetricv4 number of bins . . . . . . . . . . . . . . . 206
+3.14 Rigid2D Registration input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 212
+3.15 Rigid2D Registration output images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 212
+3.16 Rigid2D Registration output plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 213
+3.17 Rigid2D Registration input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 214
+3.18 Rigid2D Registration output images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 214
+3.19 Rigid2D Registration output plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 215
+3.20 Effect of changing the center of rotation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 219
+3.21 CenteredTransformInitializer input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . 219
+3.22 CenteredTransformInitializer output images . . . . . . . . . . . . . . . . . . . . . . . . . . . 220
+3.23 CenteredTransformInitializer output plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . 220
+3.24 Fixed and Moving image registered with Similarity2DTransform . . . . . . . . . . . . . . . . 224
+3.25 Output of the Similarity2DTransform registration . . . . . . . . . . . . . . . . . . . . . . . . 224
+
+=== page 439 ===
+xx List of Figures
+3.26 Similarity2DTransform registration plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 225
+3.27 CenteredTransformInitializer input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . 229
+3.28 CenteredTransformInitializer output images . . . . . . . . . . . . . . . . . . . . . . . . . . . 229
+3.29 CenteredTransformInitializer output plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . 230
+3.30 AfﬁneTransform registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 234
+3.31 AfﬁneTransform output images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 234
+3.32 AfﬁneTransform output plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 235
+3.33 Conceptual representation of Multi-Resolution registration . . . . . . . . . . . . . . . . . . . 237
+3.34 Multi-Resolution registration input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . 241
+3.35 Multi-Resolution registration output images . . . . . . . . . . . . . . . . . . . . . . . . . . . 242
+3.36 AfﬁneTransform registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 251
+3.37 Multistage registration input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 252
+3.38 Multistage registration input images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 255
+3.39 Geometrical representation objects in ITK . . . . . . . . . . . . . . . . . . . . . . . . . . . . 256
+3.40 Mapping moving image to ﬁxed image in Registration . . . . . . . . . . . . . . . . . . . . . 276
+3.41 Need for interpolation in Registration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 276
+3.42 BSpline Interpolation Concepts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 278
+3.43 Parzen Windowing in Mutual Information . . . . . . . . . . . . . . . . . . . . . . . . . . . . 281
+3.44 Mean Squares Metric Plots . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 285
+3.45 Class diagram of the Optimizers hierarchy in ITKv4 . . . . . . . . . . . . . . . . . . . . . . . 291
+3.46 FEM-based deformable registration results . . . . . . . . . . . . . . . . . . . . . . . . . . . . 299
+3.47 Demon’s deformable registration output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 308
+3.48 Demon’s deformable registration output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 322
+3.49 Demon’s deformable registration output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 326
+3.50 Deformation ﬁeld magnitudes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 328
+3.51 Calculator . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 328
+3.52 Visualized Def ﬁeld . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 329
+3.53 Visualized Def ﬁeld4 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 330
+3.54 Deformation ﬁeld output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 332
+3.55 Difference image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 332
+3.56 Model to Image Registration Framework Components . . . . . . . . . . . . . . . . . . . . . . 333
+
+=== page 440 ===
+List of Figures xxi
+3.57 Model to Image Registration Framework Concept . . . . . . . . . . . . . . . . . . . . . . . . 334
+3.58 SpatialObject to Image Registration results . . . . . . . . . . . . . . . . . . . . . . . . . . . 344
+4.1 ConnectedThreshold segmentation results . . . . . . . . . . . . . . . . . . . . . . . . . . . . 359
+4.2 OtsuThresholdImageFilter output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 361
+4.3 NeighborhoodConnected segmentation results . . . . . . . . . . . . . . . . . . . . . . . . . 366
+4.4 ConﬁdenceConnected segmentation results . . . . . . . . . . . . . . . . . . . . . . . . . . . 370
+4.5 Whitematter Conﬁdence Connected segmentation. . . . . . . . . . . . . . . . . . . . . . . . . 371
+4.6 Axial, sagittal, and coronal slice of Conﬁdence Connected segmentation. . . . . . . . . . . . . 371
+4.7 IsolatedConnected segmentation results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 374
+4.8 VectorConﬁdenceConnected segmentation results . . . . . . . . . . . . . . . . . . . . . . . . 376
+4.9 Watershed Catchment Basins . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 378
+4.10 Watersheds Hierarchy of Regions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 378
+4.11 Watersheds ﬁlter composition . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 379
+4.12 Watershed segmentation output . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 382
+4.13 Zero Set Concept . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 383
+4.14 Grid position of the embedded level-set surface. . . . . . . . . . . . . . . . . . . . . . . . . . 384
+4.15 FastMarchingImageFilter collaboration diagram . . . . . . . . . . . . . . . . . . . . . . . . . 385
+4.16 FastMarchingImageFilter intermediate output . . . . . . . . . . . . . . . . . . . . . . . . . . 392
+4.17 FastMarchingImageFilter segmentations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 393
+4.18 ShapeDetectionLevelSetImageFilter collaboration diagram . . . . . . . . . . . . . . . . . . . 394
+4.19 ShapeDetectionLevelSetImageFilter intermediate output . . . . . . . . . . . . . . . . . . . . 401
+4.20 ShapeDetectionLevelSetImageFilter segmentations . . . . . . . . . . . . . . . . . . . . . . . 402
+4.21 GeodesicActiveContourLevelSetImageFilter collaboration diagram . . . . . . . . . . . . . . . 403
+4.22 GeodesicActiveContourLevelSetImageFilter intermediate output . . . . . . . . . . . . . . . . 406
+4.23 GeodesicActiveContourImageFilter segmentations . . . . . . . . . . . . . . . . . . . . . . . 407
+4.24 ThresholdSegmentationLevelSetImageFilter collaboration diagram . . . . . . . . . . . . . . . 408
+4.25 Propagation term for threshold-based level set segmentation . . . . . . . . . . . . . . . . . . 408
+4.26 ThresholdSegmentationLevelSet segmentations . . . . . . . . . . . . . . . . . . . . . . . . . 410
+4.27 CannySegmentationLevelSetImageFilter collaboration diagram . . . . . . . . . . . . . . . . . 412
+4.28 Segmentation results of CannyLevelSetImageFilter . . . . . . . . . . . . . . . . . . . . . . . 414
+4.29 LaplacianSegmentationLevelSetImageFilter collaboration diagram . . . . . . . . . . . . . . . 416
+
+=== page 441 ===
+xxii List of Figures
+4.30 Segmentation results of LaplacianLevelSetImageFilter . . . . . . . . . . . . . . . . . . . . . 418
+4.31 GeodesicActiveContourShapePriorLevelSetImageFilter collaboration diagram . . . . . . . . . 420
+4.32 GeodesicActiveContourShapePriorImageFilter input image and initial model . . . . . . . . . 427
+4.33 Corpus callosum PCA modes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 427
+4.34 GeodesicActiveContourShapePriorImageFilter segmentations . . . . . . . . . . . . . . . . . . 428
+5.1 Sample class inheritance tree . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 437
+5.2 Histogram . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 446
+5.3 Simple conceptual classiﬁer . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 500
+5.4 Statistical classiﬁcation framework . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 501
+5.5 Two normal distributions plot . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 504
+5.6 Output of the KMeans classiﬁer . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 510
+5.7 Bayesian plug-in classiﬁer for two Gaussian classes . . . . . . . . . . . . . . . . . . . . . . . 511
+5.8 Output of the ScalarImageMarkovRandomField . . . . . . . . . . . . . . . . . . . . . . . . . 525
+
+=== page 442 ===
+LIST OF TABLES
+3.1 Geometrical Elementary Objects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 257
+3.2 Identity Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 260
+3.3 Translation Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 261
+3.4 Scale Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 262
+3.5 Scale Logarithmic Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . 263
+3.6 Euler2D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 264
+3.7 CenteredRigid2D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . 265
+3.8 Similarity2D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 266
+3.9 QuaternionRigid Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . 267
+3.10 Versor Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 268
+3.11 Versor Rigid3D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . 269
+3.12 Euler3D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 270
+3.13 Similarity3D Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 271
+3.14 Rigid3DPerspective Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . 272
+3.15 Afﬁne Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 272
+3.16 BSpline Deformable Transform Characteristics . . . . . . . . . . . . . . . . . . . . . . . . . 274
+3.17 LBFGS Optimizer trace . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 331
+4.1 ConnectedThreshold example parameters . . . . . . . . . . . . . . . . . . . . . . . . . . . . 358
+4.2 IsolatedConnectedImageFilter example parameters . . . . . . . . . . . . . . . . . . . . . . . 373
+
+=== page 443 ===
+xxiv List of Tables
+4.3 FastMarching segmentation example parameters . . . . . . . . . . . . . . . . . . . . . . . . . 391
+4.4 ShapeDetection example parameters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 400
+4.5 GeodesicActiveContour segmentation example parameters . . . . . . . . . . . . . . . . . . . 405
+4.6 ThresholdSegmentationLevelSet segmentation parameters . . . . . . . . . . . . . . . . . . . 411

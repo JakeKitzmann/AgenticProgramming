@@ -1,0 +1,1309 @@
+
+=== page 292 ===
+APPENDIX
+TWO
+ITK GIT WORKFLOW
+This chapter describes the workﬂow adopted by the ITK community to develop the software. The
+adopted Git-based branchy workﬂow is an efﬁcient and ﬂexible model to develop modern software.
+B.1 Git Setup
+Visit the main Git download site, and depending on your operating system, follow the guidelines.
+B.1.1 Windows
+Git comes in two ﬂavors on Windows:
+• A Windows native application installer
+• A Cygwin package
+Choose one and stick with it. They do not get along well in a given work tree on disk (the repository
+formats are compatible but the “stat cache” of the work tree is not unless core.filemode is false).
+Git for Windows
+Download the “git for windows” executable from the git for windows site. You want to download
+the ﬁle that is named something like
+Git-2.14.2.2-64-bit.exe
+Note that the ﬁlename changes as new versions are released.
+
+=== page 293 ===
+268 Appendix B. ITK Git Workﬂow
+Run the installer. When prompted, choose to not modify the PATH and choose the
+core.autocrlf=true option. Launch the Git Bash tool to get a command line shell with Git.
+Cygwin
+Install the following packages:
+• git: Git command-line tool
+• gitk: Graphical history browser
+• git-completion: Bash shell completion rules
+Launch a Cygwin command prompt to get a command line shell with Git.
+B.1.2 macOS
+Xcode 4
+If you have Xcode 4 installed, you already have git installed.
+Verify with:
+which git
+/usr/bin/git
+git --version
+git version 1.7.4.4
+OS X Installer
+Download an installer from code.google.com.
+MacPorts
+Enter these commands:
+sudo port selfupdate
+sudo port install git-core +doc
+
+=== page 294 ===
+B.2. Workﬂow 269
+B.1.3 Linux
+Popular Linux distributions already come with packages for Git. Typically the packages are called:
+• git-core: Git command-line tool
+• git-doc: Git documentation
+• gitk: Graphical history browser
+B.2 Workﬂow
+B.2.1 A Primer
+This primer details a possible workﬂow for using Git and ITK. There are many ways to use Git and
+it is a very ﬂexible tool. This page details my particular way of working with Git, and is certainly
+not the last word. It is also rambling collection of tips and experiences that I’ve picked up in the last
+few years of using Git.
+It is worth trying to explain some high-level Git concepts. A feature (or a bug) that sets Git apart from
+Subversion is its distributed nature. In practice, that means that ITK needs to “bless” a repository
+for it to be the “ofﬁcial” source of ITK. This has already been done at the ITK GitHub repository.
+Another Git concept is that of a commit. Git uses a SHA1 hash to uniquely identify a change
+set. The hash is (almost) guaranteed to be unique across your project, and even across all projects
+everywhere and for all time.
+Quoting from the excellent Pro Git book1:
+A lot of people become concerned at some point that they will, by random happen-
+stance, have two objects in their repository that hash to the same SHA-1 value. What
+then?
+If you do happen to commit an object that hashes to the same SHA-1 value as a previous
+object in your repository, Git will see the previous object already in your Git database
+and assume it was already written. If you try to check out that object again at some
+point, you’ll always get the data of the ﬁrst object.
+However, you should be aware of how ridiculously unlikely this scenario is. The SHA-
+1 digest is 20 bytes or 160 bits. The number of randomly hashed objects needed to
+ensure a 50% probability of a single collision is about 280 (the formula for determining
+collision probability is p = (n(n − 1)/2) ∗ (1/2160)). 280 is 1.2 × 1024 or 1 million
+billion billion. That’s 1,200 times the number of grains of sand on the earth.
+1https://git-scm.com/book/en/v2
+
+=== page 295 ===
+270 Appendix B. ITK Git Workﬂow
+Here’s an example to give you an idea of what it would take to get a SHA-1 collision.
+If all 6.5 billion humans on Earth were programming, and every second, each one was
+producing code that was the equivalent of the entire Linux kernel history (1 million Git
+objects) and pushing it into one enormous Git repository, it would take 5 years until
+that repository contained enough objects to have a 50% probability of a single SHA-1
+object collision. A higher probability exists that every member of your programming
+team will be attacked and killed by wolves in unrelated incidents on the same night.
+B.2.2 A Topic
+This workﬂow is based on the branchy development workﬂow documented by Git help workﬂows.
+Motivation
+The primary goal of this workﬂow is to make release preparation and maintenance easier. We set
+the following requirements, of which some are themselves worthwhile goals:
+• Amortize the effort of release preparation throughout development.
+• Support granular selection of features for release.
+• Allow immature features to be published without delaying release.
+• Keep unrelated development paths (topics) independent of one another.
+• Maintain a clean shape of history (see Section B.2.2 on page 282).
+Design
+The design of this workﬂow is based on the observation that meeting the highlighted goal makes
+the other goals easy. It is based on branchy development in which each branch has a well-deﬁned
+purpose.
+We deﬁne two branch types:
+• Topic Branch
+– Commits represent changes (real work)
+– Distinguished by feature (one topic per feature or ﬁx)
+– Named locally by each developer (describe purpose of work)
+– Heads not published (no named branch on server)
+• Integration Branch
+
+=== page 296 ===
+B.2. Workﬂow 271
+Meaning Symbol
+Branch name master
+Current branch *master
+Commit with parent in same
+branch
+... C1
+Commit with two parents
+(merge)
+... C1
+C2
+Table B.1: Git graphs notation.
+C1
+C2 C3 C4 C5
+master
+topic
+Figure B.1: Topic branch.
+– Commits represent merges (merge topics together)
+– Distinguished by stability (release maintenance, release preparation, development edge)
+– Named everywhere
+– Heads published on server
+Notation
+This chapter uses Git Directed Acyclic Graphs (DAG) to depict commit history:
+Topic branches generally consist of a linear sequence of commits forked off an integration branch:
+Integration branches generally consist of a sequence of merge commits:
+Published Branches
+We publish an integration branch for each stage of development:
+• release: Release maintenance (high stability). Only bug ﬁxes should be published here. Only
+the release manager can push here.
+
+=== page 297 ===
+272 Appendix B. ITK Git Workﬂow
+C6 C7
+C1 C2 C3 C4 C5
+C8 C9
+master
+Figure B.2: Merge commits into the master branch.
+C1 master
+Figure B.3: Locate at master.
+• master: Release preparation (medium stability). Only mature features and bug ﬁxes should
+be published here.
+Topic branches are not published directly; their names exist only in each developer’s local reposito-
+ries.
+Development
+We cover below the steps to take during each phase of development.
+Initial Setup These instructions generally provide all arguments to git push commands. Some
+people prefer to use git push with no additional arguments to push the current tracking branch.
+Run the command
+git config --global push.default tracking
+to establish this behavior. See the git conﬁg man-page for details.
+New Topic Create a new topic branch for each separate feature or bug ﬁx. Always start the topic
+from a stable integration branch, usually master. If the topic ﬁxes a bug in the current release, use
+release. In the following section we review the steps and commands to create, develop, and publish
+a topic branch based on master.
+Update master to base work on the most recently integrated features.
+git checkout master
+
+=== page 298 ===
+B.2. Workﬂow 273
+C1 C2 master
+Figure B.4: Bring most recent changes to master.
+C1 C2
+master
+topic
+Figure B.5: Create a local topic branch.
+git pull
+Create the local topic branch. Use a meaningful name for topic (see Section B.2.2 on page 283).
+git checkout -b topic
+This is where the real work happens. Edit, stage, and commit ﬁles repeatedly as needed for your
+work.
+During this step, avoid the B.2.2 from an integration branch. Keep your commits focused on the
+topic at hand.
+edit files
+git add -- files
+git commit
+edit files
+git add -- files
+git commit
+C1 C2
+C3
+master
+topic
+Figure B.6: Commit changes.
+
+=== page 299 ===
+274 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4
+master
+topic
+Figure B.7: Commit last changes.
+C1 C2
+C3 C4
+master
+topic
+Figure B.8: Checkout master and pull changes.
+When the topic is ready for publication it must be merged into master. It should be the current local
+branch when you merge.
+Switch to master and update it.
+git checkout master
+git pull
+Merge the topic and test it.
+git merge topic
+See Section B.2.2 on page 295 to resolve any conﬂict that may arise when merging.
+Finally, publish the change.
+git push origin master
+See Section B.2.2 on page 285 and Section B.2.2 on page 286 to resolve any conﬂict that may arise
+when publishing the change.
+Mature Topic When a topic is ready for inclusion in the next release, we merge it into master.
+C1 C2
+C3 C4
+C5 master
+topic
+Figure B.9: Merge topic branch into master.
+
+=== page 300 ===
+B.2. Workﬂow 275
+C1 C2
+C3 C4
+C5
+origin/master
+mastertopic
+Figure B.10: Publish the change.
+C1 C2
+C3 C4
+master
+topic
+Figure B.11: Checkout master.
+Update master to get the latest work by others. We will merge the topic branch into it.
+git checkout master
+git pull
+Merge the topic and test it.
+git merge topic
+See Section B.2.2 on page 295 to resolve any conﬂict that may arise when merging the branch.
+Delete the local branch.
+C5
+C1 C2
+C3 C4
+C6 master
+topic
+Figure B.12: Pull latest changes into master.
+
+=== page 301 ===
+276 Appendix B. ITK Git Workﬂow
+C5
+C1 C2
+C3 C4
+C6 C7 master
+topic
+Figure B.13: Merge the topic branch into master.
+C5
+C1 C2
+C3 C4
+C6 C7 master
+Figure B.14: Delete the local topic branch.
+git branch -d topic
+Finally, publish the change.
+git push origin master
+See Section B.2.2 on page 285 and Section B.2.2 on page 286 to resolve any conﬂict that may arise
+when publishing the change.
+Old Topic Sometimes we need to continue work on an old topic that has already been merged to
+an integration branch and for which we no longer have a local topic branch. To revive an old topic,
+we create a local branch based on the last commit from the topic (this is not one of the merges into
+C5
+C1 C2
+C3 C4
+C6 C7
+origin/master
+master
+Figure B.15: Publish the change.
+
+=== page 302 ===
+B.2. Workﬂow 277
+C5
+C1 C2 C6
+C3 C4
+C7 master
+topic b235725
+Figure B.16: Local topic branch started from a given commit and switch to it.
+an integration branch).
+First we need to identify the commit by its hash. It is an ancestor of the integration branch into
+which it was once merged, say master. Run git log with the --first-parent option to view the
+integration history:
+git log --first-parent master
+commit 9057863...
+Merge: 2948732 a348901
+...
+Merge branch topicA
+commit 2948732...
+Merge: 1094687 b235725
+...
+Merge branch topicB
+commit 1094687...
+Merge: 8267263 c715789
+...
+Merge branch topicC
+Locate the merge commit for the topic of interest, say topicB. Its second parent is the commit from
+which we will restart work (b235725 in this example).
+Create a local topic branch starting from the commit identiﬁed above.
+git checkout -b topic b235725
+Continue development on the topic.
+edit files
+git add -- files
+git commit
+
+=== page 303 ===
+278 Appendix B. ITK Git Workﬂow
+C5
+C1 C2 C6 C7
+C3 C4 C8
+master
+topic
+Figure B.17: Commit ﬁles to topic.
+C5
+C1 C2 C6 C7
+C3 C4 C8 C9
+master
+topic
+Figure B.18: Further continue developing and commit ﬁles to topic.
+edit files
+git add -- files
+git commit
+When the new portion of the topic is ready, merge it into master and test.
+git checkout master
+git pull
+git merge topic
+Publish master.
+git push origin master
+C5
+C1 C2 C6 C7 C10
+C3 C4 C8 C9
+master
+topic
+Figure B.19: Merge into master.
+
+=== page 304 ===
+B.2. Workﬂow 279
+C5 C6
+C1 C2 C7 C8
+C3 C4
+C9 C10
+extra-topic
+origin/master
+0a398e5
+topic
+Figure B.20: Fetch the upstream integration branch other-topic.
+C5 C6
+C1 C2 C7 C8
+C3 C4
+C9 C10
+extra-topic
+origin/master
+other-topic
+topic
+Figure B.21: Create a local branch other-topic from commit 0a398e5.
+Dependent Topic Occasionally you may realize that you need the work from another topic to com-
+plete work on your topic. In this case your topic depends on the other topic, so merging the other
+topics into yours is legitimate (see Section B.2.2 on page 285). Do not merge an integration branch
+that has the other-topic branch name. Use the instructions below to merge only the other-topic
+branch without getting everything else.
+Fetch the upstream integration branch that has the other-topic branch, say master.
+git fetch origin
+Use git log --first-parent origin/master to ﬁnd the commit that merges other-topic. The
+commit message gives you the name of the other topic branch (we use other-topic here as a place-
+holder). The second parent of the commit (0a398e5 in this example) is the end of the other-topic
+branch. Create a local branch from that commit.
+git branch other-topic 0a398e5
+Merge the other-topic branch into your topic.
+
+=== page 305 ===
+280 Appendix B. ITK Git Workﬂow
+C5 C6
+C1 C2 C7 C8
+C3 C4
+C9 C10 C11
+extra-topic
+origin/master
+topic
+Figure B.22: Merge other-branch into topic branch.
+C5
+C1 C2
+C3 C4
+C9 C10 C11 topic
+Figure B.23: topic branch shape.
+git merge other-topic
+git branch -d other-topic
+(It is also possible to run git merge 0a398e5 and then use git commit --amend to write a nice
+commit message.)
+The topic branch now looks like this:
+Note that after the merge, the other-topic is reachable from your topic but the extra-topic has not
+been included. By not merging from the integration branch we avoided bringing in an unnecessary
+dependency on the extra-topic. Furthermore, the message “Merge branch ’other-topic’ into topic” is
+very informative about the purpose of the merge. Merging the whole integration branch would not
+be so clear.
+Merge Integration Branches Each published integration branch (see Section B.2.2 on page 271)
+has a deﬁned level of stability. Express this relationship by merging more-stable branches into less-
+stable branches to ensure that they do not diverge. After merging a mature topic to master, we
+merge master into release:
+
+=== page 306 ===
+B.2. Workﬂow 281
+C5
+C1 C2 C6 C7
+C3 C4
+C8 C9
+master
+release
+Figure B.24: Update master and release.
+C5
+C1 C2 C6 C7
+C3 C4
+C8 C9 C10
+master
+release
+Figure B.25: Merge master into release.
+Update master and then release:
+git checkout master
+git pull
+git checkout release
+git pull
+Merge master into release:
+git merge master
+Finally, publish the change.
+git push origin release
+See Section B.2.2 on page 285 and Section B.2.2 on page 286 to resolve any conﬂict that may arise
+when publishing the change.
+
+=== page 307 ===
+282 Appendix B. ITK Git Workﬂow
+C5
+C1 C2 C6 C7
+C3 C4
+C8 C9 C10
+master
+release
+origin/release
+Figure B.26: Publish to release.
+C5
+C1 C2 C6 C7 C15
+C3 C4 C8 C14
+C9 C11 C13 C16
+C10 C12
+master
+topic
+release
+Figure B.27: Complex history graph in Git.
+Discussion
+History Shape The history graphs produced by this workﬂow may look complex compared to the
+fully linear history produced by a rebase workﬂow (used by CVS and Subversion):
+However, consider the shape of history along each branch. We can view it using Git’s –ﬁrst-parent
+option. It traverses history by following only the ﬁrst parent of each merge. The ﬁrst parent is
+the commit that was currently checked out when the git merge command was invoked to create the
+merge commit. By following only the ﬁrst parent, we see commits that logically belong to a speciﬁc
+branch.
+git log --first-parent topic
+
+=== page 308 ===
+B.2. Workﬂow 283
+C2
+C3 C4 C8 C14 topic
+Figure B.28: Parent commit in topic branch.
+C5
+C1 C2 C6 C7 C15
+C4 C14
+master
+Figure B.29: Parent commit in master branch.
+git log --first-parent master
+git log --first-parent release
+Each branch by itself looks linear and has only commits with a speciﬁc purpose. The history behind
+each commit is unique to that purpose. Topic branches are independent, containing only commits
+for their speciﬁc feature or ﬁx. Integration branches consist of merge commits that integrate topics
+together.
+Note that achieving the nice separation of branches requires understanding of the above development
+procedure and strict adherence to it.
+Naming Topics This section uses the placeholder topic in place of a real topic name. In practice,
+substitute for a meaningful name. Name topics like you might name functions: concise but precise.
+A reader should have a general idea of the feature or ﬁx to be developed given just the branch name.
+C4 C14
+C9 C11 C13 C16
+C10 C12
+release
+Figure B.30: Parent commit in release branch.
+
+=== page 309 ===
+284 Appendix B. ITK Git Workﬂow
+Note that topic names are not published as branch heads on the server, so no one will ever see a
+branch by your topic name unless they create it themselves. However, the names do appear in the
+default merge commit message:
+git checkout master
+git merge topic
+git show
+...
+Merge branch 'topic' into master
+...
+These merge commits appear on the integration branches and should therefore describe the changes
+they integrate. Running git log --first-parent as described in Section B.2.2 will show only
+these merge commits, so their messages should be descriptive of the changes made on their topics.
+If you did not choose a good branch name, or feel that the merge needs more explanation than the
+branch name provides, amend the commit to update the message by hand:
+git commit --amend
+Merge branch 'topic' into master
+(edit the message)
+Urge to Merge Avoid the “urge to merge” from an integration branch into your topic. Keep com-
+mits on your topic focused on the feature or ﬁx under development.
+Habitual Merges Merge your work with others when you are ﬁnished with it by merging into an
+integration branch as documented above. Avoid habitual merges from an integration branch; doing
+so introduces unnecessary dependencies and complicates the shape of history (see Section B.2.2 on
+page 282).
+Many developers coming from centralized version control systems have trained themselves to reg-
+ularly update their work tree from the central repository (e.g. “cvs update”). With those version
+control systems this was a good habit because they did not allow you to commit without ﬁrst inte-
+grating your work with the latest from the server. When integrating the local and remote changes
+resulted in conﬂicts, developers were forced to resolve the conﬂicts before they could commit. A
+mistake during conﬂict resolution could result in loss of work because the local changes might have
+been lost. By regularly updating from the server, developers hoped to avoid this loss of work by
+resolving conﬂicts incrementally.
+Developers using Git do not face this problem. Instead, one should follow a simple motto: “commit
+ﬁrst, integrate later”. There is no risk that your work will be lost during conﬂict resolution because
+all your changes have been safely committed before attempting to merge. If you make a mistake
+while merging, you always have the option to throw away the merge attempt and start over with a
+clean tree.
+
+=== page 310 ===
+B.2. Workﬂow 285
+Legitimate Merges One reason to merge other work into your topic is when you realize that your
+topic depends on it. See Section B.2.2 on page 279 for help with this case.
+Occasionally one may merge directly from master if there is a good reason. This is rare, so bring
+up the reason on your project discussion forum ﬁrst. Never merge release into a topic under any
+circumstances!!!
+Troubleshooting
+Here we document problems one might encounter while following the workﬂow instructions above.
+This is not a general Git troubleshooting page.
+Trouble Merging
+Trouble Pushing
+Remote End Hung up Unexpectedly Pushing may fail with this error:
+git push
+fatal: The remote end hung up unexpectedly
+This likely means that you have set a push URL for the remote repository. You can see the URL to
+which it tries to push using -v:
+git push -v
+Pushing to git://public.kitware.com/Project.git
+fatal: The remote end hung up unexpectedly
+The git:// repository URL may not be used for pushing; it is meant for efﬁcient read-only anony-
+mous access only. Instead you need to conﬁgure a SSH-protocol URL for pushing:
+git config remote.origin.pushurl git@public.kitware.com:Project.git
+(Note that pushurl requires Git ¿= 1.6.4. Use just url for Git ¡ 1.6.4.). The URL in the above
+example is a placeholder. In practice, use th push URL documented for your repository.
+The above assumes that you want to push to the same repository that you originally cloned. To push
+elsewhere, see help for git push and git remote.
+
+=== page 311 ===
+286 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4
+C5
+C6 C8
+C7
+master
+topic
+release
+origin/release
+other-topic
+Figure B.31: Unreachable origin/release branch.
+Non-Fast-Forward When trying to publish new merge commits on an integration branch, perhaps
+release, the ﬁnal push may fail:
+git push origin release
+To ...
+! [rejected] release -> release (non-fast-forward)
+error: failed to push some refs to '...'
+To prevent you from losing history, non-fast-forward updates were rejected
+Merge the remote changes before pushing again. See the 'Note about
+fast-forwards' section of 'git push --help' for details.
+This means that the server’s release refers to a commit that is not reachable from the release you
+are trying to push:
+This is the Git equivalent to when cvs commit complains that your ﬁle is not up-to-date, but now it
+applies to the whole project and not just one ﬁle. Git is telling you that it cannot update release on
+the server to point at your merge commit because that would throw away someone else’s work (such
+as other-topic). There are a few possible causes, all of which mean you have not yet integrated your
+work with the latest from upstream:
+• You forgot to run git pull before git merge so you did not have everything from upstream.
+• Someone else managed to merge and push something into release since you last ran git
+pull.
+Some Git guides may tell you to just git pull again to merge upstream work into yours. That
+approach is not compatible with the goals of this workﬂow. We want to preserve a clean shape of
+history (see Section B.2.2 on page 282).
+The solution is to throw away your previous merge and try again, but this time start from the latest
+upstream work:
+
+=== page 312 ===
+B.2. Workﬂow 287
+C1 C2
+C3 C4
+C6 C8
+C7
+master
+topic
+origin/release
+release
+other-topic
+Figure B.32: Start from latest upstream commit.
+C1 C2
+C3 C4
+C6 C8 C9
+C7
+master
+topic
+release
+other-topic
+Figure B.33: Merge the topic branch into the local release branch.
+git reset --hard origin/release
+git merge topic
+Now your release can reach the upstream work as well as yours. Publish it.
+git push origin release
+See git rerere to help avoid resolving the same conﬂicts on each merge attempt.
+First-Parent Sequence Not Preserved One goal of this workﬂow is to preserve a clean shape of
+history (see Section B.2.2 on page 282). This means that a --first-parent traversal of an inte-
+gration branch, such as master, should see only the merge commits that integrate topics into the
+branch:
+
+=== page 313 ===
+288 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4
+C6 C8 C9
+C7
+master
+topic
+origin/release
+release
+other-topic
+Figure B.34: Publish the release branch.
+C1 C5
+... C2 C4 C6 C8
+C3 C7
+master
+Figure B.35: Traversal of the master integration branch.
+
+=== page 314 ===
+B.2. Workﬂow 289
+F G
+... E D C B A M
+H J U T
+master
+master@1
+topic
+Figure B.36: Server’s integration branch history shape.
+F G K
+... E D C B A
+H J
+master@1
+Figure B.37: First parent traversal of master before update.
+The commits on the individual topic branches are not included in the traversal. This provides a
+medium-level overview of the development of the project.
+We enforce the shape of history on the server’s integration branches using an update hook at push-
+time. Each update must point its branch at a new commit from which a first-parent traversal
+reaches the old head of the branch:
+A ﬁrst-parent traversal of master from before the update (master@1) sees A B C D:
+A ﬁrst-parent traversal of master from after the update sees M A B C D:
+The above assumes correct history shape. Now, consider what happens if merge M is incorrectly
+made on the topic branch:
+Now a ﬁrst-parent traversal of master from after the update sees M’ T U B C D:
+This not only shows details of the topic branch, but skips over A altogether! Our update hooks will
+F G K
+... E D C B A M
+H J T
+master
+Figure B.38: First parent traversal of master after update.
+
+=== page 315 ===
+290 Appendix B. ITK Git Workﬂow
+F G K
+... E D C B A
+H J U T M’
+master@1
+master
+topic
+Figure B.39: Incorrect merge of M on branch topic.
+F G
+... E D C B
+H J U T M’ master
+topic
+Figure B.40: First-parent traversal of master branch.
+
+=== page 316 ===
+B.2. Workﬂow 291
+F G
+... E D C B
+H J
+origin/master
+master
+Figure B.41: Checkout master.
+F G
+... E D C B
+H J U
+origin/master
+master
+Figure B.42: Commit on master branch.
+reject the push in this case because the new master cannot see the old one in a ﬁrst-parent traversal.
+There are a few possible causes and solutions to the above problem, but all involve non-strict com-
+pliance with the workﬂow instructions. A likely cause is that you did not create a local topic branch
+but instead committed directly on master and then pulled from upstream before pushing:
+wrong$ git checkout master
+wrong$ edit files
+wrong$ git add files
+wrong$ git commit
+wrong$ edit files
+wrong$ git add files
+wrong$ git commit
+wrong$ git push origin master
+Rejected as non-fast-forward (see Section B.2.2 on page 286).
+wrong$ git pull
+
+=== page 317 ===
+292 Appendix B. ITK Git Workﬂow
+F G
+... E D C B A M
+H J U T
+origin/master
+master
+Figure B.43: Additional commit on master branch.
+F G
+... E D C B A
+H J U T M’
+origin/master
+master
+Figure B.44: Pull from upstream.
+wrong$ git push origin master
+Rejected with the ﬁrst parent sequence not preserved error (see Section B.2.2 on page 287).
+The solution in this case is to recreate the merge on the proper branch.
+First, create a nicely-named topic branch starting from the ﬁrst-parent of the incorrect merge.
+git branch topic 'masterˆ1'
+Then reset your local master to that from upstream.
+F G
+... E D C B A
+H J U T M’
+origin/master
+master
+topic
+Figure B.45: Create a topic branch starting from the ﬁrst-parent of the incorrect merge.
+
+=== page 318 ===
+B.2. Workﬂow 293
+F G
+... E D C B A
+H J U T
+origin/master
+mastertopic
+Figure B.46: Reset the local master branch to upstream master.
+F G
+... E D C B A M
+H J U T
+master
+topic
+Figure B.47: Merge the topic branch.
+git reset --hard origin/master
+Now create the correct merge commit as described in the workﬂow instructions above.
+git merge topic
+git push origin master
+git branch -d topic
+Topics Must Be Merged
+F G
+... E D C B A M
+H J U T
+origin/master
+master
+Figure B.48: Delete the local topic branch.
+
+=== page 319 ===
+294 Appendix B. ITK Git Workﬂow
+C1 C2 C3
+C4 C5
+C6 C7
+master
+other-topic
+topic
+Figure B.49: Conﬂicting topic branches.
+C1 C2 C3 C8
+C4 C5
+C6 C7
+master
+other-topic
+topic
+Figure B.50: Topic-to-single branch resolution approach.
+Conﬂicts
+This section documents conﬂict resolution in a topic-based branchy workﬂow.
+Whenever two paths of development make different changes to the same initial content conﬂicts
+may occur when merging the branches.
+Single Integration Branch Consider two conﬂicting topic branches, topic and other-topic, with the
+latter already merged to master:
+An attempt to merge topic into master will fail with conﬂicts. One may use the following approaches
+to resolve the situation:
+• Merge the topic to the branch
+• Merge the branch to the topic
+Topic-to-Single-Branch If one performs the merge in a local work tree it is possible to simply
+resolve the conﬂicts and complete the merge:
+Branch-to-Topic Since a developer works on a topic branch locally one may simply merge the
+conﬂicting integration branch into the topic and resolve the conﬂicts:
+In order to maintain a good shape of history one may then merge the topic into the integration branch
+without allowing a fast-forward (merge --no-ff):
+
+=== page 320 ===
+B.2. Workﬂow 295
+C1 C2 C7
+C3 C4
+C5 C6 C8
+master
+other-topic
+topic
+Figure B.51: Branch-to-Topic resolution approach.
+C1 C2 C7 C9
+C3 C4
+C5 C6 C8
+master
+other-topic
+topic
+Figure B.52: Merge disallowing fast-forward (--no-ff).
+Multiple Integration Branches In a workﬂow using multiple integration branches one must deal
+differently with conﬂicting topics. Consider two conﬂicting topic branches, topic and other-topic,
+with the latter already merged to release:
+An attempt to merge topic into release will fail with conﬂicts. One may use the following approaches
+to resolve the situation:
+• Merge the topic to the branch (see Section B.2.2).
+• Merge one topic into the other (see Section B.2.2).
+• Merge both topics into a resolution topic (see Section B.2.2).
+C1 C2
+C3 C4
+C5 C6
+... C7
+master
+topic
+other-topic
+release
+Figure B.53: Conﬂicting topic branches.
+
+=== page 321 ===
+296 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4
+C5 C6
+... C7 C8
+master
+topic
+other-topic
+release
+Figure B.54: Merge locally.
+C1 C2 C9
+C3 C4
+C5 C6
+... C7 C8
+master
+topic
+other-topic
+release
+Figure B.55: Merge topic.
+Note that one may not merge the branch into the topic as in the single-integration-branch case be-
+cause release may never be merged into a topic.
+Topic-to-Branch If one performs the merge in a local work tree it is possible to simply resolve the
+conﬂicts and complete the merge:
+However, the topics eventually must be merged to master. Assume topic is merged ﬁrst:
+An attempt to merge other-topic into master will fail with the same conﬂicts!
+The only branch that contains a resolution to these conﬂicts is release, but that may not be merged
+to master. Therefore one must resolve the conﬂicts a second time.
+If the second resolution is not byte-for-byte identical to the ﬁrst then the new master will not merge
+cleanly into release:
+Then one must resolve conﬂicts a third time!
+This approach works with manual merging but requires care.
+
+=== page 322 ===
+B.2. Workﬂow 297
+C1 C2 C9 ?
+C3 C4
+C5 C6
+... C7 C8
+master
+topic
+other-topic
+release
+Figure B.56: Merge conﬂict when attempting to merge other-topic into master.
+C1 C2 C9 C10
+C3 C4
+C5 C6
+... C7 C8 ?
+master
+topic
+other-topic
+release
+Figure B.57: master not merging cleanly into release if conﬂicts have not been resolved.
+
+=== page 323 ===
+298 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4 C5
+C6 C7
+... C8
+master
+topic
+other-topic
+release
+Figure B.58: Manually merge other-topic into topic.
+C1 C2
+C3 C4 C5
+C6 C7
+... C8 C9
+master
+topic
+other-topic
+release
+Figure B.59: Merge into release.
+Topic-to-Topic The design (see Section B.2.2 on page 270) of our topic-based workﬂow guarantees
+that work is always committed on topic branches and never directly on an integration branch. If
+conﬂicts occur while merging a topic into an integration branch it means that the topic conﬂicts with
+another topic that has already been merged.
+One may manually merge the conﬂicting other-topic into one’s own topic and resolve the conﬂicts:
+Then topic will merge cleanly into release:
+Later, topic may be merged cleanly into master to bring in both topics (or just topic if other-topic
+has already been merged):
+Finally, master may be merged cleanly into release:
+Note that this produces an artiﬁcial topic dependency (see Section B.2.2 on page 279) introduced by
+the conﬂict resolution commit. See the B.2.2 approach to avoid this problem.
+Resolution Topic The B.2.2 approach introduces an artiﬁcial topic dependency because it asym-
+metrically favors one topic over another. Instead one may use a third topic to resolve the conﬂicts.
+One may start a new resolve/topic/other-topic branch from topic, merge other-topic into it, and
+resolve the conﬂicts:
+
+=== page 324 ===
+B.2. Workﬂow 299
+C1 C2
+C3 C4 C5
+C10
+C6 C7
+... C8 C9
+master
+topic
+other-topic
+release
+Figure B.60: Merge into master.
+C1 C2
+C3 C4 C5
+C10
+C6 C7
+... C8 C9 C11
+master
+topic
+other-topic
+release
+Figure B.61: Merge master into release.
+C1 C2
+C3 C4
+C7
+C5 C6
+... C8
+master
+topic
+resolve topic/other-topic
+other-topic
+release
+Figure B.62: Start conﬂict resolution branch.
+
+=== page 325 ===
+300 Appendix B. ITK Git Workﬂow
+C1 C2
+C3 C4
+C7
+C5 C6
+... C8 C9
+master
+topic1
+resolve topic/other-topic
+other-topic
+release
+Figure B.63: Merge into release.
+C1 C2
+C3 C4
+C7
+C10
+C5 C6
+... C8 C9
+master
+topic
+resolve topic/other-topic
+other-topic
+release
+Figure B.64: Merge topic branch.
+The resolution topic will merge cleanly into release to bring in the changes from topic through the
+conﬂict resolution commit:
+Since topic and other-topic are still independent either may be merged to master ﬁrst. Assume topic
+is merged ﬁrst:
+As in the B.2.2 approach, an attempt to merge other-topic directly into master will fail with the
+original conﬂicts but now we have a topic containing the resolution commit independent of next.
+One may merge the resolution topic to master to bring in the changes from other-topic and the
+conﬂict resolution:
+Finally, master may be merged cleanly into release:
+
+=== page 326 ===
+B.2. Workﬂow 301
+C1 C2
+C3 C4
+C7
+C10 C11
+C5 C6
+... C8 C9
+master
+topic
+resolve topic/other-topic
+other-topic
+release
+Figure B.65: Merge conﬂict resolution branch into master.
+C1 C2
+C3 C4
+C7
+C10 C11
+C5 C6
+... C8 C9 C12
+master
+topic
+resolve topic/other-topic
+other-topic
+release
+Figure B.66: Merge into release.
+
+=== page 327 ===
+302 Appendix B. ITK Git Workﬂow
+B.2.3 Publish
+Push Access
+Authorized developers may publish work directly to a repository using Git’s SSH protocol.
+Note that we may not grant all contributors push access to any given repository. The distributed
+nature of Git allows contributors to retain authorship credit even if they do not publish changes
+directly.
+Authentication All publishers share the git@public.kitware.com account but each uses a unique
+SSH key for authentication. If you do not have a public/private SSH key pair, generate one:
+ssh-keygen -C 'you@yourdomain.com'
+Generating public/private rsa key pair.
+Enter file in which to save the key (\$HOME/.ssh/id\_rsa):
+Enter passphrase (empty for no passphrase): (use-a-passphrase!!)
+Enter same passphrase again: (use-same-passphrase!!)
+Your identification has been saved in \$HOME/.ssh/id\_rsa.
+Your public key has been saved in \$HOME/.ssh/id\_rsa.pub.
+To request access, ﬁll out the Kitware Password form. Include your SSH public key, id rsa.pub,
+and a reference to someone our administrators may contact to verify your privileges.
+SSH on Windows If you are familiar with generating an SSH key on Linux or macOS, you can
+follow the same procedure on Windows in a Git Bash prompt. There is an ssh-keygen program
+installed with Git for Windows to help you set up an SSH identity on a Windows machine. By
+default it puts the .ssh directory in the HOME directory, which is typically C:
+Users
+Username.
+Alternatively, you can also set up a “normal” Windows command prompt shell such that it will work
+with Git for Windows (see Section B.1.1) on page 267, without ever invoking the Git Bash prompt
+if you like. If you install Git for Windows and accept all its default options, “git” will not be in
+the PATH. However, if you add C:
+Program Files (x86)
+Git
+cmd to your PATH, then only the two commands git and gitk are available to use via *.cmd script
+wrappers installed by Git for Windows. Or, if you add C:
+Program Files (x86)
+Git
+bin to your PATH, then all of the command line tools that git installs are available.
+
+=== page 328 ===
+B.2. Workﬂow 303
+The full PuTTY2 suite of tools includes an application called PuTTYgen. If you already have a
+private key created with PuTTYgen, you may export it to an OpenSSH identity ﬁle. Open the key
+using PuTTYgen and choose Conversions ¿ Export OpenSSH key from the menu bar. That will allow
+you to save an id rsa ﬁle for use in the .ssh directory. You can also copy and paste the public
+key portion of the key from the PuTTYgen text ﬁeld to save into an id rsa.pub ﬁle if you like. Or
+email it to whoever needs the public side of your key pair.
+If you routinely set up your own command prompt environment on Windows, using Git for
+Windows from that environment is a cinch: just add the full path to either Git
+cmd or Git
+bin to your PATH. (Or, write your own git.cmd wrapper that is in your PATH that simply calls the
+git.cmd installed with msysGit.) And make sure you have a HOME environment variable that points
+to the place where the .ssh directory is.
+AuthenticationTest When your SSH public key has been installed for git@public.kitware.com,
+you may test your SSH key setup by running
+ssh git@public.kitware.com info
+If your key is correctly conﬁgured you should see a message reporting your email address followed
+by a list of access permissions. If you get something like Permission denied then add -v options to
+your ssh command line to diagnose the problem:
+ssh -v git@public.kitware.com info
+Do not attempt to git push until the ssh-only test succeeds.
+Pushing Git automatically conﬁgures a new clone to refer to its origin through a remote called
+origin. Initially one may fetch or pull changes from origin, but may not push changes to it.
+In order to publish new commits in a repository, developers must conﬁgure a push URL for the
+origin. Use git config to specify an SSH-protocol URL:
+git config remote.origin.pushurl git@public.kitware.com:repo.git
+The actual URL will vary from project to project. (Note that pushurl requires Git ¿= 1.6.4. Use
+just url for Git ¡ 1.6.4.)
+Failing to do so with result in the error message fatal: The remote end hung up unexpectedly.
+2https://www.chiark.greenend.org.uk/˜sgtatham/putty/
+
+=== page 329 ===
+304 Appendix B. ITK Git Workﬂow
+Once your push URL is conﬁgured and your key is installed for git@public.kitware.com then
+you can try pushing changes. Note that many repositories use an update hook to check commit as
+documented in Section B.2.4 on page 306.
+Patches
+Git allows anyone to be a ﬁrst-class developer on any published project. One can clone a pub-
+lic repository, commit locally, and publish these commits for inclusion upstream. One method of
+sending commits upstream is to supply them as patches.
+See these links for more help:
+• Pro Git Book, Chapter 5: Distributed Git3
+• Everyday Git: Integrator4
+Creating Patches Construct your commits on a local topic branch, typically started from the up-
+stream master:
+git checkout -b my-cool-feature origin/master
+edit files
+git add -- files
+git commit
+Begin each commit message with a short one-line summary of its change, suitable for use as an
+email subject line. Then leave a blank line and describe the change in detail as one might write in
+an email body.
+When the patch(es) are ready for publication to upstream developers, use the git format-patch
+command to construct the patch ﬁles:
+git format-patch -M origin/master
+Git will write out one patch ﬁle per commit. Each patch ﬁle is formatted like a raw email message
+and includes enough information to reconstruct the commit message and author.
+Sending Patches The patch ﬁles created in the preceding step will be named with the form
+NNNN-Subject-line-of-commit-message.patch
+3https://git-scm.com/book/en/v2
+4https://git-scm.com/docs/giteveryday
+
+=== page 330 ===
+B.2. Workﬂow 305
+where NNNN is an index for the patch within the series. These ﬁles may be attached in bug trackers
+or attached to email messages.
+A patch series may also be sent directly as email. Use git config --global to set sendemail.*
+conﬁguration entries that tell Git how to send email from your computer (one-time setup per user
+per machine). Then use the git send-email command:
+git send-email *.patch --to='Some One <someone@somewhere.com>' --cc='Someone Else <someoneelse@somewhereelse.com>'
+Applying Patches One may receive patches as attachments in a bug tracker or as attachments to
+email messages. Save these ﬁles to your local disk. One may also receive patches inlined in email
+messages. In this case, save the whole message to your local disk (typically as .eml ﬁles). (If your
+local mail client uses maildir format mailboxes each message is already its own ﬁle.)
+Create a local topic branch on which to replay the patch series:
+git checkout -b cool-feature origin/master
+Now use git am to apply the patch series as local commits:
+git am --whitespace=fix /path/to/*.patch
+Review the changes using
+git log -p origin/master..
+or the method of your choice. Note that the author of each commit is the contributor rather than
+yourself. Build, test, and publish the changes normally.
+If the git am command fails with a message like
+Patch format detection failed.
+this means that the patch was not generated with git format-patch and transmitted correctly.
+Either ask the contributor to try again using the above patch creation instructions, or apply each
+patch separately using git apply:
+git apply --whitespace=fix /path/to/0001-First-change.patch
+git commit --author='Contributor Name <contributor@theirdomain.com>'
+
+=== page 331 ===
+306 Appendix B. ITK Git Workﬂow
+B.2.4 Hooks
+Setup
+The git commit command creates local commits. A separate git push step is needed to publish
+commits to a repository. The server enforces some rules (see Section B.2.4 on page 309) on the
+commits it accepts and will reject non-conforming commits. In order to push rejected commits, one
+must edit history locally to repair them before publishing.
+Since it is possible to create many commits locally and push them all at once, we provide local Git
+hooks to help developers keep their individual commits clean. Git provides no way to enable such
+hooks by default, giving developers maximum control over their local repositories. We recommend
+enabling our hooks manually in all clones.
+Git looks for hooks in the .git/hooks directory within the work tree of a local repository. Create a
+new local repository in this directory to manage the hooks:
+cd .git/hooks
+git init
+cd ../..
+Choose one of the following methods to install or update the hooks. The hooks will then run in the
+outer repository to enforce some rules on commits.
+Local Pull Many repositories provide a hooks branch. It will have already been fetched into your
+local clone. Pull it from there:
+git fetch origin
+cd .git/hooks
+git pull .. remotes/origin/hooks
+cd ../..
+Direct Pull If you did not clone from a repository you may not have a hooks branch. Pull it from :
+cd .git/hooks
+git pull git://public.kitware.com/<repo>.git hooks
+cd ../..
+where <repo>.git is the name of your project repository.
+
+=== page 332 ===
+B.2. Workﬂow 307
+Local
+The above sequences maintain the following local hooks in your repository. See Git help on
+https://git-scm.com/docs/githooks for more details.
+pre-commit This runs during git commit. It checks identity and content of changes:
+• Git user.name and user.email are set to something reasonable.
+• Git’s standard whitespace checks (see help on git diff --check).
+• The staged changes do not introduce any leading tabs in source ﬁles (we i.ndent with spaces)
+• File modes look reasonable (no executable .cxx ﬁles, scripts with shebang lines are exe-
+cutable).
+• File size is not too large (do not commit big data ﬁles; prints limit and instructions on rejec-
+tion).
+• Submodule updates are staged alone or explicitly allowed (prints instructions on rejection).
+One of Git’s standard whitespace checks is to reject trailing whitespace on lines that were added or
+modiﬁed. Many people consider extra space characters at the end of a line to be an unprofessional
+style (including Git’s own developers), but some don ot care. Text editors typically have a mode to
+highlight trailing whitespace:
+• Emacs
+(custom-set-variables '(show-trailing-whitespace t))
+• Vim
+:highlight ExtraWhitespace ctermbg=red guibg=red
+:match ExtraWhitespace /\s\+\$/
+• Microsoft Visual Studio To toggle viewing of white space characters, with a source ﬁle
+document active, choose the menu item:
+Edit > Advanced > View White Space
+(2-stroke keyboard shortcut: Ctrl+R, Ctrl+W)
+• Notepad++ (v7.5.1) To eliminate trailing white space, choose the menu item:
+
+=== page 333 ===
+308 Appendix B. ITK Git Workﬂow
+Edit > Blank Operations > Trim Trailing Space
+To toggle viewing of white space characters, choose from the menu items:
+View > Show Symbol > (multiple items, choose one...)
+If you really don’t want to keep your code clean of trailing whitespace, you can disable this part of
+Git’s checks locally:
+git config core.whitespace "-blank-at-eol"
+commit-msg This runs during git commit. It checks the commit message format:
+• The ﬁrst line must be between 8 and 78 characters long. If you were writing an email to
+describe the change, this would be the Subject line. Use the pre-deﬁned preﬁxes (e.g. ENH: or
+BUG:); they are valuable to allow the user get a fast understanding of the change.
+• The ﬁrst line must not have leading or trailing whitespace.
+• The second line must be blank, if present.
+• The third line and below may be free-form. Usually, a summary of the commit changes is
+written. Try to keep paragraph text formatted in 72 columns (this is not enforced).
+GUI and text-based tools that help view history typically use the ﬁrst line (Subject line) from the
+commit message to give a one-line summary of each commit. This allows a medium-level view of
+history, but works well only if developers write good Subject lines for their commits.
+Examples of improper commit messages:
+Fixed
+This is too short and not informative at all.
+I did a really complicated change and I am trying to describe the entire thing
+with a big message entered on the command line.
+Some good tips on why good commit messages matter can be found in the post How to Write a Git
+Commit Message5.
+5https://chris.beams.io/posts/git-commit/
+
+=== page 334 ===
+B.2. Workﬂow 309
+Many CVS users develop the habit of using the -m commit option to specify the whole message on
+the command line. This is probably because in CVS it is hard to abort a commit if it already brought
+up the message editor. In Git this is trivial. Just leave the message blank and the whole commit
+will be aborted. Furthermore, since commits are not published automatically it is easy to allow the
+commit to complete and then ﬁx it with git commit --amend.
+Server
+Manypublic.kitware.com repositories have server-side hooks.
+Update The update hook runs when someone tries to update a ref on the server by pushing. The
+hook checks all commits included in the push:
+• Commit author and committer must have valid email address domains (DNS lookup suc-
+ceeds).
+• Commit message does not start with WIP:. (Use the preﬁx locally for work-in-progress that
+must be rewritten before publishing.)
+• Changes to paths updated by robots (such as Utilities/kwsys) are not allowed.
+• No “large” blobs may be pushed. The limit is set on a per-repository basis and is typically 1
+MB or so.
+• No CRLF newlines may be added in the repository (see core.autocrlf in git help
+config).
+• Submodules (if any) must be pushed before the references to them are pushed.
+B.2.5 TipsAndTricks
+Editor support
+Emacs users: if you put this line in your .emacs ﬁle:
+(setq auto-mode-alist (cons '("COMMIT\_EDITMSG\$" . auto-fill-mode) auto-mode-alist))
+Git will automatically wrap your commit messages, which is what good Git etiquette requires.
+
+=== page 335 ===
+310 Appendix B. ITK Git Workﬂow
+Shell Customization
+Bash Completion Bash users: Git comes with a set of completion options that are very useful. The
+location of the ﬁle varies depending on your system:
+# Mac with git installed by Mac Ports
+source /opt/local/share/doc/git-core/contrib/completion/git-completion.bash
+# Linux
+source /usr/share/bash-completion/git
+# Linux debian/gentoo
+source /etc/bash\_completion.d/git
+Bash Prompt If you are using the bash shell, you can customize the prompt to show which Git
+branch is active. Here are the commands for your /.bashrc ﬁle:
+# Use the appropriate path from the above section
+source /etc/bash\_completion.d/git
+export GIT\_PS1\_SHOWDIRTYSTATE=1
+export GIT\_PS1\_SHOWUNTRACKEDFILES=1
+export GIT\_PS1\_SHOWUPSTREAM="verbose"
+export PS1="[\[\e[01;34m\]\W\[\e[31m\]\$(\_\_git\_ps1 " (%s)")\[\e[00m\]]\[\e[00m\]
+For more information on the options, see the comments in the top of the bash completion script.
+Renaming Git does not explicitly track renames. The command
+git mv old new
+is equivalent to
+mv old new
+git add new
+git rm old
+Neither approach records the rename outright. However, Git’s philosophy is “dumb add, smart
+view”. It uses heuristics to detect renames when viewing history after-the-fact. It even works when
+the content of a renamed ﬁle changes slightly.
+In order to help Git efﬁciently detect the rename, it is important to remove the old ﬁle and add the
+new one in one commit, perhaps by using git mv or the above 3-step procedure. If the new ﬁle
+were added in one commit and the old ﬁle removed in the next, Git would report this as a copy
+followed by a removal. Its copy-detection heuristics are more computationally intensive and must
+be explicitly enabled with the -C option to relevant operations (such as git blame).

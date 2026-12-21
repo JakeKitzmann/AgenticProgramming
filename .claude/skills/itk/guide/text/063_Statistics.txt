@@ -1,0 +1,922 @@
+
+=== page 880 ===
+CHAPTER
+FIVE
+STATISTICS
+This chapter introduces the statistics functionalities in Insight. The statistics subsystem’s primary
+purpose is to provide general capabilities for statistical pattern classiﬁcation. However, its use is not
+limited for classiﬁcation. Users might want to use data containers and algorithms in the statistics
+subsystem to perform other statistical analysis or to preprocess image data for other tasks.
+The statistics subsystem mainly consists of three parts: data container classes, statistical algorithms,
+and the classiﬁcation framework. In this chapter, we will discuss each major part in that order.
+5.1 Data Containers
+An itk::Statistics::Sample object is a data container of elements that we call measurement
+vectors. A measurement vector is an array of values (of the same type) measured on an object (In
+images, it can be a vector of the gray intensity value and/or the gradient value of a pixel). Strictly
+speaking from the design of the Sample class, a measurement vector can be any class derived from
+itk::FixedArray, including FixedArray itself.
+ListSample
+Sample
+ImageToListSampleAdaptor
+ScalarImageToListSampleAdaptor JointDomainImageToListSampleAdaptor
+ListSampleBase Histogram Subsample MembershipSample
+PointSetToListSampleAdaptor
+Figure 5.1: Sample class inheritance diagram.
+
+=== page 881 ===
+438 Chapter 5. Statistics
+5.1.1 Sample Interface
+The source code for this section can be found in the ﬁle
+ListSample.cxx.
+This example illustrates the common interface of the Sample class in Insight.
+Different subclasses of itk::Statistics::Sample expect different sets of template arguments. In
+this example, we use the itk::Statistics::ListSample class that requires the type of measure-
+ment vectors. The ListSample uses STLvector to store measurement vectors. This class conforms
+to the common interface of Sample. Most methods of the Sample class interface are for retrieving
+measurement vectors, the size of a container, and the total frequency. In this example, we will see
+those information retrieving methods in addition to methods speciﬁc to the ListSample class for data
+input.
+To use the ListSample class, we include the header ﬁle for the class.
+We need another header for measurement vectors. We are going to use the itk::Vector class
+which is a subclass of the itk::FixedArray class.
+#include "itkListSample.h"
+#include "itkVector.h"
+The following code snippet deﬁnes the measurement vector type as a three component float
+itk::Vector. The MeasurementVectorType is the measurement vector type in the SampleType.
+An object is instantiated at the third line.
+using MeasurementVectorType = itk::Vector<float, 3>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+In the above code snippet, the namespace speciﬁer for ListSample is itk::Statistics:: instead
+of the usual namespace speciﬁer for other ITK classes, itk::.
+The newly instantiated object does not have any data in it. We have two different ways of storing
+data elements. The ﬁrst method is using the PushBack method.
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+The previous code increases the size of the container by one and stores mv as the ﬁrst data element
+in it.
+
+=== page 882 ===
+5.1. Data Containers 439
+The other way to store data elements is calling the Resize method and then calling the
+SetMeasurementVector() method with a measurement vector. The following code snippet in-
+creases the size of the container to three and stores two measurement vectors at the second and the
+third slot. The measurement vector stored using the PushBack method above is still at the ﬁrst slot.
+sample->Resize(3);
+mv[0] = 2.0;
+mv[1] = 4.0;
+mv[2] = 5.0;
+sample->SetMeasurementVector(1, mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->SetMeasurementVector(2, mv);
+We have seen how to create an ListSample object and store measurement vectors using the
+ListSample-speciﬁc interface. The following code shows the common interface of the Sample class.
+The Size method returns the number of measurement vectors in the sample. The primary data
+stored in Sample subclasses are measurement vectors. However, each measurement vector has its
+associated frequency of occurrence within the sample. For the ListSample and the adaptor classes
+(see Section 5.1.2), the frequency value is always one. itk::Statistics::Histogram can have a
+varying frequency (float type) for each measurement vector. We retrieve measurement vectors us-
+ing the GetMeasurementVector(unsigned long instance identifier), and frequency using
+the GetFrequency(unsigned long instance identifier).
+for (unsigned long i = 0; i < sample->Size(); ++i)
+{
+std::cout << "id = " << i
+<< "\t measurement vector = " << sample->GetMeasurementVector(i)
+<< "\t frequency = " << sample->GetFrequency(i) << std::endl;
+}
+The output should look like the following:
+id = 0 measurement vector = 1 2 4 frequency = 1
+id = 1 measurement vector = 2 4 5 frequency = 1
+id = 2 measurement vector = 3 8 6 frequency = 1
+We can get the same result with its iterator.
+SampleType::Iterator iter = sample->Begin();
+while (iter != sample->End())
+{
+std::cout << "id = " << iter.GetInstanceIdentifier()
+
+=== page 883 ===
+440 Chapter 5. Statistics
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+<< "\t frequency = " << iter.GetFrequency() << std::endl;
+++iter;
+}
+The last method deﬁned in the Sample class is the GetTotalFrequency() method that returns
+the sum of frequency values associated with every measurement vector in a container. In the case of
+ListSample and the adaptor classes, the return value should be exactly the same as that of the Size()
+method, because the frequency values are always one for each measurement vector. However, for the
+itk::Statistics::Histogram, the frequency values can vary. Therefore, if we want to develop
+a general algorithm to calculate the sample mean, we must use the GetTotalFrequency() method
+instead of the Size() method.
+std::cout << "Size = " << sample->Size() << std::endl;
+std::cout << "Total frequency = " << sample->GetTotalFrequency()
+<< std::endl;
+5.1.2 Sample Adaptors
+There are two adaptor classes that provide the common itk::Statistics::Sample in-
+terfaces for itk::Image and itk::PointSet, two fundamental data container classes
+found in ITK. The adaptor classes do not store any real data elements themselves. These
+data come from the source data container plugged into them. First, we will de-
+scribe how to create an itk::Statistics::ImageToListSampleAdaptor and then an
+itk::Statistics::PointSetToListSampleAdaptor object.
+ImageToListSampleAdaptor
+The source code for this section can be found in the ﬁle
+ImageToListSampleAdaptor.cxx.
+This example shows how to instantiate an itk::Statistics::ImageToListSampleAdaptor ob-
+ject and plug-in an itk::Image object as the data source for the adaptor.
+In this example, we use the ImageToListSampleAdaptor class that requires the input type of Im-
+age as the template argument. To users of the ImageToListSampleAdaptor, the pixels of the input
+image are treated as measurement vectors. The ImageToListSampleAdaptor is one of two adaptor
+classes among the subclasses of the itk::Statistics::Sample. That means an ImageToList-
+SampleAdaptor object does not store any real data. The data comes from other ITK data container
+classes. In this case, an instance of the Image class is the source of the data.
+To use an ImageToListSampleAdaptor object, include the header ﬁle for the class. Since we are
+using an adaptor, we also should include the header ﬁle for the Image class. For illustration, we use
+
+=== page 884 ===
+5.1. Data Containers 441
+the itk::RandomImageSource that generates an image with random pixel values. So, we need to
+include the header ﬁle for this class. Another convenient ﬁlter is the itk::ComposeImageFilter
+which creates an image with pixels of array type from one or more input images composed of pixels
+of scalar type. Since an element of a Sample object is a measurement vector, you cannot plug in an
+image of scalar pixels. However, if we want to use an image of scalar pixels without the help from the
+ComposeImageFilter, we can use the itk::Statistics::ScalarImageToListSampleAdaptor
+class that is derived from the itk::Statistics::ImageToListSampleAdaptor. The usage of
+the ScalarImageToListSampleAdaptor is identical to that of the ImageToListSampleAdaptor.
+#include "itkImageToListSampleAdaptor.h"
+#include "itkImage.h"
+#include "itkRandomImageSource.h"
+#include "itkComposeImageFilter.h"
+We assume you already know how to create an image. The following code snippet will create a 2D
+image of ﬂoat pixels ﬁlled with random values.
+using FloatImage2DType = itk::Image<float, 2>;
+itk::RandomImageSource<FloatImage2DType>::Pointer random;
+random = itk::RandomImageSource<FloatImage2DType>::New();
+random->SetMin(0.0);
+random->SetMax(1000.0);
+using SpacingValueType = FloatImage2DType::SpacingValueType;
+using SizeValueType = FloatImage2DType::SizeValueType;
+using PointValueType = FloatImage2DType::PointValueType;
+SizeValueType size[2] = { 20, 20 };
+random->SetSize(size);
+SpacingValueType spacing[2] = { 0.7, 2.1 };
+random->SetSpacing(spacing);
+PointValueType origin[2] = { 15, 400 };
+random->SetOrigin(origin);
+We now have an instance of Image and need to cast it to an Image object with an array pixel
+type (anything derived from the itk::FixedArray class such as itk::Vector, itk::Point,
+itk::RGBPixel, or itk::CovariantVector).
+Since the image pixel type is float in this example, we will use a single element float FixedArray
+as our measurement vector type. And that will also be our pixel type for the cast ﬁlter.
+using MeasurementVectorType = itk::FixedArray<float, 1>;
+using ArrayImageType = itk::Image<MeasurementVectorType, 2>;
+using CasterType =
+
+=== page 885 ===
+442 Chapter 5. Statistics
+itk::ComposeImageFilter<FloatImage2DType, ArrayImageType>;
+auto caster = CasterType::New();
+caster->SetInput(random->GetOutput());
+caster->Update();
+Up to now, we have spent most of our time creating an image suitable for the adaptor. Actually, the
+hard part of this example is done. Now, we just deﬁne an adaptor with the image type and instantiate
+an object.
+using SampleType =
+itk::Statistics::ImageToListSampleAdaptor<ArrayImageType>;
+auto sample = SampleType::New();
+The ﬁnal task is to plug in the image object to the adaptor. After that, we can use the common
+methods and iterator interfaces shown in Section 5.1.1.
+sample->SetImage(caster->GetOutput());
+If we are interested only in pixel values, the ScalarImageToListSampleAdaptor (scalar pix-
+els) or the ImageToListSampleAdaptor (vector pixels) would be sufﬁcient. However, if
+we want to perform some statistical analysis on spatial information (image index or pixel’s
+physical location) and pixel values altogether, we want to have a measurement vector
+that consists of a pixel’s value and physical position. In that case, we can use the
+itk::Statistics::JointDomainImageToListSampleAdaptor class. With this class, when
+we call the GetMeasurementVector() method, the returned measurement vector is composed
+of the physical coordinates and pixel values. The usage is almost the same as with Image-
+ToListSampleAdaptor. One important difference between JointDomainImageToListSampleAdap-
+tor and the other two image adaptors is that the JointDomainImageToListSampleAdaptor has the
+SetNormalizationFactors() method. Each component of a measurement vector from the Joint-
+DomainImageToListSampleAdaptor is divided by the corresponding component value from the sup-
+plied normalization factors.
+PointSetToListSampleAdaptor
+The source code for this section can be found in the ﬁle
+PointSetToListSampleAdaptor.cxx.
+We will describe how to use itk::PointSet as a itk::Statistics::Sample using an adaptor
+in this example.
+The itk::Statistics::PointSetToListSampleAdaptor class requires a PointSet as input. The
+PointSet class is an associative data container. Each point in a PointSet object can have an associated
+
+=== page 886 ===
+5.1. Data Containers 443
+optional data value. For the statistics subsystem, the current implementation of PointSetToListSam-
+pleAdaptor takes only the point part into consideration. In other words, the measurement vectors
+from a PointSetToListSampleAdaptor object are points from the PointSet object that is plugged into
+the adaptor object.
+To use an PointSetToListSampleAdaptor class, we include the header ﬁle for the class.
+#include "itkPointSetToListSampleAdaptor.h"
+Since we are using an adaptor, we also include the header ﬁle for the PointSet class.
+#include "itkPointSet.h"
+#include "itkVector.h"
+Next we create a PointSet object. The following code snippet will create a PointSet object that stores
+points (its coordinate value type is ﬂoat) in 3D space.
+using PointSetType = itk::PointSet<short>;
+auto pointSet = PointSetType::New();
+Note that the short type used in the declaration of PointSetType pertains to the pixel
+type associated with every point, not to the type used to represent point coordinates. If we
+want to change the type of the point in terms of the coordinate value and/or dimension, we
+have to modify the TMeshTraits (one of the optional template arguments for the PointSet
+class). The easiest way of creating a custom mesh traits instance is to specialize the ex-
+isting itk::DefaultStaticMeshTraits. By specifying the TCoordRep template argument,
+we can change the coordinate value type of a point. By specifying the VPointDimension
+template argument, we can change the dimension of the point. As mentioned earlier, a
+PointSetToListSampleAdaptor object cares only about the points, and the type of measurement
+vectors is the type of points.
+To make the example a little bit realistic, we add two points into the pointSet.
+PointSetType::PointType point;
+point[0] = 1.0;
+point[1] = 2.0;
+point[2] = 3.0;
+pointSet->SetPoint(0UL, point);
+point[0] = 2.0;
+point[1] = 4.0;
+point[2] = 6.0;
+pointSet->SetPoint(1UL, point);
+
+=== page 887 ===
+444 Chapter 5. Statistics
+Now we have a PointSet object with two points in it. The PointSet is ready to be plugged into the
+adaptor. First, we create an instance of the PointSetToListSampleAdaptor class with the type of the
+input PointSet object.
+using SampleType =
+itk::Statistics::PointSetToListSampleAdaptor<PointSetType>;
+auto sample = SampleType::New();
+Second, all we have to do is plug in the PointSet object to the adaptor. After that, we can use the
+common methods and iterator interfaces shown in Section 5.1.1.
+sample->SetPointSet(pointSet);
+SampleType::Iterator iter = sample->Begin();
+while (iter != sample->End())
+{
+std::cout << "id = " << iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+<< "\t frequency = " << iter.GetFrequency() << std::endl;
+++iter;
+}
+The source code for this section can be found in the ﬁle
+PointSetToAdaptor.cxx.
+We will describe how to use itk::PointSet as a Sample using an adaptor in this example.
+itk::Statistics::PointSetToListSampleAdaptor class requires the type of input
+itk::PointSet object. The itk::PointSet class is an associative data container. Each
+point in a PointSet object can have its associated data value (optional). For the statistics subsys-
+tem, current implementation of PointSetToListSampleAdaptor takes only the point part into
+consideration. In other words, the measurement vectors from a PointSetToListSampleAdaptor
+object are points from the PointSet object that is plugged-into the adaptor object.
+To use, an itk::PointSetToListSampleAdaptor object, we include the header ﬁle for the class.
+#include "itkPointSetToListSampleAdaptor.h"
+Since, we are using an adaptor, we also include the header ﬁle for the itk::PointSet class.
+#include "itkPointSet.h"
+We assume you already know how to create an itk::PointSet object. The following code snippet
+will create a 2D image of ﬂoat pixels ﬁlled with random values.
+
+=== page 888 ===
+5.1. Data Containers 445
+using FloatPointSet2DType = itk::PointSet<float, 2>;
+itk::RandomPointSetSource<FloatPointSet2DType>::Pointer random;
+random = itk::RandomPointSetSource<FloatPointSet2DType>::New();
+random->SetMin(0.0);
+random->SetMax(1000.0);
+unsigned long size[2] = { 20, 20 };
+random->SetSize(size);
+float spacing[2] = { 0.7, 2.1 };
+random->SetSpacing(spacing);
+float origin[2] = { 15, 400 };
+random->SetOrigin(origin);
+We now have an itk::PointSet object and need to cast it to an itk::PointSet object with array
+type (anything derived from the itk::FixedArray class) pixels.
+Since, the itk::PointSet object’s pixel type is float, We will use single element float
+itk::FixedArray as our measurement vector type. And that will also be our pixel type for the
+cast ﬁlter.
+using MeasurementVectorType = itk::FixedArray<float, 1>;
+using ArrayPointSetType = itk::PointSet<MeasurementVectorType, 2>;
+using CasterType = itk::ScalarToArrayCastPointSetFilter<FloatPointSet2DType,
+ArrayPointSetType>;
+auto caster = CasterType::New();
+caster->SetInput(random->GetOutput());
+caster->Update();
+Up to now, we spend most of time to prepare an itk::PointSet object suitable for the adaptor.
+Actually, the hard part of this example is done. Now, we must deﬁne an adaptor with the image type
+and instantiate an object.
+using SampleType =
+itk::Statistics::PointSetToListSampleAdaptor<ArrayPointSetType>;
+auto sample = SampleType::New();
+The ﬁnal thing we have to is to plug-in the image object to the adaptor. After that, we can use the
+common methods and iterator interfaces shown in 5.1.1.
+sample->SetPointSet(caster->GetOutput());
+
+=== page 889 ===
+446 Chapter 5. Statistics
+(1, 2)
+2.6
+4.6
+0.5
+2.5
+0.0
+2.0
+5.0
+2.0 3.0
+1.0
+0.0
+3.1 5.1 7.11.1
+6.6
+8.6
+(0, 0)
+(2, 2)
+(0, 1)
+(0, 2)
+(1, 0) (2, 0)
+(1, 1) (2, 1)
+Figure 5.2: Conceptual histogram data structure.
+5.1.3 Histogram
+The source code for this section can be found in the ﬁle
+Histogram.cxx.
+This example shows how to create an itk::Statistics::Histogram object and use it.
+We call an instance in a Histogram object a bin. The Histogram differs from
+the itk::Statistics::ListSample, itk::Statistics::ImageToListSampleAdaptor, or
+itk::Statistics::PointSetToListSampleAdaptor in signiﬁcant ways. Histograms can have
+a variable number of values (float type) for each measurement vector, while the three other classes
+have a ﬁxed value (one) for all measurement vectors. Also those array-type containers can have mul-
+tiple instances (data elements) with identical measurement vector values. However, in a Histogram
+object, there is one unique instance for any given measurement vector.
+#include "itkHistogram.h"
+#include "itkDenseFrequencyContainer2.h"
+Here we create a histogram with dense frequency containers. In this example we will not have any
+zero-frequency measurements, so the dense frequency container is the appropriate choice. If the
+histogram is expected to have many empty (zero) bins, a sparse frequency container would be the
+better option. Here we also set the size of the measurement vectors to be 2 components.
+using MeasurementType = float;
+using FrequencyContainerType = itk::Statistics::DenseFrequencyContainer2;
+using FrequencyType = FrequencyContainerType::AbsoluteFrequencyType;
+constexpr unsigned int numberOfComponents = 2;
+using HistogramType =
+itk::Statistics::Histogram<MeasurementType, FrequencyContainerType>;
+
+=== page 890 ===
+5.1. Data Containers 447
+auto histogram = HistogramType::New();
+histogram->SetMeasurementVectorSize(numberOfComponents);
+We initialize it as a 3 × 3 histogram with equal size intervals.
+HistogramType::SizeType size(numberOfComponents);
+size.Fill(3);
+HistogramType::MeasurementVectorType lowerBound(numberOfComponents);
+HistogramType::MeasurementVectorType upperBound(numberOfComponents);
+lowerBound[0] = 1.1;
+lowerBound[1] = 2.6;
+upperBound[0] = 7.1;
+upperBound[1] = 8.6;
+histogram->Initialize(size, lowerBound, upperBound);
+Now the histogram is ready for storing frequency values. We will ﬁll each bin’s frequency according
+to the Figure 5.2. There are three ways of accessing data elements in the histogram:
+• using instance identiﬁers—just like any other Sample object;
+• using n-dimensional indices—just like an Image object;
+• using an iterator—just like any other Sample object.
+In this example, the index (0,0) refers the same bin as the instance identiﬁer (0) refers to. The
+instance identiﬁer of the index (0, 1) is (3), (0, 2) is (6), (2, 2) is (8), and so on.
+histogram->SetFrequency(0UL, static_cast<FrequencyType>(0.0));
+histogram->SetFrequency(1UL, static_cast<FrequencyType>(2.0));
+histogram->SetFrequency(2UL, static_cast<FrequencyType>(3.0));
+histogram->SetFrequency(3UL, static_cast<FrequencyType>(2.0f));
+histogram->SetFrequency(4UL, static_cast<FrequencyType>(0.5f));
+histogram->SetFrequency(5UL, static_cast<FrequencyType>(1.0f));
+histogram->SetFrequency(6UL, static_cast<FrequencyType>(5.0f));
+histogram->SetFrequency(7UL, static_cast<FrequencyType>(2.5f));
+histogram->SetFrequency(8UL, static_cast<FrequencyType>(0.0f));
+Let us examine if the frequency is set correctly by calling the GetFrequency(index) method. We
+can use the GetFrequency(instance identifier) method for the same purpose.
+HistogramType::IndexType index(numberOfComponents);
+index[0] = 0;
+index[1] = 2;
+std::cout << "Frequency of the bin at index " << index << " is "
+<< histogram->GetFrequency(index)
+<< ", and the bin's instance identifier is "
+<< histogram->GetInstanceIdentifier(index) << std::endl;
+
+=== page 891 ===
+448 Chapter 5. Statistics
+For test purposes, we create a measurement vector and an index that belongs to the center bin.
+HistogramType::MeasurementVectorType mv(numberOfComponents);
+mv[0] = 4.1;
+mv[1] = 5.6;
+index.Fill(1);
+We retrieve the measurement vector at the index value (1, 1), the center bin’s measurement vector.
+The output is [4.1, 5.6].
+std::cout << "Measurement vector at the center bin is "
+<< histogram->GetMeasurementVector(index) << std::endl;
+Since all the measurement vectors are unique in the Histogram class, we can determine the index
+from a measurement vector.
+HistogramType::IndexType resultingIndex;
+histogram->GetIndex(mv, resultingIndex);
+std::cout << "Index of the measurement vector " << mv << " is "
+<< resultingIndex << std::endl;
+In a similar way, we can get the instance identiﬁer from the index.
+std::cout << "Instance identifier of index " << index << " is "
+<< histogram->GetInstanceIdentifier(index) << std::endl;
+If we want to check if an index is valid, we use the method IsIndexOutOfBounds(index). The
+following code snippet ﬁlls the index variable with (100, 100). It is obviously not a valid index.
+index.Fill(100);
+if (histogram->IsIndexOutOfBounds(index))
+{
+std::cout << "Index " << index << " is out of bounds." << std::endl;
+}
+The following code snippets show how to get the histogram size and frequency dimension.
+std::cout << "Number of bins = " << histogram->Size()
+<< " Total frequency = " << histogram->GetTotalFrequency()
+<< " Dimension sizes = " << histogram->GetSize() << std::endl;
+The Histogram class has a quantile calculation method, Quantile(dimension, percent). The
+following code returns the 50th percentile along the ﬁrst dimension. Note that the quantile calcula-
+tion considers only one dimension.
+
+=== page 892 ===
+5.1. Data Containers 449
+std::cout << "50th percentile along the first dimension = "
+<< histogram->Quantile(0, 0.5) << std::endl;
+5.1.4 Subsample
+The source code for this section can be found in the ﬁle
+Subsample.cxx.
+The itk::Statistics::Subsample is a derived sample. In other words, it requires another
+itk::Statistics::Sample object for storing measurement vectors. The Subsample class stores a
+subset of instance identiﬁers from another Sample object. Any Sample’s subclass can be the source
+Sample object. You can create a Subsample object out of another Subsample object. The Subsample
+class is useful for storing classiﬁcation results from a test Sample object or for just extracting some
+part of interest in a Sample object. Another good use of Subsample is sorting a Sample object. When
+we use an itk::Image object as the data source, we do not want to change the order of data ele-
+ments in the image. However, we sometimes want to sort or select data elements according to their
+order. Statistics algorithms for this purpose accepts only Subsample objects as inputs. Changing the
+order in a Subsample object does not change the order of the source sample.
+To use a Subsample object, we include the header ﬁles for the class itself and a Sample class. We
+will use the itk::Statistics::ListSample as the input sample.
+#include "itkListSample.h"
+#include "itkSubsample.h"
+We need another header for measurement vectors. We are going to use the itk::Vector class in
+this example.
+#include "itkVector.h"
+The following code snippet will create a ListSample object with three-component ﬂoat measurement
+vectors and put three measurement vectors into the list.
+using MeasurementVectorType = itk::Vector<float, 3>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 2.0;
+
+=== page 893 ===
+450 Chapter 5. Statistics
+mv[1] = 4.0;
+mv[2] = 5.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->PushBack(mv);
+To create a Subsample instance, we deﬁne the type of the Subsample with the source sample type,
+in this case, the previously deﬁned SampleType. As usual, after that, we call the New() method to
+create an instance. We must plug in the source sample, sample, using the SetSample() method.
+However, with regard to data elements, the Subsample is empty. We specify which data elements,
+among the data elements in the Sample object, are part of the Subsample. There are two ways of
+doing that. First, if we want to include every data element (instance) from the sample, we simply
+call the InitializeWithAllInstances() method like the following:
+subsample->InitializeWithAllInstances();
+This method is useful when we want to create a Subsample object for sorting all the data elements
+in a Sample object. However, in most cases, we want to include only a subset of a Sample object.
+For this purpose, we use the AddInstance(instance identifier) method in this example. In
+the following code snippet, we include only the ﬁrst and last instance in our subsample object from
+the three instances of the Sample class.
+using SubsampleType = itk::Statistics::Subsample<SampleType>;
+auto subsample = SubsampleType::New();
+subsample->SetSample(sample);
+subsample->AddInstance(0UL);
+subsample->AddInstance(2UL);
+The Subsample is ready for use. The following code snippet shows how to use Iterator interfaces.
+SubsampleType::Iterator iter = subsample->Begin();
+while (iter != subsample->End())
+{
+std::cout << "instance identifier = " << iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+<< "\t frequency = " << iter.GetFrequency() << std::endl;
+++iter;
+}
+As mentioned earlier, the instances in a Subsample can be sorted without changing the order in the
+source Sample. For this purpose, the Subsample provides an additional instance indexing scheme.
+
+=== page 894 ===
+5.1. Data Containers 451
+The indexing scheme is just like the instance identiﬁers for the Sample. The index is an integer
+value starting at 0, and the last value is one less than the number of all instances in a Subsample.
+The Swap(0, 1) method, for example, swaps two instance identiﬁers of the ﬁrst data element and
+the second element in the Subsample. Internally, the Swap() method changes the instance identiﬁers
+in the ﬁrst and second position. Using indices, we can print out the effects of the Swap() method.
+We use the GetMeasurementVectorByIndex(index) to get the measurement vector at the index
+position. However, if we want to use the common methods of Sample that accepts instance iden-
+tiﬁers, we call them after we get the instance identiﬁers using GetInstanceIdentifier(index)
+method.
+subsample->Swap(0, 1);
+for (int index = 0; index < subsample->Size(); ++index)
+{
+std::cout << "instance identifier = "
+<< subsample->GetInstanceIdentifier(index)
+<< "\t measurement vector = "
+<< subsample->GetMeasurementVectorByIndex(index) << std::endl;
+}
+Since we are using a ListSample object as the source sample, the following code snippet will return
+the same value (2) for the Size() and the GetTotalFrequency() methods. However, if we used a
+Histogram object as the source sample, the two return values might be different because a Histogram
+allows varying frequency values for each instance.
+std::cout << "Size = " << subsample->Size() << std::endl;
+std::cout << "Total frequency = " << subsample->GetTotalFrequency()
+<< std::endl;
+If we want to remove all instances that are associated with the Subsample, we call the Clear()
+method. After this invocation, the Size() and the GetTotalFrequency() methods return 0.
+subsample->Clear();
+std::cout << "Size = " << subsample->Size() << std::endl;
+std::cout << "Total frequency = " << subsample->GetTotalFrequency()
+<< std::endl;
+5.1.5 MembershipSample
+The source code for this section can be found in the ﬁle
+MembershipSample.cxx.
+The itk::Statistics::MembershipSample is derived from the class
+itk::Statistics::Sample that associates a class label with each measurement vector. It
+
+=== page 895 ===
+452 Chapter 5. Statistics
+needs another Sample object for storing measurement vectors. A MembershipSample object stores
+a subset of instance identiﬁers from another Sample object. Any subclass of Sample can be the
+source Sample object. The MembershipSample class is useful for storing classiﬁcation results from
+a test Sample object. The MembershipSample class can be considered as an associative container
+that stores measurement vectors, frequency values, and class labels.
+To use a MembershipSample object, we include the header ﬁles for the class itself and the Sample
+class. We will use the itk::Statistics::ListSample as the input sample. We need another
+header for measurement vectors. We are going to use the itk::Vector class which is a subclass of
+the itk::FixedArray.
+#include "itkListSample.h"
+#include "itkMembershipSample.h"
+#include "itkVector.h"
+The following code snippet will create a ListSample object with three-component ﬂoat measure-
+ment vectors and put three measurement vectors in the ListSample object.
+using MeasurementVectorType = itk::Vector<float, 3>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 2.0;
+mv[1] = 4.0;
+mv[2] = 5.0;
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->PushBack(mv);
+To create a MembershipSample instance, we deﬁne the type of the MembershipSample using the
+source sample type using the previously deﬁned SampleType. As usual, after that, we call the
+New() method to create an instance. We must plug in the source sample, Sample, using the
+SetSample() method. We provide class labels for data instances in the Sample object using the
+AddInstance() method. As the required initialization step for the membershipSample, we must
+call the SetNumberOfClasses() method with the number of classes. We must add all instances in
+the source sample with their class labels. In the following code snippet, we set the ﬁrst instance’
+class label to 0, the second to 0, the third (last) to 1. After this, the membershipSample has two
+Subsample objects. And the class labels for these two Subsample objects are 0 and 1. The 0 class
+Subsample object includes the ﬁrst and second instances, and the 1 class includes the third instance.
+
+=== page 896 ===
+5.1. Data Containers 453
+using MembershipSampleType = itk::Statistics::MembershipSample<SampleType>;
+auto membershipSample = MembershipSampleType::New();
+membershipSample->SetSample(sample);
+membershipSample->SetNumberOfClasses(2);
+membershipSample->AddInstance(0U, 0UL);
+membershipSample->AddInstance(0U, 1UL);
+membershipSample->AddInstance(1U, 2UL);
+The Size() and GetTotalFrequency() returns the same information that Sample does.
+std::cout << "Total frequency = " << membershipSample->GetTotalFrequency()
+<< std::endl;
+The membershipSample is ready for use. The following code snippet shows how to use the
+Iterator interface. The MembershipSample’s Iterator has an additional method that returns
+the class label (GetClassLabel()).
+MembershipSampleType::ConstIterator iter = membershipSample->Begin();
+while (iter != membershipSample->End())
+{
+std::cout << "instance identifier = " << iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+<< "\t frequency = " << iter.GetFrequency()
+<< "\t class label = " << iter.GetClassLabel() << std::endl;
+++iter;
+}
+To see the numbers of instances in each class subsample, we use the Size() method of the
+ClassSampleType instance returned by the GetClassSample(index) method.
+std::cout << "class label = 0 sample size = "
+<< membershipSample->GetClassSample(0)->Size() << std::endl;
+std::cout << "class label = 1 sample size = "
+<< membershipSample->GetClassSample(1)->Size() << std::endl;
+We call the GetClassSample() method to get the class subsample in the membershipSample.
+The MembershipSampleType::ClassSampleType is actually a specialization of the
+itk::Statistics::Subsample. We print out the instance identiﬁers, measurement vectors,
+and frequency values that are part of the class. The output will be two lines for the two instances
+that belong to the class 0.
+
+=== page 897 ===
+454 Chapter 5. Statistics
+MembershipSampleType::ClassSampleType::ConstPointer classSample =
+membershipSample->GetClassSample(0);
+MembershipSampleType::ClassSampleType::ConstIterator c_iter =
+classSample->Begin();
+while (c_iter != classSample->End())
+{
+std::cout << "instance identifier = " << c_iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << c_iter.GetMeasurementVector()
+<< "\t frequency = " << c_iter.GetFrequency() << std::endl;
+++c_iter;
+}
+5.1.6 MembershipSampleGenerator
+The source code for this section can be found in the ﬁle
+MembershipSampleGenerator.cxx.
+To use, an MembershipSample object, we include the header ﬁles for the class itself and a Sample
+class. We will use the ListSample as the input sample.
+#include "itkListSample.h"
+#include "itkMembershipSample.h"
+We need another header for measurement vectors. We are going to use the itk::Vector class
+which is a subclass of the itk::FixedArray in this example.
+#include "itkVector.h"
+The following code snippet will create a ListSample object with three-component ﬂoat measure-
+ment vectors and put three measurement vectors in the ListSample object.
+using MeasurementVectorType = itk::Vector<float, 3>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+MeasurementVectorType mv;
+mv[0] = 1.0;
+mv[1] = 2.0;
+mv[2] = 4.0;
+sample->PushBack(mv);
+mv[0] = 2.0;
+mv[1] = 4.0;
+mv[2] = 5.0;
+
+=== page 898 ===
+5.1. Data Containers 455
+sample->PushBack(mv);
+mv[0] = 3.0;
+mv[1] = 8.0;
+mv[2] = 6.0;
+sample->PushBack(mv);
+To create a MembershipSample instance, we deﬁne the type of the MembershipSample with
+the source sample type, in this case, previously deﬁned SampleType. As usual, after that, we
+call New() method to instantiate an instance. We must plug in the source sample, sample ob-
+ject using the SetSample(source sample) method. However, in regard to class labels, the
+membershipSample is empty. We provide class labels for data instances in the sample object using
+the AddInstance(class label, instance identifier) method. As the required initialization
+step for the membershipSample, we must call the SetNumberOfClasses(number of classes)
+method with the number of classes. We must add all instances in the source sample with their class
+labels. In the following code snippet, we set the ﬁrst instance class label to 0, the second to 0, the
+third (last) to 1. After this, the membershipSample has two Subclass objects. And the class labels
+for these two Subclass are 0 and 1. The 0 class Subsample object includes the ﬁrst and second
+instances, and the 1 class includes the third instance.
+using MembershipSampleType = itk::Statistics::MembershipSample<SampleType>;
+auto membershipSample = MembershipSampleType::New();
+membershipSample->SetSample(sample);
+membershipSample->SetNumberOfClasses(2);
+membershipSample->AddInstance(0U, 0UL);
+membershipSample->AddInstance(0U, 1UL);
+membershipSample->AddInstance(1U, 2UL);
+The Size() and GetTotalFrequency() methods return the same values as the sample.
+std::cout << "Size = " << membershipSample->Size() << std::endl;
+std::cout << "Total frequency = " << membershipSample->GetTotalFrequency()
+<< std::endl;
+The membershipSample is ready for use. The following code snippet shows how to use Iterator
+interfaces. The MembershipSample Iterator has an additional method that returns the class label
+(GetClassLabel()).
+MembershipSampleType::Iterator iter = membershipSample->Begin();
+while (iter != membershipSample->End())
+{
+std::cout << "instance identifier = " << iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << iter.GetMeasurementVector()
+
+=== page 899 ===
+456 Chapter 5. Statistics
+<< "\t frequency = " << iter.GetFrequency()
+<< "\t class label = " << iter.GetClassLabel() << std::endl;
+++iter;
+}
+To see the numbers of instances in each class subsample, we use the GetClassSampleSize(class
+label) method.
+std::cout << "class label = 0 sample size = "
+<< membershipSample->GetClassSampleSize(0) << std::endl;
+std::cout << "class label = 1 sample size = "
+<< membershipSample->GetClassSampleSize(0) << std::endl;
+We call the GetClassSample(class label) method to get the class subsample in the
+membershipSample. The MembershipSampleType::ClassSampleType is actually an specializa-
+tion of the itk::Statistics::Subsample. We print out the instance identiﬁers, measurement
+vectors, and frequency values that are part of the class. The output will be two lines for the two
+instances that belong to the class 0.
+MembershipSampleType::ClassSampleType::Pointer classSample =
+membershipSample->GetClassSample(0);
+MembershipSampleType::ClassSampleType::Iterator c_iter =
+classSample->Begin();
+while (c_iter != classSample->End())
+{
+std::cout << "instance identifier = " << c_iter.GetInstanceIdentifier()
+<< "\t measurement vector = " << c_iter.GetMeasurementVector()
+<< "\t frequency = " << c_iter.GetFrequency() << std::endl;
+++c_iter;
+}
+5.1.7 K-d Tree
+The source code for this section can be found in the ﬁle
+KdTree.cxx.
+The itk::Statistics::KdTree implements a data structure that separates samples in a k-
+dimension space. The std::vector class is used here as the container for the measurement vectors
+from a sample.
+#include "itkVector.h"
+#include "itkMath.h"
+#include "itkListSample.h"
+#include "itkWeightedCentroidKdTreeGenerator.h"
+#include "itkEuclideanDistanceMetric.h"
+
+=== page 900 ===
+5.1. Data Containers 457
+We deﬁne the measurement vector type and instantiate a itk::Statistics::ListSample object,
+and then put 1000 measurement vectors in the object.
+using MeasurementVectorType = itk::Vector<float, 2>;
+using SampleType = itk::Statistics::ListSample<MeasurementVectorType>;
+auto sample = SampleType::New();
+sample->SetMeasurementVectorSize(2);
+MeasurementVectorType mv;
+for (unsigned int i = 0; i < 1000; ++i)
+{
+mv[0] = static_cast<float>(i);
+mv[1] = static_cast<float>((1000 - i) / 2);
+sample->PushBack(mv);
+}
+The following code snippet shows how to create two KdTree objects. The ﬁrst object
+itk::Statistics::KdTreeGenerator has a minimal set of information (partition dimension,
+partition value, and pointers to the left and right child nodes). The second tree from the
+itk::Statistics::WeightedCentroidKdTreeGenerator has additional information such as the
+number of children under each node, and the vector sum of the measurement vectors belonging to
+children of a particular node. WeightedCentroidKdTreeGenerator and the resulting k-d tree structure
+were implemented based on the description given in the paper by Kanungo et al [28].
+The instantiation and input variables are exactly the same for both tree generators. Using the
+SetSample() method we plug-in the source sample. The bucket size input speciﬁes the limit on
+the maximum number of measurement vectors that can be stored in a terminal (leaf) node. A bigger
+bucket size results in a smaller number of nodes in a tree. It also affects the efﬁciency of search.
+With many small leaf nodes, we might experience slower search performance because of excessive
+boundary comparisons.
+using TreeGeneratorType = itk::Statistics::KdTreeGenerator<SampleType>;
+auto treeGenerator = TreeGeneratorType::New();
+treeGenerator->SetSample(sample);
+treeGenerator->SetBucketSize(16);
+treeGenerator->Update();
+using CentroidTreeGeneratorType =
+itk::Statistics::WeightedCentroidKdTreeGenerator<SampleType>;
+auto centroidTreeGenerator = CentroidTreeGeneratorType::New();
+centroidTreeGenerator->SetSample(sample);
+centroidTreeGenerator->SetBucketSize(16);
+centroidTreeGenerator->Update();
+After the generation step, we can get the pointer to the kd-tree from the generator by calling the
+
+=== page 901 ===
+458 Chapter 5. Statistics
+GetOutput() method. To traverse a kd-tree, we have to use the GetRoot() method. The method
+will return the root node of the tree. Every node in a tree can have its left and/or right child node.
+To get the child node, we call the Left() or the Right() method of a node (these methods do not
+belong to the kd-tree but to the nodes).
+We can get other information about a node by calling the methods described below in addition to the
+child node pointers.
+using TreeType = TreeGeneratorType::KdTreeType;
+using NodeType = TreeType::KdTreeNodeType;
+TreeType::Pointer tree = treeGenerator->GetOutput();
+TreeType::Pointer centroidTree = centroidTreeGenerator->GetOutput();
+NodeType * root = tree->GetRoot();
+if (root->IsTerminal())
+{
+std::cout << "Root node is a terminal node." << std::endl;
+}
+else
+{
+std::cout << "Root node is not a terminal node." << std::endl;
+}
+unsigned int partitionDimension;
+float partitionValue;
+root->GetParameters(partitionDimension, partitionValue);
+std::cout << "Dimension chosen to split the space = " << partitionDimension
+<< std::endl;
+std::cout << "Split point on the partition dimension = " << partitionValue
+<< std::endl;
+std::cout << "Address of the left chile of the root node = " << root->Left()
+<< std::endl;
+std::cout << "Address of the right chile of the root node = "
+<< root->Right() << std::endl;
+root = centroidTree->GetRoot();
+std::cout << "Number of the measurement vectors under the root node"
+<< " in the tree hierarchy = " << root->Size() << std::endl;
+NodeType::CentroidType centroid;
+root->GetWeightedCentroid(centroid);
+std::cout << "Sum of the measurement vectors under the root node = "
+<< centroid << std::endl;
+std::cout << "Number of the measurement vectors under the left child"
+<< " of the root node = " << root->Left()->Size() << std::endl;
+In the following code snippet, we query the three nearest neighbors of the queryPoint on the two
+
+=== page 902 ===
+5.1. Data Containers 459
+tree. The results and procedures are exactly the same for both. First we deﬁne the point from which
+distances will be measured.
+MeasurementVectorType queryPoint;
+queryPoint[0] = 10.0;
+queryPoint[1] = 7.0;
+Then we instantiate the type of a distance metric, create an object of this type and set the origin
+of coordinates for measuring distances. The GetMeasurementVectorSize() method returns the
+length of each measurement vector stored in the sample.
+using DistanceMetricType =
+itk::Statistics::EuclideanDistanceMetric<MeasurementVectorType>;
+auto distanceMetric = DistanceMetricType::New();
+DistanceMetricType::OriginType origin(2);
+for (unsigned int i = 0; i < sample->GetMeasurementVectorSize(); ++i)
+{
+origin[i] = queryPoint[i];
+}
+distanceMetric->SetOrigin(origin);
+We can now set the number of neighbors to be located and the point coordinates to be used as a
+reference system.
+unsigned int numberOfNeighbors = 3;
+TreeType::InstanceIdentifierVectorType neighbors;
+tree->Search(queryPoint, numberOfNeighbors, neighbors);
+std::cout
+<< "\n*** kd-tree knn search result using an Euclidean distance metric:"
+<< std::endl
+<< "query point = [" << queryPoint << "]" << std::endl
+<< "k = " << numberOfNeighbors << std::endl;
+std::cout << "measurement vector : distance from query point " << std::endl;
+std::vector<double> distances1(numberOfNeighbors);
+for (unsigned int i = 0; i < numberOfNeighbors; ++i)
+{
+distances1[i] =
+distanceMetric->Evaluate(tree->GetMeasurementVector(neighbors[i]));
+std::cout << "[" << tree->GetMeasurementVector(neighbors[i])
+<< "] : " << distances1[i] << std::endl;
+}
+Instead of using an Euclidean distance metric, Tree itself can also return the distance vector. Here
+we get the distance values from tree and compare them with previous values.
+
+=== page 903 ===
+460 Chapter 5. Statistics
+std::vector<double> distances2;
+tree->Search(queryPoint, numberOfNeighbors, neighbors, distances2);
+std::cout << "\n*** kd-tree knn search result directly from tree:"
+<< std::endl
+<< "query point = [" << queryPoint << "]" << std::endl
+<< "k = " << numberOfNeighbors << std::endl;
+std::cout << "measurement vector : distance from query point " << std::endl;
+for (unsigned int i = 0; i < numberOfNeighbors; ++i)
+{
+std::cout << "[" << tree->GetMeasurementVector(neighbors[i])
+<< "] : " << distances2[i] << std::endl;
+if (itk::Math::NotAlmostEquals(distances2[i], distances1[i]))
+{
+std::cerr << "Mismatched distance values by tree." << std::endl;
+return EXIT_FAILURE;
+}
+}
+As previously indicated, the interface for ﬁnding nearest neighbors in the centroid tree is very simi-
+lar.
+std::vector<double> distances3;
+centroidTree->Search(queryPoint, numberOfNeighbors, neighbors, distances3);
+centroidTree->Search(queryPoint, numberOfNeighbors, neighbors);
+std::cout << "\n*** Weighted centroid kd-tree knn search result:"
+<< std::endl
+<< "query point = [" << queryPoint << "]" << std::endl
+<< "k = " << numberOfNeighbors << std::endl;
+std::cout
+<< "measurement vector : distance_by_distMetric : distance_by_tree"
+<< std::endl;
+std::vector<double> distances4(numberOfNeighbors);
+for (unsigned int i = 0; i < numberOfNeighbors; ++i)
+{
+distances4[i] = distanceMetric->Evaluate(
+centroidTree->GetMeasurementVector(neighbors[i]));
+std::cout << "[" << centroidTree->GetMeasurementVector(neighbors[i])
+<< "] : " << distances4[i] << " : "
+<< distances3[i] << std::endl;
+if (itk::Math::NotAlmostEquals(distances2[i], distances1[i]))
+{
+std::cerr << "Mismatched distance values by centroid tree."
+<< std::endl;
+return EXIT_FAILURE;
+}
+}
+KdTree also supports searching points within a hyper-spherical kernel. We specify the radius and
+call the Search() method. In the case of the KdTree, this is done with the following lines of code.
