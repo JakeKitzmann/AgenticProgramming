@@ -16,7 +16,7 @@ The documents live in the project under `specs/<slug>/`, versioned with the code
 | 2. Design | `specs/<slug>/design.md` | `templates/spec/design.md` |
 | 3. Implementation | `specs/<slug>/tasks.md` + code | `templates/spec/tasks.md` |
 
-Each file's frontmatter `status: draft | approved` is the single record of where a spec is, so work can resume in a later session.
+Where a spec stands is decided by the hash-bound records in `specs/<slug>/approvals.json`, which only the researcher's `pixi run Approve` writes (`approvals.md`). Check it with `spec-status.sh`: `approved` / `STALE` / `draft`. The frontmatter `status` is for reading only.
 
 ## 0. Orient
 Run `bash $SKILL/scripts/spec-status.sh` in the project root, then:
@@ -42,7 +42,7 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 3. Summarize briefly in chat (stories, criteria count, open questions), run the **pre-gate questions**, then run the **gate**.
 
 ## 2. Design: *how* (still no production code)
-**Precondition:** `requirements.md` has `status: approved`.
+**Precondition:** `spec-status.sh` shows requirements `approved`.
 1. Copy `templates/spec/design.md`, with `status: draft`.
 2. Fill in, grounded in real ITK names and the project's code:
    - **Library search** for every step (`library-tiers.md`): run `guide-search.sh` and `itk-search.py`, and record the hits.
@@ -57,7 +57,7 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 3. Summarize the key decisions, run the **pre-gate questions**, then run the **gate**.
 
 ## 3. Implementation
-**Precondition:** `design.md` has `status: approved`.
+**Precondition:** `spec-status.sh` shows design `approved`. Only then does the gate guard allow code.
 1. Copy `templates/spec/tasks.md`: small, verifiable tasks in order, each naming the requirement IDs it covers and how it's verified.
 2. Work through them in order. Warn before the first SuperBuild (hours, 10–20 GB) and run it in the background. After each task, run its check and tick it off.
 3. **Every `Set*` call and member default in C++, and every keyword argument that affects results in Python, cites its P-id** (`// P2`, `# P2`). Display-only arguments are marked `# display`. A value with no P-id means the design is incomplete: stop.
@@ -66,7 +66,8 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 6. Finish with a **verification report**: each requirement ID, how it was verified, and pass/fail. Include failures and skipped checks honestly. Suggest running `/smell` on the diff.
 7. Run the **gate**, saying in the summary whether `ARCHITECTURE.md` and which filter diagrams changed. Here "Edit" means the user changes implementation features: apply them, update `tasks.md` (and `design.md` if the design changes), re-verify, and gate again.
 
-## Pre-gate questions (requirements and design)
+## Pre-gate questions and spec-check (every gate)
+0. Run `pixi run SpecCheck <slug>` (or `python3 $SKILL/scripts/spec-check.py <slug>`). Fix every ERROR, or turn it into a question. The final report is pasted **unedited** into the gate summary, and **Approve is never offered while it shows an ERROR**.
 1. **Collect every `TBD-USER`** in Definitions, the Data contract and the Parameter register.
 2. **Ask them** with AskUserQuestion, up to 4 per call, repeated until none remain:
    - each question names the item and gives Claude's candidate values, each with a one-line consequence
@@ -75,7 +76,7 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 3. **Never offer Approve while any `TBD-USER` remains.**
 4. In the gate summary, show a table of **every `(proposed)` / `proposed` item verbatim** (ID, value, units, basis, justification), headed **"Approving accepts these proposals."** Don't summarise or omit any.
 
-These rules are enforced by these instructions only, until `spec-check` (#13) and the approval hooks (#11) exist. Follow them exactly.
+spec-check enforces `TBD-USER`, the register and traceability mechanically. The gate guard hook enforces approvals (`approvals.md`).
 
 ## The gate
 Ask with AskUserQuestion:
@@ -83,12 +84,13 @@ Ask with AskUserQuestion:
 - **Edit**: "Request changes to <phase>". The notes or "Other" text are the feedback. If the user chooses Edit with no notes, ask what to change; don't guess.
 - **Pause**: "Stop here; resume later".
 
-- **On Approve:** set `status: approved` and `approved: <YYYY-MM-DD>`. Change `(proposed)` to `user` in Definitions and the Data contract, and `proposed` to `user (design <date>)` in the register. Then start the next phase.
+- **On Approve:** **don't approve it yourself.** Ask the user to run `pixi run Approve <slug> <phase>` in their terminal. That command converts the proposed markers, sets the status and records the hash. Then run `spec-status.sh`, and start the next phase only when it shows `approved`. If Approve refuses, show its output and fix the cause.
 - **On Edit:** change only the current phase's document, add a `## Changelog` line, summarize what changed, and gate again.
 - **On Pause:** leave the document as a draft and give the resume instruction.
 
 **Rules**
-- Never set `approved` unless the user chose Approve.
+- Never write `status: approved`, never run `approve.py`, never touch `approvals.json`. The gate guard blocks all three.
 - Approval questions A and B (`library-tiers.md`) are separate from gates and are never bundled into them.
-- If the user changes an *earlier*, already-approved phase, set it back to `draft`. Every later phase must then be re-checked against it and re-approved.
+- If an *earlier*, approved phase has to change, set it to `status: draft` and log it. The hash already marks it, and every later phase, as `STALE`. All of them need re-approval.
+- Code under `modules/`, `scripts/` and `tests/` can be written only while a spec is in implementation. A blocked write means: go to the gate, don't work around it.
 - Keep chat summaries short. The documents hold the detail.

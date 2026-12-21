@@ -43,5 +43,7 @@ Link       = { cmd = "bash $ITK_SKILL_DIR/scripts/itk-link.sh", description = "M
 Test       = { cmd = "bash $ITK_SKILL_DIR/scripts/run-tests.sh", depends-on = ["Build"], description = "Run the modules' C++ tests (CTest)" }
 TestPython = { cmd = "pytest tests", depends-on = ["Build", "Link"], description = "Run the Python tests of the wrapped filters" }
 Run        = { cmd = "python scripts/{{ script }}.py", args = ["script"], depends-on = ["Link"], description = "Run scripts/<script>.py" }
+SpecCheck  = { cmd = "python $ITK_SKILL_DIR/scripts/spec-check.py {{ slug }}", args = ["slug"], description = "Lint a spec and check traceability to code and tests" }
+Approve    = { cmd = "python $ITK_SKILL_DIR/scripts/approve.py {{ slug }} {{ phase }}", args = ["slug", "phase"], description = "RESEARCHER ONLY: approve a spec phase (hash-bound record)" }
 Freeze     = { cmd = "python $ITK_SKILL_DIR/scripts/freeze-requirements.py", description = "Regenerate requirements.txt" }
 Doctor     = { cmd = "bash $ITK_SKILL_DIR/scripts/itk-doctor.sh", depends-on = ["Link"], description = "Check ITK pin, import path, stray PyPI ITK, requirements.txt" }

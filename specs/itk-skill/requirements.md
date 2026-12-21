@@ -156,6 +156,63 @@ As a researcher, I want every parameter of every filter written down with its va
 - **R11.8** WHEN a register value changes after design approval THE SYSTEM SHALL treat it as a design change: reopen `design.md` (status back to draft), log it in the changelog, and re-run the design gate before the code changes.
 - **R11.9** THE SYSTEM SHALL keep literature sources in `references.bib` at the project root, created by `init-project.sh`. Every `literature` row SHALL cite a key that exists there.
 
+### Story 12 — spec-check: lint and automated traceability (issue #13)
+As a researcher, I want a script, not Claude's diligence, to check that my spec is complete and that the code matches it, so that gaps and drift are caught mechanically.
+
+- **R12.1** THE SYSTEM SHALL provide `scripts/spec-check.py <slug>` (Python standard library only), run in the project root, which checks every spec document that exists and prints a report of `ERROR` and `WARN` lines, each with its file, line and rule. It SHALL exit non-zero if there is any ERROR.
+- **R12.2** For `requirements.md` it SHALL report:
+  - **ERROR:** an acceptance criterion not in EARS form (WHEN/IF/WHILE/WHERE … THE SYSTEM SHALL, or THE SYSTEM SHALL …)
+  - **ERROR:** any `TBD-USER`
+  - **ERROR:** a cited D-id that isn't defined
+  - **ERROR:** a criterion using a listed domain term (connected, connectivity, skeleton, branch point, endpoint, spur, cycle, foreground, background, object, hole, boundary, label, surface, vessel) without citing a D-id
+  - **WARN:** a vague word (robust, accurate, appropriate, reasonable, small, large, fast, good, sufficient, approximately) with no number in the same criterion
+  - **WARN:** a D-id defined but never cited
+- **R12.3** For `design.md` it SHALL report:
+  - **ERROR:** a malformed Parameter register row (not 8 columns, or a duplicate ID)
+  - **ERROR:** a basis outside the vocabulary, or an empty or placeholder justification or units
+  - **ERROR:** any `TBD-USER`
+  - **ERROR:** a `definition` row with no existing D-id
+  - **ERROR:** a `literature` row whose `[key]` isn't in `references.bib`, or that gives no page or section
+  - **ERROR:** a requirement ID missing from the Traceability table
+- **R12.4** For code, once a design exists, it SHALL report as ERROR:
+  - in `modules/**/*.h` and `*.hxx`: an `itkSet*Macro`, a member default (`m_X{ value }`) or a `->Set*(…)` call that carries no `// P<n>`. Input/output wiring (`SetInput*`, `GraftOutput`) and lines marked `// wiring` are exempt.
+  - in `scripts/*.py` and `tests/*.py`: a call keyword argument, or a numeric-literal positional argument, with no `# P<n>` or `# display`. Calls on `plt`, `ax`, `axs`, `fig` and Python builtins are exempt.
+  - a P-id cited in code but not in the register
+  - a P-id in the register never used in code (WARN)
+- **R12.5** For tests it SHALL report:
+  - **ERROR:** a pytest `test_*` function, or a C++ test file, that cites no requirement ID
+  - **ERROR:** a cited requirement ID that doesn't exist
+  - **WARN:** once code exists, a requirement ID with no test citing it
+- **R12.6** WHEN a document is approved, spec-check SHALL report any `(proposed)` or `proposed` marker still in it as ERROR (approval converts them, Story 13).
+- **R12.7** `pixi run Doctor` SHALL run spec-check on every spec, and `pixi run SpecCheck <slug>` SHALL run it on one. Before every gate, Claude SHALL run it and paste the report unedited into the gate summary, and SHALL NOT offer Approve while it reports any ERROR.
+- **R12.8** spec-check SHALL have its own automated tests: fixture specs with seeded defects, one per rule, plus a clean fixture that passes. They run with `python3 -m unittest` without ITK.
+
+### Story 13 — Approvals the researcher makes, enforced by hooks (issue #11)
+As a researcher, I want approval to be an action only I can take, tied to the exact text I approved, so that responsibility for each phase is provably mine and nothing proceeds on a document that changed after I approved it.
+
+- **R13.1** THE SYSTEM SHALL provide `pixi run Approve <slug> <phase>` (`scripts/approve.py`, standard library only), which the **user** runs. It SHALL:
+  1. refuse unless the previous phase is validly approved, and spec-check reports no ERROR for this phase
+  2. print every proposed item it is about to accept
+  3. convert `(proposed)` → `user` and `proposed` → `user (<phase> <date>)`
+  4. set `status: approved` and `approved: <date>`
+  5. record the approval in `specs/<slug>/approvals.json`: phase, file, SHA-256 of the approved file, approver (`git config user.name`), date, git HEAD, and the hash of the previous phase's file it was based on
+- **R13.2** A phase SHALL count as approved only while its file's SHA-256 matches its latest approval record **and** the previous phase is still validly approved. Otherwise it's **stale**. `spec-status.sh`, spec-check and Doctor SHALL show `approved`, `STALE (changed after approval)` or `draft` from these records, not from the frontmatter.
+- **R13.3** Claude SHALL NOT approve. After the user picks Approve at a gate, Claude SHALL ask them to run `! pixi run Approve <slug> <phase>` and SHALL continue only once spec-status shows the phase as approved.
+- **R13.4** `init-project.sh` SHALL place a project `.claude/settings.json` with a PreToolUse hook (`scripts/gate-guard.py`, standard library only, fast). It SHALL block (exit 2, with a reason Claude sees):
+  - **(a)** Write/Edit under `modules/`, `scripts/` or `tests/` unless some spec has a valid design approval and no valid implementation approval (that is, it's in implementation)
+  - **(b)** any Write/Edit to `specs/*/approvals.json`
+  - **(c)** Write/Edit that would put `status: approved` into a spec document
+  - **(d)** Write/Edit to the project's `.claude/settings*.json`
+  - **(e)** Bash commands that run `approve.py` / `pixi run Approve`, or that mention `approvals.json`
+  - **(f)** Bash commands that visibly write into `modules/`, `scripts/` or `tests/` (redirection, `tee`, `sed -i`, `cp`/`mv`/`rm`, `new-module.sh`) while (a) would block
+- **R13.5** The hook SHALL do nothing outside ITK-skill projects (no `specs/` directory and no `pixi.toml` naming `ITK_SKILL_DIR`), and SHALL fail open, with a visible warning, on its own internal errors, so a hook bug can't wedge the session.
+- **R13.6** Doctor SHALL check that the project hook is installed, and SHALL list every stale approval.
+- **R13.7** The docs SHALL say plainly what this does and doesn't guarantee:
+  - Bash detection is heuristic.
+  - A determined bypass is possible, but it shows up as a hash mismatch or in git history (`approvals.json` is committed).
+  - The guarantee is **detectability**, not impossibility.
+- **R13.8** The approval tooling and hook SHALL have automated tests (approve → valid; edit → stale; chain invalidation; each hook rule blocks and allows correctly) that run with `python3 -m unittest`.
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -173,6 +230,11 @@ As a researcher, I want every parameter of every filter written down with its va
 - Visualization tooling beyond basic use of ITK or matplotlib.
 
 ## Open questions
+**Stories 12–13 (2026-12-21):**
+1. **`approvals.json`, not `.yml`** (the issue said yml): JSON is parseable with the standard library, so the hook needs no dependencies.
+2. **Do `!` commands go through hooks?** If Claude Code runs the user's `!` commands through PreToolUse hooks, rule (e) would block the user's own Approve. The design must verify this. Fallback: run Approve in a terminal pane.
+3. **This repo's own spec** (`specs/itk-skill`) isn't a Pixi project, so it keeps gate-only approval.
+
 **Stories 10–11 (2026-12-21):**
 1. **Phase for the register.** It's in `design.md`, because the parameters only exist once the filters are chosen. Definitions stay in requirements.
 2. **Automatic checks.** Until `spec-check` (#13) and the hooks (#11) exist, the `TBD-USER` and P-id rules are enforced only by the skill's instructions and the gate summary. Those issues make them mechanical.
@@ -207,3 +269,5 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Story 9 approved.
 - 2026-12-21 Reopened for issues #9 and #7: added Story 10 (Definitions D-ids, topology checklist, data contract, TBD-USER/proposed marking) and Story 11 (parameter register with P-ids, bases, units, defaults included, P-id comments in code, `references.bib`).
 - 2026-12-21 Stories 10–11 approved.
+- 2026-12-21 Reopened for issues #13 and #11: added Story 12 (spec-check lint + traceability, R12.1–R12.8) and Story 13 (user-run hashed approvals, PreToolUse gate guard, R13.1–R13.8).
+- 2026-12-21 Stories 12–13 approved.
