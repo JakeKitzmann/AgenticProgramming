@@ -104,6 +104,16 @@ As a researcher, I want Claude to consult the ITK Software Guide, so that its co
 - **R8.2** WHEN designing or implementing ITK code THE SYSTEM SHALL look up the relevant guide section(s) through the index, and SHALL cite the section in the design document.
 - **R8.3** THE SYSTEM SHALL read only the relevant sections, not load the whole guide into context.
 
+### Story 9 — Diagrams that stay current (issues #3, #4)
+As a researcher, I want an architecture diagram of the whole pipeline and a diagram of every algorithm, kept up to date automatically, so that I can see how the project and each filter work without reading the code.
+
+- **R9.1** WHEN a project is initialised THE SYSTEM SHALL create `ARCHITECTURE.md` at the project root, containing a Mermaid diagram of the pipeline: inputs → each composite filter and approved tier-2 step → scripts → outputs.
+- **R9.2** WHEN the pipeline changes (a module, filter, tier-2 step or script is added, removed, reordered or rewired) THE SYSTEM SHALL update the `ARCHITECTURE.md` diagram in the same change, and add a dated line to its changelog.
+- **R9.3** WHEN a new algorithm (composite filter) is created THE SYSTEM SHALL add a Mermaid diagram of how it works to the module's `README.md`: its internal ITK filters in order, the exposed parameters, and the input and output image types. The same diagram SHALL be embedded in the spec's `design.md`.
+- **R9.4** WHEN a composite filter's internal pipeline or parameters change THE SYSTEM SHALL update its diagram in the module `README.md` and in `design.md`.
+- **R9.5** THE SYSTEM SHALL write diagrams as Mermaid in Markdown only, with no generated images and no extra dependencies.
+- **R9.6** IF `ARCHITECTURE.md` is missing or doesn't mention every module in `modules/`, or a module's `README.md` has no Mermaid diagram, THEN `pixi run Doctor` SHALL report it.
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -147,3 +157,5 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Reopened. NFR1: the skill moved from `zen-agentic-engineer-config/.claude/` to this repo's `.claude/` (user instruction); zen config is terminal-only.
 - 2026-12-21 Merged the SDD lifecycle into the ITK skill (user: "one skill which requires the exact code writing I desire"). R2.1 and NFR1 updated.
 - 2026-12-21 Approved (final gate).
+- 2026-12-21 Reopened for GitHub issues #3 and #4: added Story 9 (Mermaid diagrams: project `ARCHITECTURE.md` kept current on every pipeline change; one diagram per composite filter in its module README and the design). Format and location chosen by the user.
+- 2026-12-21 Story 9 approved.

@@ -45,7 +45,8 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 2. Fill in, grounded in real ITK names and the project's code:
    - **Library search** for every step (`library-tiers.md`): run `guide-search.sh` and `itk-search.py`, and record the hits.
    - **Approvals:** before the design gate, ask question A for each tier-2 use and question B for each hand-coded piece, **separately**. Record the answers in the table.
-   - **Composite filter(s):** internal ITK filters in order, parameters, module, `DEPENDS`, wrapped types (`composite-filter.md`).
+   - **Composite filter(s):** internal ITK filters in order, parameters, module, `DEPENDS`, wrapped types (`composite-filter.md`), and a **Mermaid diagram of each filter** (`diagrams.md`). That diagram is the source for the module README.
+   - **Pipeline:** the change this makes to the project's `ARCHITECTURE.md` diagram.
    - **Scripts:** each one's figure and printed values (`python-scripts.md`).
    - **Environment:** approved packages and any SuperBuild changes.
    - **Guide citations**, checked against `guide/itk_6_migration_guide.md`.
@@ -57,8 +58,9 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
 1. Copy `templates/spec/tasks.md`: small, verifiable tasks in order, each naming the requirement IDs it covers and how it's verified.
 2. Work through them in order. Warn before the first SuperBuild (hours, 10–20 GB) and run it in the background. After each task, run its check and tick it off.
 3. Stick to the approved design. If it turns out to be wrong or incomplete, **stop**, explain, and propose going back to the Design gate. Never deviate silently. A newly discovered need for a tier-2 library or hand-coding means asking question A or B first.
-4. Finish with a **verification report**: each requirement ID, how it was verified, and pass/fail. Include failures and skipped checks honestly. Suggest running `/smell` on the diff.
-5. Run the **gate**. Here "Edit" means the user changes implementation features: apply them, update `tasks.md` (and `design.md` if the design changes), re-verify, and gate again.
+4. **Diagrams:** copy each filter diagram into `modules/<Module>/README.md`, and update `ARCHITECTURE.md` (diagram, Components, Changelog) for any pipeline change (`diagrams.md`).
+5. Finish with a **verification report**: each requirement ID, how it was verified, and pass/fail. Include failures and skipped checks honestly. Suggest running `/smell` on the diff.
+6. Run the **gate**, saying in the summary whether `ARCHITECTURE.md` and which filter diagrams changed. Here "Edit" means the user changes implementation features: apply them, update `tasks.md` (and `design.md` if the design changes), re-verify, and gate again.
 
 ## The gate
 Ask with AskUserQuestion:

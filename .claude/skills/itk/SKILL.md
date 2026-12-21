@@ -47,13 +47,15 @@ Full procedure: `reference/sdd.md`.
 7. **Pixi always.** Add every dependency with `pixi add` / `pixi add --pypi`, never with an `[itk]` extra. Run `pixi run Freeze` (which writes `requirements.txt`) after every dependency change. See `reference/pixi-project.md`.
 8. **ITK 6.0 from git, pinned.** `pixi.toml` pins `ITK_GIT_TAG`/`ITK_GIT_SHA` (default `v6.0rc01`; move to `v6.0.0` once it's tagged). If the build is missing or mismatched, say so and offer `pixi run SuperBuild`. Never fall back to another ITK.
 9. **Builds are expensive.** Before the first `pixi run SuperBuild`, tell the user it takes **hours and 10–20 GB**, get a yes, check disk and RAM, and run it in the background.
+10. **Diagrams stay current.** Every composite filter has a Mermaid diagram of how it works: in the design (the source) and copied into `modules/<Module>/README.md`. The project's `ARCHITECTURE.md` diagram is updated in the same change as any pipeline change. See `reference/diagrams.md`.
 
 ## What each phase must contain
 
 - **Requirements:** data and physical space (dimension, pixel types, formats, orientation, types to wrap); EARS criteria (`R1.1` …); outputs and validation; open questions.
 - **Design:**
   - Library search for every step, plus any A/B approvals.
-  - Composite filter(s): internal filters, parameters, module `DEPENDS`, wrapped types.
+  - Composite filter(s): internal filters, parameters, module `DEPENDS`, wrapped types, and a Mermaid diagram of each.
+  - The change to the project's `ARCHITECTURE.md` diagram.
   - Scripts and their figures; environment changes.
   - Guide citations, checked against `guide/itk_6_migration_guide.md`.
   - Error handling, tests, alternatives, and traceability for every requirement.
@@ -62,8 +64,9 @@ Full procedure: `reference/sdd.md`.
   2. `pixi run bash $ITK_SKILL_DIR/scripts/new-module.sh <Module> <Filter>`, then fill in the filter, `.wrap` and tests.
   3. `pixi run Build` (zero wrapping warnings) → `pixi run Test` → `pixi run TestPython`.
   4. Write each script → `pixi run Run <stem>` → write its `.md` from that run.
-  5. `pixi run Freeze` → `pixi run Doctor`.
-  6. End with a verification report: each requirement, how it was verified, pass/fail, reported honestly. Suggest running `/smell`.
+  5. Diagrams: filter diagram → module README; update `ARCHITECTURE.md`.
+  6. `pixi run Freeze` → `pixi run Doctor`.
+  7. End with a verification report: each requirement, how it was verified, pass/fail, reported honestly. Suggest running `/smell`.
 
 ## Reference (read only what the task needs)
 
@@ -74,6 +77,7 @@ Full procedure: `reference/sdd.md`.
 | `reference/composite-filter.md` | Writing a filter module: skeleton, DEPENDS, style, `.wrap`, tests |
 | `reference/superbuild.md` | SuperBuild flags, remote modules, pixel types, bumping the ITK pin, fallback |
 | `reference/pixi-project.md` | Project layout, tasks, dependency rules, `requirements.txt` |
+| `reference/diagrams.md` | ARCHITECTURE.md and per-filter Mermaid diagrams: conventions and when to update |
 | `reference/python-scripts.md` | Script rules, skeleton, `.md` procedure, NumPy/tier-2 conversions |
 | `guide/INDEX.md`, `guide/text/` | ITK Software Guide (5.4) as text. Search it with `guide-search.sh`; read only the matching sections |
 | `guide/itk_6_migration_guide.md` | ITK 6 changes. **Wins** wherever the 5.4 guide disagrees |
@@ -87,4 +91,4 @@ Full procedure: `reference/sdd.md`.
 
 **Templates** (`$SKILL/templates/`):
 - `spec/` (the three phase documents)
-- `pixi.toml`, `SuperBuild/`, `module/`, `script.md`, `gitignore`
+- `pixi.toml`, `ARCHITECTURE.md`, `SuperBuild/`, `module/` (incl. `README.md`), `script.md`, `gitignore`

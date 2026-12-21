@@ -9,6 +9,7 @@
 # Result: modules/<ModuleName>/ in the ITKModuleTemplate layout, with:
 #   - the template's example class, examples/, pyproject.toml, .github/ and CDash config removed
 #   - the template's pixel-iterating sample filter replaced by a composite-filter skeleton
+#   - README.md replaced by the algorithm-diagram template (reference/diagrams.md)
 #   - the ExternalData DATA{} baseline replaced by a local test/Baseline/ comparison
 set -euo pipefail
 
@@ -50,7 +51,7 @@ sed -e '/itk_module_examples()/d' CMakeLists.txt > CMakeLists.txt.tmp && mv CMak
 sed -e '/ENABLE_SHARED/d' itk-module.cmake > itk-module.cmake.tmp && mv itk-module.cmake.tmp itk-module.cmake
 
 # 2. Composite-filter skeleton instead of the pixel-iterating sample filter.
-for pair in "itkFilter.h:include/itk$FILTER.h" "itkFilter.hxx:include/itk$FILTER.hxx" "itkFilterTest.cxx:test/itk${FILTER}Test.cxx"; do
+for pair in "itkFilter.h:include/itk$FILTER.h" "itkFilter.hxx:include/itk$FILTER.hxx" "itkFilterTest.cxx:test/itk${FILTER}Test.cxx" "README.md:README.md"; do
   src="${pair%%:*}"; dst="${pair#*:}"
   sed -e "s|@FILTER@|$FILTER|g" -e "s|@MODULE@|$MODULE|g" "$SKILL_DIR/templates/module/$src" > "$dst"
 done
@@ -86,5 +87,7 @@ Next (see reference/composite-filter.md):
   - add their modules to DEPENDS in itk-module.cmake
   - set pixel types and dimensions in wrapping/itk$FILTER.wrap (from the requirements)
   - add test/Input/itk${FILTER}TestInput.mha and a reviewed test/Baseline/itk${FILTER}TestOutput.mha
+  - draw the filter's diagram in the spec's design.md and copy it into $DEST/README.md
+  - add the module to ARCHITECTURE.md (diagram + Components + Changelog)
   - pixi run Build && pixi run Test
 EOF
