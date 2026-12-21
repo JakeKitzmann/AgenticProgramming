@@ -4,7 +4,7 @@
 #   init-project.sh [--name <project-name>] [--force]
 #
 # Writes pixi.toml, ARCHITECTURE.md (pipeline diagram), references.bib (register citations),
-# .claude/settings.json (gate-guard hook), SuperBuild/, .gitignore entries and the standard folders.
+# .claude/settings.json (gate-guard hook), tests/phantoms.py (analytic ground truth), SuperBuild/, .gitignore entries and the standard folders.
 # Refuses to overwrite existing files unless --force. Installs nothing and builds
 # nothing: afterwards run `pixi install`, then `pixi run SuperBuild` (hours; warn the user first).
 set -euo pipefail
@@ -42,6 +42,7 @@ place "$TEMPLATES/ARCHITECTURE.md" ARCHITECTURE.md
 sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@DATE@|$(date +%Y-%m-%d)|g" ARCHITECTURE.md > ARCHITECTURE.md.tmp && mv ARCHITECTURE.md.tmp ARCHITECTURE.md
 
 place "$TEMPLATES/references.bib" references.bib
+place "$TEMPLATES/tests/phantoms.py" tests/phantoms.py
 
 # Gate-guard hook (R13.4): blocks code before an approved design, and self-approval.
 if [ -e .claude/settings.json ] && [ "$FORCE" -ne 1 ]; then

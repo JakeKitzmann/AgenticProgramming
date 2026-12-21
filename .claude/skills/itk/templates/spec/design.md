@@ -64,9 +64,15 @@ Every parameter of every filter, tier-2 call and hand-coded piece, **defaults in
 |---|---|
 | R1.2 | <what happens> |
 
-## Testing strategy
-- **C++ (CTest):** <input → baseline comparison>
-- **Python (pytest):** <wrapped filter vs. baseline; physical space preserved>
+## Test plan
+Designed and approved **before any code** (reference/testing.md). Expected values come from analytic phantoms (`tests/phantoms.py`) or an independent reference, never from the code under test. Every requirement needs at least one V-id. Every pytest test cites its V-id. A changed tolerance is a design change.
+
+| ID | Covers | Input | Expected | Tolerance | Tolerance basis | Justification |
+|---|---|---|---|---|---|---|
+| V1 | <R-ids, D-ids> | <phantom + grid, or dataset> | analytic: <closed-form value> / reference: <source> | <exact / ±x units> | <analytic-bound / convergence-study / literature / user-decision> | <the bound, the resolutions, [bibkey] §x, or your reason> |
+| V2 | <R-ids> | <V1 phantom × anisotropic / rotated / translated grids> | analytic: same as V1 | <±x units> | analytic-bound | invariance: physical answer independent of sampling |
+
+- **C++ (CTest):** <which V-ids also run as C++ tests>
 - **Scripts:** run with `pixi run Run <name>`; `.md` Outputs filled from that run.
 
 ## Alternatives considered

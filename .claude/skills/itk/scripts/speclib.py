@@ -3,6 +3,7 @@
 Spec layout: <root>/specs/<slug>/{requirements,design,tasks}.md + approvals.json.
 Approval validity is hash-based (reference/approvals.md); frontmatter `status` is informational.
 """
+import ast
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ R_ID = re.compile(r"\bR(\d+)\.(\d+)\b")
 R_RANGE = re.compile(r"\bR(\d+)\.(\d+)\s*[–-]\s*R?(\d+)\.(\d+)\b")
 D_ID = re.compile(r"\bD(\d+)\b")
 P_ID = re.compile(r"\bP(\d+)\b")
+V_ID = re.compile(r"\bV(\d+)\b")
 
 
 # ---------- project ----------
@@ -124,6 +126,48 @@ def criteria(text: str):
             yield start + 1, m.group(1), " ".join(buf)
         else:
             i += 1
+
+
+# ---------- test plan (V-ids) ----------
+def plan_rows(design_text: str):
+    """Yield (line_number, cells) for '| V<n> | …' rows of the '## Test plan' table."""
+    body, first = section(design_text, "Test plan")
+    for ln, cells in table_rows(body, first):
+        if cells and re.fullmatch(r"V\d+", cells[0]):
+            yield ln, cells
+
+
+def plan_v_ids(design_text: str) -> set:
+    return {cells[0] for _, cells in plan_rows(design_text)}
+
+
+def test_functions(root: Path):
+    """Yield (file, lineno, name, segment_text) for pytest test_* functions under tests/.
+    The segment is the function plus the 2 lines above it (where an ID comment usually sits)."""
+    for f in sorted(Path(root).glob("tests/**/*.py")):
+        src = read(f)
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        lines = src.splitlines()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                lo = max(0, node.lineno - 3)
+                yield f, node.lineno, node.name, "\n".join(lines[lo:node.end_lineno or node.lineno])
+
+
+def tests_v_ids(root: Path) -> set:
+    ids = set()
+    for _, _, _, seg in test_functions(root):
+        ids |= {f"V{n}" for n in V_ID.findall(seg)}
+    return ids
+
+
+def unimplemented_v_ids(root: Path, slug: str) -> list:
+    """V-ids in the spec's test plan that no pytest test cites yet (test-first gate, R14.9)."""
+    planned = plan_v_ids(read(Path(root) / "specs" / slug / "design.md"))
+    return sorted(planned - tests_v_ids(root), key=lambda v: int(v[1:]))
 
 
 # ---------- approvals ----------

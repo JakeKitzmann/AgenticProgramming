@@ -11,6 +11,7 @@ pixi run bash $ITK_SKILL_DIR/scripts/new-module.sh <ModuleName> <FilterName>
 This writes `modules/<ModuleName>/` in the ITKModuleTemplate layout (`include/`, `test/`, `wrapping/`, `itk-module.cmake`, `CMakeLists.txt`), with the composite skeleton in `include/itk<FilterName>.h/.hxx`. There's no `pyproject.toml` and no wheel: the module builds directly into ITK.
 
 ## 2. Fill in the filter
+- Tests come **before** this code: the design's Test plan V-ids, implemented as pytest tests on analytic phantoms and run red first (`testing.md`).
 - Header: one `typename <Filter>::Pointer m_X;` per internal filter; Set/Get macros for each exposed parameter. **Every macro, member default and internal `Set*` call carries its register ID** (`// P2`), and fixed internal parameters are set explicitly even when they equal the ITK default (`parameters.md`).
 - Constructor: `New()` each internal filter and connect them (`m_B->SetInput(m_A->GetOutput())`).
 - `GenerateData()`:

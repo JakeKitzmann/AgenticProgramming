@@ -100,6 +100,39 @@ class GateGuardTests(unittest.TestCase):
         self.open_implementation()
         self.assertEqual(self.bash("echo x > scripts/a.py")[0], 0)
 
+    # (g) tests first (R14.9)
+    def remove_v2_test(self):
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""not yet"""')
+
+    def test_module_code_blocked_until_all_v_ids_tested(self):
+        self.remove_v2_test()
+        self.open_implementation()
+        code, err = self.write("modules/Demo/include/itkDemoImageFilter.hxx")
+        self.assertEqual(code, 2)
+        self.assertIn("tests first", err)
+        self.assertIn("V2", err)
+        self.assertEqual(self.bash("bash /skill/scripts/new-module.sh Demo Filter")[0], 2)
+        self.assertEqual(self.bash("echo x > modules/Demo/include/x.h")[0], 2)
+
+    def test_tests_and_module_tests_writable_before_algorithm(self):
+        self.remove_v2_test()
+        self.open_implementation()
+        self.assertEqual(self.write("tests/test_more.py")[0], 0)
+        self.assertEqual(self.write("modules/Demo/test/itkDemoTest.cxx")[0], 0)
+        self.assertEqual(self.write("scripts/run.py")[0], 0)
+
+    def test_module_code_allowed_once_all_v_ids_tested(self):
+        self.open_implementation()
+        self.assertEqual(self.write("modules/Demo/include/itkDemoImageFilter.hxx")[0], 0)
+        self.assertEqual(self.bash("bash /skill/scripts/new-module.sh Demo Filter")[0], 0)
+
+    def test_changing_a_tolerance_closes_the_gate(self):
+        self.open_implementation()
+        self.p.replace("specs/demo/design.md", "| analytic: 0 | exact |", "| analytic: 0 | ±1 |")
+        code, err = self.write("modules/Demo/include/itkDemoImageFilter.hxx")
+        self.assertEqual(code, 2)
+        self.assertIn("no spec is in implementation", err)
+
     # (R13.5) passthrough and fail-open
     def test_non_project_passthrough(self):
         d = Path(tempfile.mkdtemp())

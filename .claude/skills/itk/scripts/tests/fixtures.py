@@ -59,6 +59,12 @@ approved:
 | P1 | ConnectedComponentImageFilter | FullyConnected | true | — | definition | D2 | proposed |
 | P2 | SmoothingRecursiveGaussianImageFilter | Sigma | 0.5 | mm | literature | [doe2020] §3.2 says so | user 2026-01-01 |
 
+## Test plan
+| ID | Covers | Input | Expected | Tolerance | Tolerance basis | Justification |
+|---|---|---|---|---|---|---|
+| V1 | R1.1, D2 | two separated spheres | analytic: 2 components | exact | analytic-bound | counts are integers |
+| V2 | R1.2 | empty phantom | analytic: 0 | exact | analytic-bound | empty by construction |
+
 ## Traceability
 | Requirement | Satisfied by | Verified by |
 |---|---|---|
@@ -113,17 +119,17 @@ TEST = """\
 import itk
 
 
-# R1.1
+# V1
 def test_counts():
     assert itk.demo_image_filter(None, sigma=0.5) is not None  # P2
 
 
 def test_empty():
-    \"\"\"R1.2\"\"\"
+    \"\"\"V2\"\"\"
     assert True
 """
 
-CXX_TEST = "// Covers R1.1\nint main() { return 0; }\n"
+CXX_TEST = "// Covers V1\nint main() { return 0; }\n"
 
 
 class Project:

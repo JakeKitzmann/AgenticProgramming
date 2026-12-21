@@ -53,13 +53,14 @@ Before writing anything, read the project's `CLAUDE.md` (if any), `pixi.toml`, a
    - **Scripts:** each one's figure and printed values (`python-scripts.md`).
    - **Environment:** approved packages and any SuperBuild changes.
    - **Guide citations**, checked against `guide/itk_6_migration_guide.md`.
-   - **Error handling** (one row per `IF … THEN`), **testing**, **at least one alternative**, and **traceability**: every requirement ID gets a row. If one can't be met, raise it at the gate.
+   - **Test plan** (`testing.md`): V-ids with analytic or reference ground truth, justified tolerances, and invariance tests for physical measurements. Every R-id needs a V-id.
+   - **Error handling** (one row per `IF … THEN`), **at least one alternative**, and **traceability**: every requirement ID gets a row. If one can't be met, raise it at the gate.
 3. Summarize the key decisions, run the **pre-gate questions**, then run the **gate**.
 
 ## 3. Implementation
 **Precondition:** `spec-status.sh` shows design `approved`. Only then does the gate guard allow code.
 1. Copy `templates/spec/tasks.md`: small, verifiable tasks in order, each naming the requirement IDs it covers and how it's verified.
-2. Work through them in order. Warn before the first SuperBuild (hours, 10–20 GB) and run it in the background. After each task, run its check and tick it off.
+2. Work through them in order (S1–S8). **Tests come first:** phantoms, then pytest tests citing V-ids, run red with the output pasted in `tasks.md`, and only then algorithm code (the gate guard enforces it). Never change a tolerance to pass; report the failure. Warn before the first SuperBuild (hours, 10–20 GB) and run it in the background. After each task, run its check and tick it off.
 3. **Every `Set*` call and member default in C++, and every keyword argument that affects results in Python, cites its P-id** (`// P2`, `# P2`). Display-only arguments are marked `# display`. A value with no P-id means the design is incomplete: stop.
 4. Stick to the approved design. **A new number is a design change** (`parameters.md` § Changes). If it turns out to be wrong or incomplete, **stop**, explain, and propose going back to the Design gate. Never deviate silently. A newly discovered need for a tier-2 library or hand-coding means asking question A or B first.
 5. **Diagrams:** copy each filter diagram into `modules/<Module>/README.md`, and update `ARCHITECTURE.md` (diagram, Components, Changelog) for any pipeline change (`diagrams.md`).

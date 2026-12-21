@@ -49,8 +49,20 @@ def check_path(root: Path, path: Path, new_text: str):
     if parts[0] == "specs" and rel.suffix == ".md" and STATUS_APPROVED.search(new_text or ""):
         block("Claude may not set `status: approved`. Ask the researcher to run `pixi run Approve <slug> <phase>`; "
               "to reopen a document, set `status: draft` instead.")
-    if parts[0] in CODE_DIRS and L.implementation_open(root) is None:
-        block(f"writing {rel} is blocked: {closed_reason(root)}")
+    if parts[0] in CODE_DIRS:
+        slug = L.implementation_open(root)
+        if slug is None:
+            block(f"writing {rel} is blocked: {closed_reason(root)}")
+        if parts[0] == "modules" and not (len(parts) >= 3 and parts[2] == "test"):
+            test_first(root, slug, str(rel))
+
+
+def test_first(root: Path, slug: str, what: str):
+    missing = L.unimplemented_v_ids(root, slug)
+    if missing:
+        block(f"tests first (R14.9): {what} is blocked until every planned test exists. "
+              f"No pytest test under tests/ cites: {', '.join(missing)}. Write those tests from the design's "
+              "Test plan, run them, record the red output in tasks.md, then write the algorithm.")
 
 
 def check_bash(root: Path, cmd: str):
@@ -59,8 +71,12 @@ def check_bash(root: Path, cmd: str):
               "Claude may not run approve.py or touch approvals.json.")
     rel_cmd = cmd.replace(str(root) + "/", " ")
     writes_code = bool(re.search(r"new-module\.sh|cookiecutter", cmd)) or (NAMES_CODE.search(rel_cmd) and WRITE_OPS.search(cmd))
-    if writes_code and L.implementation_open(root) is None:
-        block(f"this command appears to write into modules/, scripts/ or tests/: {closed_reason(root)}")
+    if writes_code:
+        slug = L.implementation_open(root)
+        if slug is None:
+            block(f"this command appears to write into modules/, scripts/ or tests/: {closed_reason(root)}")
+        if re.search(r"new-module\.sh|cookiecutter", cmd) or (re.search(r"(^|[\s'\"=(]|\./)modules/", rel_cmd) and WRITE_OPS.search(cmd)):
+            test_first(root, slug, "module code")
 
 
 def main():
