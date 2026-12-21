@@ -19,8 +19,10 @@ void
 {
   // 1. Feed this filter's input into the first internal filter.
   // m_AFilter->SetInput(this->GetInput());
-  // 2. Forward parameters.
-  // m_AFilter->SetSigma(m_Sigma);
+  // 2. Forward exposed parameters, and set every fixed internal parameter explicitly,
+  //    even when it equals the ITK default. Each line cites its register ID.
+  // m_AFilter->SetSigma(m_Sigma);            // P2
+  // m_BFilter->SetFullyConnected(true);      // P1  (D2)
   // 3. Graft this filter's output onto the last internal filter, run it, graft back.
   // m_BFilter->GraftOutput(this->GetOutput());
   // m_BFilter->Update();

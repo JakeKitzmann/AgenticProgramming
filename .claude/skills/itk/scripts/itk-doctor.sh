@@ -6,6 +6,8 @@
 #   4. requirements.txt matches the environment                         (R7.5)
 #   5. (online) a v6.0.0 tag exists while the pin is still older        (R7.7, warning only)
 #   6. diagrams: ARCHITECTURE.md covers every module; module READMEs have one (R9.6, warnings)
+#   7. spec-check on every spec (R12.7)
+#   8. gate-guard hook installed; stale approvals listed (R13.6)
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 SKILL_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,6 +68,24 @@ for dir in "$ROOT"/modules/*/; do
   [ -f "$arch" ] && ! grep -q "$name" "$arch" && warn "module $name is not in ARCHITECTURE.md"
   grep -q '```mermaid' "$dir/README.md" 2>/dev/null || warn "modules/$name/README.md has no algorithm diagram"
 done
+
+for spec in "$ROOT"/specs/*/; do
+  [ -d "$spec" ] || continue
+  slug="$(basename "$spec")"
+  if out="$(python3 "$SKILL_SCRIPTS/spec-check.py" "$slug" --root "$ROOT" 2>&1)"; then
+    ok "spec-check $slug: $(echo "$out" | tail -1)"
+  else
+    fail "spec-check $slug: $(echo "$out" | tail -1) (pixi run SpecCheck $slug)"
+  fi
+done
+
+if grep -qs gate-guard.py "$ROOT/.claude/settings.json"; then
+  ok "gate-guard hook installed"
+else
+  fail "gate-guard hook missing from .claude/settings.json (templates/claude-settings.json)"
+fi
+stale="$(python3 "$SKILL_SCRIPTS/speclib.py" status "$ROOT" | grep STALE || true)"
+[ -z "$stale" ] && ok "no stale approvals" || warn "stale approvals (re-approve or revert):"$'\n'"$stale"
 
 [ "$fails" -eq 0 ] && echo "All checks passed." || echo "$fails check(s) failed."
 exit $(( fails > 0 ))

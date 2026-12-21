@@ -39,7 +39,8 @@ public:
   itkOverrideGetNameOfClassMacro(@FILTER@);
 
   // One Set/Get pair per user-facing parameter, forwarded to the internal filters.
-  // itkSetMacro(Sigma, double);
+  // Every parameter cites its design-register ID (reference/parameters.md).
+  // itkSetMacro(Sigma, double);   // P2
   // itkGetConstMacro(Sigma, double);
 
 protected:
@@ -52,7 +53,7 @@ protected:
 private:
   // using AFilterType = <ExistingFilterA><TInputImage, ...>;
   // typename AFilterType::Pointer m_AFilter;
-  // double m_Sigma{ 1.0 };
+  // double m_Sigma{ 0.5 };        // P2  (= the approved register value)
 };
 
 } // namespace itk

@@ -3,7 +3,8 @@
 #
 #   init-project.sh [--name <project-name>] [--force]
 #
-# Writes pixi.toml, ARCHITECTURE.md (pipeline diagram), SuperBuild/, .gitignore entries and the standard folders.
+# Writes pixi.toml, ARCHITECTURE.md (pipeline diagram), references.bib (register citations),
+# .claude/settings.json (gate-guard hook), SuperBuild/, .gitignore entries and the standard folders.
 # Refuses to overwrite existing files unless --force. Installs nothing and builds
 # nothing: afterwards run `pixi install`, then `pixi run SuperBuild` (hours; warn the user first).
 set -euo pipefail
@@ -39,6 +40,18 @@ sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@SKILL_DIR@|$SKILL_DIR|g" pixi.toml > pi
 
 place "$TEMPLATES/ARCHITECTURE.md" ARCHITECTURE.md
 sed -e "s|@PROJECT_NAME@|$NAME|g" -e "s|@DATE@|$(date +%Y-%m-%d)|g" ARCHITECTURE.md > ARCHITECTURE.md.tmp && mv ARCHITECTURE.md.tmp ARCHITECTURE.md
+
+place "$TEMPLATES/references.bib" references.bib
+
+# Gate-guard hook (R13.4): blocks code before an approved design, and self-approval.
+if [ -e .claude/settings.json ] && [ "$FORCE" -ne 1 ]; then
+  grep -q gate-guard.py .claude/settings.json \
+    && echo "skip   .claude/settings.json (gate guard present)" \
+    || echo "WARN   .claude/settings.json exists without the gate guard: merge templates/claude-settings.json by hand"
+else
+  place "$TEMPLATES/claude-settings.json" .claude/settings.json
+  sed -e "s|@SKILL_DIR@|$SKILL_DIR|g" .claude/settings.json > .claude/settings.json.tmp && mv .claude/settings.json.tmp .claude/settings.json
+fi
 
 place "$TEMPLATES/SuperBuild/CMakeLists.txt" SuperBuild/CMakeLists.txt
 place "$TEMPLATES/SuperBuild/VerifyPin.cmake" SuperBuild/VerifyPin.cmake

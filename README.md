@@ -26,12 +26,18 @@ Claude starts the skill on its own for image work, or you can invoke it directly
 
 **Lifecycle.** Requirements → design → implementation, each ending at an Approve / Request changes / Pause gate. The documents live in the target project's `specs/<slug>/`.
 
+**Approval is yours, and it's mechanical:**
+- **spec-check:** before every gate, Claude runs `pixi run SpecCheck <slug>` (lint plus traceability from spec to code to tests) and pastes the report. Any ERROR means no Approve.
+- **Approve:** you approve by running `pixi run Approve <slug> <phase>` in your terminal. It records a SHA-256 of the exact text you approved in `specs/<slug>/approvals.json`. Editing an approved document makes it, and every later phase, **STALE**.
+- **Gate-guard hook:** installed per project, it blocks Claude from writing code before the design is approved and from approving anything itself.
+
 **Rules it enforces:**
 - **Library order:** ITK first, including remote modules. Then the eligible libraries (ANTs, greedy, MONAI, nnU-Net, TotalSegmentator, TorchIO, NiBabel, DIPY, nilearn, VTK/PyVista, Open3D, PyRadiomics, pydicom/highdicom), each use only with your manual approval. Hand-coding comes last, with specific approval. Claude wires filters together; it doesn't design algorithms.
 - **C++ composite filters:** each pipeline is an ITK composite filter in an ITK module, built into a per-project **ITK 6.0 SuperBuild** with Pixi:
   - `pixi run SuperBuild` builds ITK from git at the pinned tag, with Python wrapping.
   - `pixi run Build` builds the project's filters into that ITK, so Python calls `itk.MyFilter`.
 - **Python:** minimal `.py` scripts (one figure plus printed values), each with a `.md` whose outputs come from a real run. No notebooks.
+- **Nothing unspecified:** every domain term (connectivity, branch point, labels…) has a written definition (D-id), and every filter parameter, defaults included, is in a register (P-id) with its units, basis and justification, decided by you. Code cites the IDs.
 - **Diagrams:** Mermaid only. Each composite filter's diagram lives in the design and its module README, and the project's `ARCHITECTURE.md` is updated in the same change as any pipeline change.
 - **Environment:** Pixi for every dependency. `pixi run Freeze` writes `requirements.txt`, and `pixi run Doctor` checks the ITK pin, the import path and the requirements.
 
