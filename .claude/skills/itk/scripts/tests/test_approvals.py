@@ -93,6 +93,10 @@ class ApprovalTests(unittest.TestCase):
         self.approve("design")
         self.assertEqual(L.implementation_open(self.p.root), "demo")
         code, out = self.approve("implementation")
+        self.assertEqual(code, 1, "refused: the review predates the approvals' marker conversion (review-stale-spec)")
+        self.assertIn("review-stale-spec", out)
+        self.p.review()
+        code, out = self.approve("implementation")
         self.assertEqual(code, 0, out)
         self.assertIsNone(L.implementation_open(self.p.root))
 

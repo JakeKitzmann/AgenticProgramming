@@ -13,6 +13,12 @@ This writes `modules/<ModuleName>/` in the ITKModuleTemplate layout (`include/`,
 ## 2. Fill in the filter
 - Tests come **before** this code: the design's Test plan V-ids, implemented as pytest tests on analytic phantoms and run red first (`testing.md`).
 - Header: one `typename <Filter>::Pointer m_X;` per internal filter; Set/Get macros for each exposed parameter. **Every macro, member default and internal `Set*` call carries its register ID** (`// P2`), and fixed internal parameters are set explicitly even when they equal the ITK default (`parameters.md`).
+- **A getter for every P-id the filter owns**, the Exposed and the Fixed internal ones, named `Get` + the register's Parameter cell (`Labeler.FullyConnected` → `GetLabelerFullyConnected`). A fixed getter returns the **internal filter's** value, so run provenance reads what will actually run (`provenance.md`):
+  ```cpp
+  itkGetConstMacro(Sigma, double);                                     // P2  exposed
+  bool GetFullyConnected() const { return m_B->GetFullyConnected(); }  // P1  fixed internal
+  ```
+  spec-check reports `getter-missing` for any owned P-id without one.
 - Constructor: `New()` each internal filter and connect them (`m_B->SetInput(m_A->GetOutput())`).
 - `GenerateData()`:
   ```cpp

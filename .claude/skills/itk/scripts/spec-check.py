@@ -26,7 +26,8 @@ BASES = {"definition", "literature", "data-derived", "itk-default-accepted", "us
 DECIDED = re.compile(r"^(proposed|TBD-USER|user \d{4}-\d{2}-\d{2}|user \((requirements|design|implementation) \d{4}-\d{2}-\d{2}\))$")
 LOCATOR = re.compile(r"§|\bpp?\.|\bsec\b|section|\bch\.|chapter|\beq\.|table|\bfig", re.I)
 PLACEHOLDER = re.compile(r"^<.*>$")
-PY_EXEMPT_RECEIVERS = {"plt", "ax", "axs", "axes", "fig"}
+PY_EXEMPT_RECEIVERS = {"plt", "ax", "axs", "axes", "fig", "itk_provenance"}
+VENDORED = {"itk_provenance.py", "itk_speclib.py"}  # copied from the skill by init-project.sh (R15.10)
 PY_EXEMPT_METHODS = {"mkdir", "savefig", "write_text"}
 BUILTINS = set(dir(builtins))
 
@@ -231,8 +232,12 @@ CXX_PATTERNS = [re.compile(r"itkSet\w*Macro\s*\("), re.compile(r"\bm_\w+\s*\{\s*
 CXX_EXEMPT = re.compile(r"->\s*Set\w*Input\w*\s*\(|GraftOutput|//\s*wiring")
 
 
+def project_scripts(root: Path) -> list:
+    return [f for f in sorted(root.glob("scripts/*.py")) if f.name not in VENDORED]
+
+
 def code_exists(root: Path) -> bool:
-    return any(root.glob("modules/*/itk-module.cmake")) or any(root.glob("scripts/*.py"))
+    return any(root.glob("modules/*/itk-module.cmake")) or bool(project_scripts(root))
 
 
 def check_cxx(rep, root, used):
@@ -278,7 +283,7 @@ def _call_exempt(call: ast.Call) -> bool:
 
 def check_python(rep, root, used):
     # tests/phantoms.py is the skill's ground-truth helper: its constants are phantom geometry, not pipeline parameters.
-    files = [(f, False) for f in sorted(root.glob("scripts/*.py"))] + [(f, True) for f in sorted(root.glob("tests/**/*.py")) if f.name != "phantoms.py"]
+    files = [(f, False) for f in project_scripts(root)] + [(f, True) for f in sorted(root.glob("tests/**/*.py")) if f.name != "phantoms.py"]
     for f, is_test in files:
         src = L.read(f)
         try:
@@ -299,10 +304,97 @@ def check_python(rep, root, used):
                 target = a.value if isinstance(a, ast.keyword) else a
                 if isinstance(a, ast.keyword) and a.arg is None:
                     continue
+                if isinstance(a, ast.keyword) and re.fullmatch(r"P\d+", a.arg):  # run.check(f, P7=seed): the keyword is the P-id
+                    used.setdefault(a.arg, (f, target.lineno))
+                    continue
                 lines = set(range(target.lineno, (target.end_lineno or target.lineno) + 1)) | {node.end_lineno or node.lineno}
                 if not any(marker.search(comments.get(x, "")) for x in lines):
                     what = f"{a.arg}=" if isinstance(a, ast.keyword) else f"literal {target.value!r}"
                     rep.err(f, target.lineno, "p-id-py", f"{what} without a # P<n> or # display comment")
+
+
+# ---------- run provenance (R15.9) ----------
+CXX_LITERAL = re.compile(r"(?<![\w.])(true|false|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)f?(?![\w.])")
+
+
+def _py_line_literals(src: str) -> dict:
+    """{line: [constant values]} for numeric/bool constants in Python source."""
+    out, negated = {}, set()
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return out
+    for node in ast.walk(tree):  # parents before children, so a negated constant is seen first as -x
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) \
+                and isinstance(node.operand.value, (int, float)) and not isinstance(node.operand.value, bool):
+            out.setdefault(node.lineno, []).append(-node.operand.value)
+            negated.add(id(node.operand))
+        elif isinstance(node, ast.Constant) and id(node) not in negated and isinstance(node.value, (bool, int, float)):
+            out.setdefault(node.lineno, []).append(node.value)
+    return out
+
+
+def check_values(rep, root, register):
+    """p-value: a line citing P<n> whose literals don't include the register's literal value."""
+    literal = {}
+    for pid, row in register.items():
+        v = L.parse_value(row["value"])
+        if row["basis"] != "data-derived" and (isinstance(v, (bool, int, float)) or (isinstance(v, list) and v)):
+            literal[pid] = v
+
+    def judge(f, n, pids, found):
+        if not found:
+            return
+        for pid in pids:
+            if pid in literal:
+                want = literal[pid]
+                scalars = want if isinstance(want, list) else [want]
+                if not all(any(L.values_equal(w, x) for x in found) for w in scalars):
+                    rep.err(f, n, "p-value", f"{pid} is {register[pid]['value']} in the register, but this line has {found}")
+
+    for f in sorted(list(root.glob("modules/**/*.h")) + list(root.glob("modules/**/*.hxx"))):
+        for n, line in enumerate(L.read(f).splitlines(), 1):
+            if line.lstrip().startswith("//") or "//" not in line:
+                continue
+            code, comment = line.split("//", 1)
+            pids = re.findall(r"\b(P\d+)\b", comment)
+            found = [m.group(1) == "true" if m.group(1) in ("true", "false") else L.parse_value(m.group(1))
+                     for m in CXX_LITERAL.finditer(code)]
+            judge(f, n, pids, found)
+    pys = project_scripts(root) + [f for f in sorted(root.glob("tests/**/*.py")) if f.name != "phantoms.py"]
+    for f in pys:
+        src = L.read(f)
+        lits = _py_line_literals(src)
+        for n, c in _comments(src).items():
+            judge(f, n, re.findall(r"\b(P\d+)\b", c), lits.get(n, []))
+
+
+def check_provenance(rep, root, design_path, design_text, register):
+    for rel in L.script_paths(design_text):
+        f = root / rel
+        if not f.is_file():
+            continue
+        try:
+            tree = ast.parse(L.read(f))
+        except SyntaxError:
+            continue
+        calls = {(n.func.value.id if isinstance(n.func.value, ast.Name) else "", n.func.attr)
+                 for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+        if ("itk_provenance", "start") not in calls or not any(a == "check" for _, a in calls):
+            rep.err(f, 1, "provenance-missing", f"{rel} is in the Scripts table but doesn't call itk_provenance.start(...) and run.check(...) (R15.1)")
+    for comp in L.composite_rows(design_text):
+        mod = root / comp["module"]
+        if not comp["module"].startswith("modules/") or not mod.is_dir():
+            continue
+        headers = "\n".join(L.read(h) for h in sorted(mod.glob("**/*.h")))
+        for pid in comp["pids"]:
+            if pid == "P0" or pid not in register:
+                continue
+            g = L.getter_name(register[pid]["parameter"])
+            name = g[3:]
+            if not (re.search(rf"itkGet\w*Macro\(\s*{name}\b", headers) or re.search(rf"\b{g}\s*\(", headers)):
+                rep.err(design_path, comp["line"], "getter-missing",
+                        f"{comp['class']} owns {pid} ({register[pid]['parameter']}) but {comp['module']} declares no {g}() (R15.2)")
 
 
 def check_tests(rep, root, r_ids, have_code, plan):
@@ -342,7 +434,45 @@ def check_tests(rep, root, r_ids, have_code, plan):
             rep.warn(None, 0, "untested", f"{rid} has no test citing it")
 
 
-def run(slug: str, root: Path, phase: "str | None" = None) -> Report:
+# ---------- conformance review (R16.7) ----------
+def check_review(rep, root, spec_dir, strict):
+    tasks_path = spec_dir / "tasks.md"
+    emit = rep.err if strict else (lambda path, line, rule, msg: rep.warn(path, line, rule, msg + " (review pending: tasks still open)"))
+    review_path = spec_dir / "review.md"
+    review = L.read(review_path)
+    findings = []
+    n = None
+    if not review:
+        emit(review_path, 0, "review-missing", "no review.md: run the independent conformance review (reference/review.md)")
+    else:
+        h = L.frontmatter(review)
+        n = int(h["review"]) if h.get("review", "").isdigit() else None
+        for name in ("requirements", "design"):
+            f = spec_dir / f"{name}.md"
+            if h.get(f"{name}_sha256") != (L.sha256(f) if f.is_file() else None):
+                emit(review_path, 1, "review-stale-spec", f"{name}.md changed after review {n}: run the review again")
+        if h.get("code_fingerprint") != L.code_fingerprint(root):
+            emit(review_path, 1, "review-stale-code", f"code changed after review {n}: run the review again")
+        findings = L.review_findings(review) or []
+    dev = L.deviations(L.read(tasks_path))
+    if dev is None or (not dev["rows"] and not dev["none"]):
+        emit(tasks_path, 0, "deviations-missing", "tasks.md needs a '## Deviations' section: a row per finding, or 'None (review <n>)'")
+        return
+    for r in dev["rows"]:
+        if not L.RESOLUTION.match(r["resolution"].strip()):
+            emit(tasks_path, r["line"], "deviation-unresolved",
+                 f"review {r['review']} {r['finding']}: resolution '{r['resolution']}' is not fixed / design reopened <date> / dismissed by user <date>: <reason>")
+    current = {(r["finding"]): r for r in dev["rows"] if r["review"] == n}
+    for fid, cat in findings:
+        r = current.get(fid)
+        if r is None:
+            emit(review_path, 0, "deviation-unresolved", f"review {n} {fid} ({cat}) has no row in tasks.md ## Deviations")
+        elif r["resolution"].strip() == "fixed":
+            emit(tasks_path, r["line"], "deviation-unresolved", f"review {n} {fid} is marked fixed, but review {n} still reports it: run the review again")
+
+
+def run(slug: str, root: Path, phase: "str | None" = None, review: "str | None" = None) -> Report:
+    """review: None = auto (strict for --phase implementation or when every task is ticked, else WARN); 'off' = skip."""
     rep = Report(root)
     spec_dir = root / "specs" / slug
     if not spec_dir.is_dir():
@@ -360,6 +490,14 @@ def run(slug: str, root: Path, phase: "str | None" = None) -> Report:
             check_python(rep, root, used)
             plan = {c[0]: L.expand_r_ids(c[1]) for _, c in L.plan_rows(design_text) if len(c) == 7}
             check_tests(rep, root, r_ids, have_code, plan)
+            register = L.register_rows(design_text)
+            check_values(rep, root, register)
+            check_provenance(rep, root, spec_dir / "design.md", design_text, register)
+            tasks_text = L.read(spec_dir / "tasks.md")
+            accepted = L.phase_state(spec_dir, "implementation") == "approved"
+            if review != "off" and tasks_text and not accepted:  # an accepted spec's review was checked at acceptance
+                strict = phase == "implementation" or L.tasks_all_done(tasks_text)
+                check_review(rep, root, spec_dir, strict)
             for pid in sorted(set(used) - p_ids, key=lambda x: int(x[1:])):
                 f, n = used[pid]
                 rep.err(f, n, "p-id-unknown", f"{pid} is cited in code but not in the register")

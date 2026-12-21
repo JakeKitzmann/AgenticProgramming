@@ -54,8 +54,9 @@ class GateGuardTests(unittest.TestCase):
 
     def test_code_write_blocked_after_acceptance(self):
         self.open_implementation()
+        self.p.review()
         with contextlib.redirect_stdout(io.StringIO()):
-            ap.main(["demo", "implementation", "--root", str(self.p.root)])
+            self.assertEqual(ap.main(["demo", "implementation", "--root", str(self.p.root)]), 0)
         self.assertEqual(self.write("scripts/a.py")[0], 2)
 
     def test_spec_docs_writable_anytime(self):
@@ -132,6 +133,49 @@ class GateGuardTests(unittest.TestCase):
         code, err = self.write("modules/Demo/include/itkDemoImageFilter.hxx")
         self.assertEqual(code, 2)
         self.assertIn("no spec is in implementation", err)
+
+    # (h) provenance.json (R15.13)
+    def test_provenance_json_blocked_for_file_tools(self):
+        self.open_implementation()
+        for tool in ("Write", "Edit"):
+            code, err = self.write("scripts/demo_outputs/provenance.json", '{"status": "ok"}', tool=tool)
+            self.assertEqual(code, 2, tool)
+            self.assertIn("provenance.json", err)
+
+    def test_provenance_json_blocked_for_bash_writes(self):
+        self.open_implementation()
+        for cmd in ("echo '{}' > scripts/demo_outputs/provenance.json",
+                    "sed -i '' s/mismatch/ok/ scripts/demo_outputs/provenance.json",
+                    "python3 -c \"open('scripts/demo_outputs/provenance.json','w').write('{}')\"",
+                    "rm scripts/demo_outputs/provenance.json"):
+            self.assertEqual(self.bash(cmd)[0], 2, cmd)
+
+    def test_provenance_json_reads_and_runs_allowed(self):
+        for cmd in ("cat scripts/demo_outputs/provenance.json", "python3 -m json.tool scripts/demo_outputs/provenance.json",
+                    "pixi run Run demo"):
+            self.assertEqual(self.bash(cmd)[0], 0, cmd)
+
+    def test_other_outputs_writable_in_implementation(self):
+        self.open_implementation()
+        self.assertEqual(self.write("scripts/demo_outputs/notes.json", "{}")[0], 0)
+
+    # (i) review.md (R16.3)
+    def test_review_md_blocked_for_file_tools(self):
+        self.open_implementation()
+        for tool in ("Write", "Edit"):
+            code, err = self.write("specs/demo/review.md", "## Findings\nNo findings.\n", tool=tool)
+            self.assertEqual(code, 2, tool)
+            self.assertIn("review.py record", err)
+
+    def test_review_md_bash(self):
+        self.assertEqual(self.bash("echo x >> specs/demo/review.md")[0], 2)
+        self.assertEqual(self.bash("sed -i '' s/F1/F2/ specs/demo/review.md")[0], 2)
+        for cmd in ("python3 /skill/scripts/review.py record demo build/review/demo-report.md",
+                    "cat specs/demo/review.md", "cat reference/review.md > /tmp/prompt.txt"):
+            self.assertEqual(self.bash(cmd)[0], 0, cmd)
+
+    def test_review_working_files_writable(self):
+        self.assertEqual(self.write("build/review/demo-report.md", "## Findings\nNo findings.\n")[0], 0)
 
     # (R13.5) passthrough and fail-open
     def test_non_project_passthrough(self):

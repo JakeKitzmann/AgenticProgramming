@@ -34,6 +34,7 @@ flowchart LR
   in([itk::Image&lt;float,3&gt;]) --> a[FilterA<br/>param = value] --> b[FilterB<br/>param = value] --> out([itk::Image&lt;unsigned char,3&gt;])
 ```
 
+- **Getters:** every P-id in the Exposed and Fixed columns has `Get<Parameter>()` on the composite, which run provenance reads back (reference/provenance.md).
 - **Wrapping:** `<WRAP_ITK_REAL / explicit pairs>` × dims `<2;3>`
 - **Hand-coded pieces:** <none, or the piece + its approval B reference>
 
@@ -50,7 +51,7 @@ Every parameter of every filter, tier-2 call and hand-coded piece, **defaults in
 ## Scripts
 | Script | Runs | Figure | Printed values |
 |---|---|---|---|
-| `scripts/<name>.py` | `itk.<filter_snake>` | `<name>_outputs/result.png`: <what it shows> | <metric (unit)> |
+| `scripts/<name>.py` | `itk.<FilterName>.New(…)` + `itk_provenance` | `<name>_outputs/result.png`: <what it shows> | <metric (unit)> |
 
 ## Environment
 - Tier-2 packages to add (each approved): <`pixi add …` / none>. No `[itk]` extras.
@@ -73,7 +74,7 @@ Designed and approved **before any code** (reference/testing.md). Expected value
 | V2 | <R-ids> | <V1 phantom × anisotropic / rotated / translated grids> | analytic: same as V1 | <±x units> | analytic-bound | invariance: physical answer independent of sampling |
 
 - **C++ (CTest):** <which V-ids also run as C++ tests>
-- **Scripts:** run with `pixi run Run <name>`; `.md` Outputs filled from that run.
+- **Scripts:** run with `pixi run Run <name>`; `.md` Outputs filled from that run. Each run checks its effective parameters against this register (`provenance.json`). A script must be listed in the Scripts table above to run.
 
 ## Alternatives considered
 - **<Option>**: rejected because <reason>.

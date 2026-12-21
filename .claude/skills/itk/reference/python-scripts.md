@@ -10,6 +10,7 @@ Python is for **orchestration only**: I/O, parameters, calling the wrapped compo
   - **ITK → NumPy:** `itk.array_view_from_image(img)` (a view, axes in z,y,x order).
   - **NumPy → ITK:** `out = itk.image_view_from_array(arr); out.CopyInformation(reference)`, or set spacing, origin and direction explicitly.
   - **Tier-2 boundaries** (ANTs, MONAI, …): convert through NumPy and copy spacing, origin and direction explicitly on both sides. Note the axis order.
+- **Provenance on every run** (`provenance.md`): `itk_provenance.start(__file__, inputs=[…])` first, and `run.check(f, …)` right after `Update()`. Use the object form (`itk.<Filter>.New(…)`), not the functional `itk.<filter_snake>(…)`, so that there's an object to read back from.
 - **Every keyword argument that affects results cites its register ID** (`sigma=0.5,  # P2`), and is passed explicitly even when it equals the default. Display-only arguments are marked `# display` (`parameters.md`).
 - Show anisotropic data with the right aspect ratio (`aspect=spacing[1]/spacing[0]` for the slice shown).
 
@@ -18,14 +19,19 @@ Python is for **orchestration only**: I/O, parameters, calling the wrapped compo
 """<one line: what this runs>. Docs: <name>.md"""
 from pathlib import Path
 import itk, matplotlib
+import itk_provenance
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+run = itk_provenance.start(__file__, inputs=["data/<input>"])
 out = Path(__file__).with_name(Path(__file__).stem + "_outputs")
 out.mkdir(exist_ok=True)
 
 image = itk.imread("data/<input>", itk.F)
-result = itk.<filter_snake>(image, <param>=<value>)  # P<n>
+f = itk.<FilterName>.New(image, <Param>=<value>)  # P<n>
+f.Update()
+run.check(f)                     # reads back every P-id; exits 1 on a mismatch, before anything is saved
+result = f.GetOutput()
 print(f"<metric>: {<value>:.3f} <unit>")
 
 mid = image.shape[0] // 2 if image.ndim == 3 else slice(None)
@@ -43,7 +49,7 @@ Start from `templates/script.md`. It has: **Date implemented**, **Implementation
 1. Write the script.
 2. Run it: `pixi run Run <stem>`.
 3. If it fails or writes nothing, set Outputs to `_Not run: <error>_`, then fix the script or report the failure. Don't invent results.
-4. Fill in Outputs **from that run**: embed every PNG it saved (`![result](<stem>_outputs/result.png)`) and paste its stdout **exactly** in a fenced block.
+4. Fill in Outputs **from that run**: embed every PNG it saved (`![result](<stem>_outputs/result.png)`) and paste its stdout **exactly** in a fenced block. That copies the provenance block, and the `WARNING: results from uncommitted code` line if there is one. A provenance mismatch (exit 1) counts as a failure (step 3).
 5. Fill in the date, Implementation and Algorithms.
 
 **When the script changes:** re-run it, replace the Outputs with the new run's results, and add a dated Changelog line saying what changed.
