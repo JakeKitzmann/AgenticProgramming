@@ -38,6 +38,7 @@ Claude starts the skill on its own for image work, or you can invoke it directly
   - `pixi run Build` builds the project's filters into that ITK, so Python calls `itk.MyFilter`.
 - **Python:** minimal `.py` scripts (one figure plus printed values), each with a `.md` whose outputs come from a real run. No notebooks.
 - **Nothing unspecified:** every domain term (connectivity, branch point, labels…) has a written definition (D-id), and every filter parameter, defaults included, is in a register (P-id) with its units, basis and justification, decided by you. Code cites the IDs.
+- **Tests first, against ground truth:** the design's Test plan gives every requirement a test (V-id) whose expected value comes from an analytic phantom (`tests/phantoms.py`: sphere, capsule, Y, torus…) or an independent reference, never from the code, with a justified tolerance. Tests are written and run red before any algorithm code; the hook enforces this. A changed tolerance reopens the design.
 - **Diagrams:** Mermaid only. Each composite filter's diagram lives in the design and its module README, and the project's `ARCHITECTURE.md` is updated in the same change as any pipeline change.
 - **Environment:** Pixi for every dependency. `pixi run Freeze` writes `requirements.txt`, and `pixi run Doctor` checks the ITK pin, the import path and the requirements.
 

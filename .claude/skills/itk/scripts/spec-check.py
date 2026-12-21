@@ -166,12 +166,58 @@ def check_design(rep, spec_dir, r_ids, d_ids, root):
                 rep.err(path, ln, "register-literature", f"{pid} gives no page/section for its citation")
         if not DECIDED.match(decided):
             rep.err(path, ln, "register-decided", f"{pid} 'decided by' is '{decided}'")
+    check_plan(rep, path, text, r_ids, d_ids, keys)
     tr_body, _ = L.section(text, "Traceability")
     traced = L.expand_r_ids(tr_body)
     for rid in sorted(r_ids - traced, key=_rkey):
         rep.err(path, 0, "traceability", f"{rid} has no row in the Traceability table")
     common(rep, spec_dir, "design", path, text)
     return p_ids
+
+
+TOL_BASES = {"analytic-bound", "convergence-study", "literature", "user-decision"}
+
+
+def check_plan(rep, path, text, r_ids, d_ids, keys):
+    body, _ = L.section(text, "Test plan")
+    if not body:
+        rep.err(path, 0, "plan", "no '## Test plan' section (reference/testing.md)")
+        return
+    seen, covered = set(), set()
+    for ln, cells in L.plan_rows(text):
+        vid = cells[0]
+        if len(cells) != 7:
+            rep.err(path, ln, "plan-row", f"{vid} has {len(cells)} columns, expected 7")
+            continue
+        if vid in seen:
+            rep.err(path, ln, "plan-dup", f"{vid} is used twice")
+        seen.add(vid)
+        _, covers, inp, expected, tol, basis, just = cells
+        for name, cell in (("covers", covers), ("input", inp), ("expected", expected), ("tolerance", tol), ("justification", just)):
+            if not cell or PLACEHOLDER.match(cell):
+                rep.err(path, ln, "plan-empty", f"{vid} {name} is empty or a placeholder")
+        if not re.match(r"(analytic|reference):", expected):
+            rep.err(path, ln, "plan-expected", f"{vid} Expected must start with 'analytic:' or 'reference:' (independent ground truth)")
+        if tol != "exact" and not re.search(r"\d", tol):
+            rep.err(path, ln, "plan-tolerance", f"{vid} tolerance must be 'exact' or a number with units")
+        b = basis.strip("`")
+        if b not in TOL_BASES:
+            rep.err(path, ln, "plan-basis", f"{vid} tolerance basis '{basis}' is not one of {sorted(TOL_BASES)}")
+        if b == "literature":
+            cited = set(re.findall(r"\[([^\]\s]+)\]", just))
+            if not cited or cited - keys or not LOCATOR.search(just):
+                rep.err(path, ln, "plan-literature", f"{vid} literature basis needs a references.bib [key] and a page/section")
+        rs = L.expand_r_ids(covers)
+        ds = {f"D{n}" for n in L.D_ID.findall(covers)}
+        for x in sorted(rs - r_ids, key=_rkey):
+            rep.err(path, ln, "plan-covers", f"{vid} covers {x}, which does not exist")
+        for x in sorted(ds - d_ids):
+            rep.err(path, ln, "plan-covers", f"{vid} covers {x}, which is not in Definitions")
+        if not rs:
+            rep.err(path, ln, "plan-covers", f"{vid} covers no requirement ID")
+        covered |= rs
+    for rid in sorted(r_ids - covered, key=_rkey):
+        rep.err(path, 0, "plan-coverage", f"{rid} has no V-id in the Test plan")
 
 
 def _rkey(r):
@@ -231,7 +277,8 @@ def _call_exempt(call: ast.Call) -> bool:
 
 
 def check_python(rep, root, used):
-    files = [(f, False) for f in sorted(root.glob("scripts/*.py"))] + [(f, True) for f in sorted(root.glob("tests/**/*.py"))]
+    # tests/phantoms.py is the skill's ground-truth helper: its constants are phantom geometry, not pipeline parameters.
+    files = [(f, False) for f in sorted(root.glob("scripts/*.py"))] + [(f, True) for f in sorted(root.glob("tests/**/*.py")) if f.name != "phantoms.py"]
     for f, is_test in files:
         src = L.read(f)
         try:
@@ -243,7 +290,7 @@ def check_python(rep, root, used):
         for ln, c in comments.items():
             for pid in re.findall(r"\b(P\d+)\b", c):
                 used.setdefault(pid, (f, ln))
-        marker = re.compile(r"#.*\b(P\d+|display" + (r"|R\d+\.\d+" if is_test else "") + r")\b")
+        marker = re.compile(r"#.*\b(P\d+|display" + (r"|V\d+|R\d+\.\d+" if is_test else "") + r")\b")
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or _call_exempt(node):
                 continue
@@ -258,34 +305,40 @@ def check_python(rep, root, used):
                     rep.err(f, target.lineno, "p-id-py", f"{what} without a # P<n> or # display comment")
 
 
-def check_tests(rep, root, r_ids, have_code):
-    cited_any = set()
-    for f in sorted(root.glob("tests/**/*.py")):
-        src = L.read(f)
-        lines = src.splitlines()
-        try:
-            tree = ast.parse(src)
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-                lo = max(0, node.lineno - 3)
-                seg = "\n".join(lines[lo:node.end_lineno or node.lineno])
-                ids = L.expand_r_ids(seg)
-                if not ids:
-                    rep.err(f, node.lineno, "test-r-id", f"{node.name} cites no requirement ID")
-                for rid in sorted(ids - r_ids, key=_rkey):
-                    rep.err(f, node.lineno, "test-r-id", f"{node.name} cites {rid}, which does not exist")
-                cited_any |= ids
+def check_tests(rep, root, r_ids, have_code, plan):
+    """plan: {V-id: set(R-ids)} from the design's Test plan, or {} when there is none (legacy R-id mode)."""
+    cited_r, cited_v = set(), set()
+    for f, ln, name, seg in L.test_functions(root):
+        rs = L.expand_r_ids(seg)
+        vs = {f"V{n}" for n in L.V_ID.findall(seg)}
+        if plan:
+            if not vs:
+                rep.err(f, ln, "test-v-id", f"{name} cites no V-id from the Test plan")
+            for v in sorted(vs - set(plan), key=lambda x: int(x[1:])):
+                rep.err(f, ln, "test-v-id", f"{name} cites {v}, which is not in the Test plan")
+            for v in vs & set(plan):
+                cited_r |= plan[v]
+        else:
+            if not rs:
+                rep.err(f, ln, "test-r-id", f"{name} cites no requirement ID")
+            cited_r |= rs
+        for rid in sorted(rs - r_ids, key=_rkey):
+            rep.err(f, ln, "test-r-id", f"{name} cites {rid}, which does not exist")
+        cited_v |= vs
     for f in sorted(root.glob("modules/*/test/*.cxx")):
-        ids = L.expand_r_ids(L.read(f))
-        if not ids:
-            rep.err(f, 1, "test-r-id", "C++ test file cites no requirement ID")
+        text = L.read(f)
+        ids = L.expand_r_ids(text)
+        vs = {f"V{n}" for n in L.V_ID.findall(text)}
+        if not ids and not (vs & set(plan)):
+            rep.err(f, 1, "test-r-id", "C++ test file cites no V-id or requirement ID")
         for rid in sorted(ids - r_ids, key=_rkey):
             rep.err(f, 1, "test-r-id", f"cites {rid}, which does not exist")
-        cited_any |= ids
+        cited_r |= ids | {r for v in vs & set(plan) for r in plan[v]}
+        cited_v |= vs
     if have_code:
-        for rid in sorted(r_ids - cited_any, key=_rkey):
+        for v in sorted(set(plan) - cited_v, key=lambda x: int(x[1:])):
+            rep.err(None, 0, "v-unimplemented", f"{v} has no test implementing it")
+        for rid in sorted(r_ids - cited_r, key=_rkey):
             rep.warn(None, 0, "untested", f"{rid} has no test citing it")
 
 
@@ -305,7 +358,8 @@ def run(slug: str, root: Path, phase: "str | None" = None) -> Report:
             used = {}
             check_cxx(rep, root, used)
             check_python(rep, root, used)
-            check_tests(rep, root, r_ids, have_code)
+            plan = {c[0]: L.expand_r_ids(c[1]) for _, c in L.plan_rows(design_text) if len(c) == 7}
+            check_tests(rep, root, r_ids, have_code, plan)
             for pid in sorted(set(used) - p_ids, key=lambda x: int(x[1:])):
                 f, n = used[pid]
                 rep.err(f, n, "p-id-unknown", f"{pid} is cited in code but not in the register")

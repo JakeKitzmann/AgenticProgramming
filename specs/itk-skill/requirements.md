@@ -213,6 +213,44 @@ As a researcher, I want approval to be an action only I can take, tied to the ex
   - The guarantee is **detectability**, not impossibility.
 - **R13.8** The approval tooling and hook SHALL have automated tests (approve → valid; edit → stale; chain invalidation; each hook rule blocks and allows correctly) that run with `python3 -m unittest`.
 
+### Story 14 — Test-first verification against ground truth (issue #10)
+As a researcher, I want the tests, including their expected answers and tolerances, designed and approved by me before any algorithm code exists, and checked against ground truth that the algorithm can't influence, so that a passing test means the code is right, not that the test was fitted to the code.
+
+- **R14.1** WHEN writing `design.md` THE SYSTEM SHALL include a **Test plan** table with columns ID (`V1`, `V2`, …; V for verification — not T, which collides with T1/T2-weighted MRI and with task IDs), Covers (R-ids and D-ids), Input, Expected, Tolerance and Tolerance justification. Each tolerance states its units.
+- **R14.2** THE SYSTEM SHALL cover every requirement ID with at least one V-id, and every V-id SHALL cite only existing R-ids and D-ids.
+- **R14.3** THE SYSTEM SHALL derive expected values independently of the code under test:
+  - from **analytic phantoms**, built from closed-form shapes evaluated on the image's physical grid, never produced by the filters being tested, with the expected value computed in closed form
+  - or from a stated independent reference (annotations, a published value)
+  - The Expected column says which.
+- **R14.4** THE SYSTEM SHALL provide a phantom helper (`templates/tests/phantoms.py`, NumPy plus `itk` for image I/O only), placed by `init-project.sh`, and a catalogue in `reference/testing.md`:
+  - sphere, capsule/cylinder segment, Y-bifurcation, torus, box, and empty/all-foreground edge cases
+  - each with its analytic properties: volume, centreline length, number of endpoints and branch points, number of cycles
+- **R14.5** WHEN a requirement involves physical measurements or geometry THE SYSTEM SHALL plan **invariance tests**: the same phantom under anisotropic spacing, a non-identity direction and a translated origin must give the same physical answer within tolerance.
+- **R14.6** THE SYSTEM SHALL justify every tolerance with exactly one of:
+  - `analytic-bound`: a stated discretisation bound
+  - `convergence-study`: the result at two or more resolutions, approaching the analytic value
+  - `literature`: a `[bibkey]` plus locator
+  - `user-decision`: the user's reason
+
+  A tolerance SHALL NOT be chosen or loosened to make a failing test pass. A failing test is reported as a failure.
+- **R14.7** WHEN the data contract names reference data (annotations, reference segmentations) THE SYSTEM SHALL add real-data rows to the plan: dataset, agreement metric (with units), threshold and its justification, as a second layer after the phantoms.
+- **R14.8** THE SYSTEM SHALL order implementation tasks as:
+  1. phantoms
+  2. tests written from the plan, and **run red** (the failing output recorded in `tasks.md`)
+  3. implementation
+  4. tests green
+- **R14.9** WHILE any V-id of the spec in implementation isn't cited by a pytest function under `tests/`, the gate guard SHALL block writes to `modules/` (except `modules/*/test/`) and `new-module.sh`. **Tests exist before algorithm code.**
+- **R14.10** spec-check SHALL additionally report as ERROR:
+  - a malformed Test plan row, or a missing or placeholder tolerance or justification
+  - an R-id with no V-id
+  - a V-id citing an unknown R-id or D-id
+  - a test function that cites no existing V-id (V-ids replace direct R-id citation once a plan exists)
+  - once code exists, a V-id that no test implements
+
+  In `tests/`, `# V<n>` is a valid marker for numeric literals and keyword arguments (tolerances).
+- **R14.11** Changing a tolerance or an expected value after design approval is a design change. The approval hash makes the design STALE, which closes the gate guard until it's re-approved. The docs SHALL say so.
+- **R14.12** The new spec-check and gate-guard rules SHALL have unit tests, and the phantom helper SHALL have tests that check its analytic properties (for example, voxelised sphere volume converges to 4/3·π·r³ as spacing decreases).
+
 ## Non-functional requirements
 - **NFR1** The skill is a single skill in this repo's `.claude/skills/itk/` (it absorbs the former `/spec` skill), symlinked into `~/.claude/skills/` so it applies in any repo. `zen-agentic-engineer-config` holds terminal configuration only.
 - **NFR2** The workflow runs on macOS (Apple Silicon, the user's machine) and Linux.
@@ -230,6 +268,10 @@ As a researcher, I want approval to be an action only I can take, tied to the ex
 - Visualization tooling beyond basic use of ITK or matplotlib.
 
 ## Open questions
+**Story 14 (2026-12-21):**
+1. **Phantoms use NumPy over physical coordinates** (closed-form indicator functions), not ITK filters. This is the one sanctioned use of array code. It builds *ground truth for tests*, it's never an image algorithm, and its independence from the ITK code under test is the point.
+2. **The test-first hook (R14.9)** needs only pytest tests to cite every V-id; C++ tests can follow the module scaffold.
+
 **Stories 12–13 (2026-12-21):**
 1. **`approvals.json`, not `.yml`** (the issue said yml): JSON is parseable with the standard library, so the hook needs no dependencies.
 2. **Do `!` commands go through hooks?** If Claude Code runs the user's `!` commands through PreToolUse hooks, rule (e) would block the user's own Approve. The design must verify this. Fallback: run Approve in a terminal pane.
@@ -271,3 +313,6 @@ Resolved at approval (2026-12-21, defaults accepted):
 - 2026-12-21 Stories 10–11 approved.
 - 2026-12-21 Reopened for issues #13 and #11: added Story 12 (spec-check lint + traceability, R12.1–R12.8) and Story 13 (user-run hashed approvals, PreToolUse gate guard, R13.1–R13.8).
 - 2026-12-21 Stories 12–13 approved.
+- 2026-12-21 Reopened for issue #10: added Story 14 (test plan with T-ids, analytic phantoms, invariance tests, justified tolerances, red-first ordering enforced by the gate guard, spec-check rules), R14.1–R14.12.
+- 2026-12-21 Story 14 approved at the gate, then renamed test-plan IDs from T-ids to V-ids at the user's choice (T collides with T1/T2-weighted MRI and with task IDs) before freezing.
+- 2026-12-21 Story 14 (V-ids) approved.

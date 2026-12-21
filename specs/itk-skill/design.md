@@ -490,6 +490,106 @@ On **Approve**, Claude doesn't edit the status. It asks the user to run `pixi ru
 
   The promise is **detectability**, not impossibility.
 
+## Test-first verification (Story 14, issue #10)
+
+### Test plan format (R14.1, R14.2, R14.6) — `templates/spec/design.md`
+The Testing strategy section becomes:
+```markdown
+## Test plan
+| ID | Covers | Input | Expected | Tolerance | Tolerance basis | Justification |
+|---|---|---|---|---|---|---|
+| V1 | R1.1, D4 | Y phantom, 0.5 mm iso | analytic: 1 branch point, 3 endpoints | exact | analytic-bound | counts are integers; the topology is exact by construction |
+| V2 | R1.2, D7 | capsule L=20 mm r=2 mm; spacings 0.25/0.5/1 mm | analytic: centreline length 20 mm | ±1 voxel diagonal (mm) | convergence-study | error shrinks with spacing: V2 records all three |
+| V3 | R1.2 | V2 phantom × {anisotropic, rotated, translated} | analytic: same as V2 | ±1 voxel diagonal (mm) | analytic-bound | invariance (R14.5) |
+| V4 | R1.3 | `ref_masks` (data contract) | reference: Dice vs. annotation | ≥ 0.85 | literature | [key] §x inter-rater Dice |
+```
+- **Fixed 7 columns.**
+- **Expected** must start with `analytic:` or `reference:` (R14.3).
+- **Tolerance** is `exact` or contains a number, with units.
+- **Tolerance basis** is one of `analytic-bound`, `convergence-study`, `literature`, `user-decision`. `literature` follows the same bib/locator rule as the register.
+
+### Phantoms (R14.3–R14.5) — `templates/tests/phantoms.py`, placed at `tests/phantoms.py`
+Pure NumPy over **physical** coordinates; `itk` is used only to wrap the result as an image.
+```python
+g = grid(size=(64, 64, 64), spacing=(0.5, 0.5, 0.5), origin=(0, 0, 0), direction=None)
+mask, truth = sphere(g, center=(16, 16, 16), radius=8)       # truth: volume_mm3, endpoints, branch_points, cycles
+mask, truth = capsule(g, a=(6, 16, 16), b=(26, 16, 16), radius=2)   # centreline_mm = |b - a|
+mask, truth = y_bifurcation(g, junction=…, ends=[…, …, …], radius=…) # branch_points = 1, endpoints = 3
+mask, truth = torus(g, center=…, major=…, minor=…)            # cycles = 1, volume = 2π²Rr²
+mask, truth = box(g, lo=…, hi=…); empty(g); full(g)
+for name, gv in variants(g):    # isotropic, anisotropic (×(1, 1, 3)), rotated 30° about z, translated origin
+    ...
+image = to_image(mask, g)       # itk image with spacing/origin/direction set
+```
+- Physical point of index `i`: `origin + D · (spacing ⊙ i)`. Arrays are in z,y,x order, matching `itk.array_view_from_image`.
+- **`truth`** is a dict of closed-form values. `volume_mm3` is the continuous volume. The voxelised volume converges to it, and that's what the convergence tolerance covers.
+- The skeleton-related truths (endpoints, branch points, cycles, centreline length) describe the **continuous** shape, as definitions D-x would. Whether a thinning result matches them is exactly what the test checks.
+- `to_image` uses `itk.image_view_from_array` and sets spacing, origin and direction. The `itk.matrix_from_array` call is verified on first real use (#16), since ITK isn't installed here.
+
+`reference/testing.md` (new) covers:
+- the catalogue with formulas
+- independence: never build a phantom with a filter under test
+- the invariance recipe
+- the four tolerance bases, with worked examples
+- "never loosen a tolerance to pass"
+- the red-first procedure
+- the real-data layer
+
+### Ordering and the hook (R14.8, R14.9)
+- **Tasks template order:**
+  - S1 project
+  - S2 phantoms
+  - S3 pytest tests from the plan, run them, paste the **red** output into `tasks.md`
+  - S4 module scaffold + filter
+  - S5 build, then the tests turn green
+  - S6 scripts
+  - S7 diagrams
+  - S8 freeze/doctor
+
+  Tasks are renamed `S<n>` (steps) so they can't be confused with V-ids or with MRI T1/T2.
+- **`gate-guard.py` rule (g):** when a spec is in implementation and `speclib.unimplemented_v_ids(root, slug)` is non-empty, block:
+  - Write/Edit under `modules/` except `modules/*/test/`
+  - Bash `new-module.sh` / `cookiecutter`
+  - Bash writes into `modules/`
+
+  The message lists the missing V-ids.
+- **`speclib.py` gains:**
+  - `plan_v_ids(design_text)`: V-ids from the Test plan table
+  - `tests_v_ids(root)`: V-ids cited by pytest `test_*` functions (body + the 2 lines above), found with `ast`
+  - `unimplemented_v_ids(root, slug)`
+
+### spec-check additions (R14.10)
+- **Design:**
+  - malformed plan row (≠ 7 columns, duplicate ID)
+  - placeholder or empty cell
+  - `Expected` without `analytic:`/`reference:`
+  - tolerance not `exact` and without a number
+  - basis outside the vocabulary
+  - `literature` without a bib key + locator
+  - Covers citing an unknown R-id or D-id
+  - an R-id with no V-id
+  - a missing `## Test plan` section
+- **Tests, when a plan exists:**
+  - each `test_*` must cite an existing V-id; R-id citation alone no longer counts
+  - once code exists, every V-id needs a test
+  - "untested R-id" is computed through the plan
+- **Markers:** in `tests/`, `# V<n>` is accepted for literals and kwargs; `# R<n.m>` stays accepted for specs without a plan.
+
+### Stale-on-change (R14.11)
+No new code. The plan lives in `design.md`, so editing a tolerance changes its hash. The design becomes STALE, `implementation_open` goes false, and the hook closes code writes until the user re-approves. `testing.md` and `approvals.md` say so.
+
+### Files
+| File | Change |
+|---|---|
+| `templates/spec/design.md` | Testing strategy → Test plan table |
+| `templates/spec/tasks.md` | `S<n>` steps in red-first order, red-output slot |
+| `templates/tests/phantoms.py` | new |
+| `scripts/init-project.sh` | places `tests/phantoms.py` |
+| `scripts/speclib.py`, `spec-check.py`, `gate-guard.py` | V-id parsing; plan checks; rule (g) |
+| `scripts/tests/` | fixture gets a plan; new tests for plan rules and rule (g); `test_phantoms.py` (skipped without NumPy; itk part skipped without itk) |
+| `reference/testing.md` | new |
+| `reference/sdd.md`, `approvals.md`, `SKILL.md`, `composite-filter.md`, `python-scripts.md` | test-first rule; pointers |
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -541,6 +641,7 @@ On **Approve**, Claude doesn't edit the status. It asks the user to run `pixi ru
    - (c) A request that would need MONAI produces the separate R1.4 approval question.
 
 ## Alternatives considered
+- **Phantoms built with ITK spatial objects** (`SpatialObjectToImageFilter`). Rejected as the default: it uses ITK to make the ground truth for ITK code, and it has no torus primitive. Closed-form NumPy indicators are simpler and independent. The ITK route stays available, documented as an alternative.
 - **Gate guard as a global hook in `~/.claude/settings.json`.** Rejected: a per-project `.claude/settings.json` is versioned with the project, visible to the researcher, and only active where it applies.
 - **Frontmatter `status` as the approval record** (the previous design). Rejected: Claude can write it, and it doesn't bind to content.
 - **Register in a separate `parameters.yaml`** (machine-readable). Rejected: it splits the design across two files, and the user reviews Markdown. The fixed-column table is just as parseable for #12/#13.
@@ -632,6 +733,13 @@ On **Approve**, Claude doesn't edit the status. It asks the user to run `pixi ru
 | R13.6 | Doctor check 8 | `bash -n` |
 | R13.7 | `reference/approvals.md` | Static review |
 | R13.8 | `scripts/tests/` | `python3 -m unittest` |
+| R14.1, R14.2, R14.6, R14.10 | Test plan template; spec-check plan rules | `test_spec_check.py` new cases |
+| R14.3–R14.5 | `phantoms.py`, `testing.md` | `test_phantoms.py` (volumes, counts, invariance, convergence) |
+| R14.7 | Test plan `reference:` rows; `testing.md` | Static review |
+| R14.8 | tasks template S1–S8 | Static review |
+| R14.9 | `gate-guard.py` rule (g), `speclib.unimplemented_v_ids` | `test_gate_guard.py` new cases |
+| R14.11 | hash chain (existing); docs | `test_gate_guard.py`: editing the plan closes the gate |
+| R14.12 | `scripts/tests/` | `python3 -m unittest` |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -652,3 +760,5 @@ On **Approve**, Claude doesn't edit the status. It asks the user to run `pixi ru
 - 2026-12-21 Stories 10–11 design approved.
 - 2026-12-21 Added the spec-check and mechanical approvals design (Stories 12–13); verified hook semantics against the Claude Code hooks docs.
 - 2026-12-21 Stories 12–13 design approved.
+- 2026-12-21 Added the test-first verification design (Story 14); tasks become S-steps.
+- 2026-12-21 Story 14 design approved.

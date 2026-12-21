@@ -50,6 +50,7 @@ Full procedure: `reference/sdd.md`.
 10. **Diagrams stay current.** Every composite filter has a Mermaid diagram of how it works: in the design (the source) and copied into `modules/<Module>/README.md`. The project's `ARCHITECTURE.md` diagram is updated in the same change as any pipeline change. See `reference/diagrams.md`.
 11. **Nothing unspecified.** Every domain term has a D-id (requirements). Every parameter of every filter, **defaults included**, has a P-id in the design's register, with units, a basis and a justification, and the user decided it. Claude proposes and marks it `(proposed)`; unknowns are `TBD-USER` and get asked, never assumed. Code cites the P-id at each use. A new number is a design change. Never invent a citation. See `reference/definitions.md` and `reference/parameters.md`.
 12. **Approval is the researcher's, and it's mechanical.** Run spec-check before every gate and paste the report unedited; with any ERROR, no Approve. On Approve, ask the user to run `pixi run Approve <slug> <phase>` in their terminal. Never approve, write `status: approved` or touch `approvals.json` yourself. Proceed only when `spec-status.sh` shows `approved`. An edit to an approved document makes it STALE. The gate-guard hook blocks code before an approved design; if it blocks you, go to the gate, never around it. See `reference/approvals.md`.
+13. **Tests first, against ground truth.** The design's Test plan gives every requirement a V-id, with an expected value from an analytic phantom (`tests/phantoms.py`) or an independent reference, never from the code, and a justified tolerance. Write the pytest tests first and run them red; the gate guard blocks module code until every V-id has a test. Never loosen a tolerance to pass: report the failure. See `reference/testing.md`.
 
 ## What each phase must contain
 
@@ -61,16 +62,16 @@ Full procedure: `reference/sdd.md`.
   - The change to the project's `ARCHITECTURE.md` diagram.
   - Scripts and their figures; environment changes.
   - Guide citations, checked against `guide/itk_6_migration_guide.md`.
-  - Error handling, tests, alternatives, and traceability for every requirement.
+  - **Test plan** (V-ids, ground truth, justified tolerances); error handling, alternatives, and traceability for every requirement.
 - **Before every requirements or design gate:** ask all `TBD-USER` items, then list every proposed item verbatim (`reference/sdd.md`).
 - **Implementation** (`tasks.md`), in this order:
-  1. `init-project.sh` → `pixi install` → `pixi run SuperBuild` (warn first; background).
-  2. `pixi run bash $ITK_SKILL_DIR/scripts/new-module.sh <Module> <Filter>`, then fill in the filter, `.wrap` and tests. Every parameter use cites its P-id.
-  3. `pixi run Build` (zero wrapping warnings) → `pixi run Test` → `pixi run TestPython`.
-  4. Write each script → `pixi run Run <stem>` → write its `.md` from that run.
-  5. Diagrams: filter diagram → module README; update `ARCHITECTURE.md`.
-  6. `pixi run Freeze` → `pixi run Doctor`.
-  7. End with a verification report: each requirement, how it was verified, pass/fail, reported honestly. Suggest running `/smell`.
+  1. **S1** `init-project.sh` → `pixi install` → `pixi run SuperBuild` (warn first; background).
+  2. **S2–S3** Phantoms for every V-id, then pytest tests citing them → `pixi run TestPython` **red**, with the output pasted in `tasks.md`.
+  3. **S4** `pixi run bash $ITK_SKILL_DIR/scripts/new-module.sh <Module> <Filter>`, then the filter, `.wrap` and C++ test. Every parameter use cites its P-id.
+  4. **S5** `pixi run Build` (zero wrapping warnings) → `pixi run Test` → `pixi run TestPython` **green**, with no tolerance changed.
+  5. **S6** Write each script → `pixi run Run <stem>` → write its `.md` from that run.
+  6. **S7–S8** Diagrams (filter diagram → module README; `ARCHITECTURE.md`), then `pixi run Freeze` → `pixi run SpecCheck <slug>` → `pixi run Doctor`.
+  7. End with a verification report: each V-id and requirement, how it was verified, pass/fail, reported honestly. Suggest running `/smell`.
 
 ## Reference (read only what the task needs)
 
@@ -83,6 +84,7 @@ Full procedure: `reference/sdd.md`.
 | `reference/pixi-project.md` | Project layout, tasks, dependency rules, `requirements.txt` |
 | `reference/definitions.md` | D-ids, topology checklist, data contract |
 | `reference/parameters.md` | Parameter register: bases, units, enumeration from source, P-ids in code, changes |
+| `reference/testing.md` | Test plan, phantoms, invariance, tolerance bases, red-first order |
 | `reference/approvals.md` | spec-check at gates, `pixi run Approve`, hash states, the gate-guard hook and its limits |
 | `reference/diagrams.md` | ARCHITECTURE.md and per-filter Mermaid diagrams: conventions and when to update |
 | `reference/python-scripts.md` | Script rules, skeleton, `.md` procedure, NumPy/tier-2 conversions |
@@ -98,4 +100,4 @@ Full procedure: `reference/sdd.md`.
 
 **Templates** (`$SKILL/templates/`):
 - `spec/` (the three phase documents)
-- `pixi.toml`, `ARCHITECTURE.md`, `references.bib`, `claude-settings.json` (hook), `SuperBuild/`, `module/` (incl. `README.md`), `script.md`, `gitignore`
+- `pixi.toml`, `ARCHITECTURE.md`, `references.bib`, `claude-settings.json` (hook), `tests/phantoms.py`, `SuperBuild/`, `module/` (incl. `README.md`), `script.md`, `gitignore`

@@ -30,6 +30,7 @@ Skill root: `.claude/skills/itk/` (below, `itk/`).
 - [x] **T17** Parameter register (Story 11, #7): design template register + enumeration line, `reference/parameters.md`, `templates/references.bib` + `init-project.sh`, P-id convention in `composite-filter.md`, `python-scripts.md`, `itkFilter.h/.hxx`, `sdd.md` Phase 2/3 + gate rules, `SKILL.md` rule 11, README. Covers R11.1–R11.9. Verified: `bash -n`; scratch `init-project.sh` places `references.bib`; review.
 - [x] **T18** spec-check (Story 12, #13): `scripts/speclib.py`, `scripts/spec-check.py` (requirements, register, traceability, P-ids in C++/Python, test R-ids, proposed-after-approval, phase scoping); Pixi `SpecCheck`; Doctor check 7; `sdd.md` gate step. Covers R12.1–R12.8. Verified: `test_spec_check.py` 32 tests (a seeded defect per rule + a clean fixture) pass on Python 3.13 and macOS system 3.9; unfilled template correctly fails.
 - [x] **T19** Mechanical approvals (Story 13, #11): `scripts/approve.py`, hash chain in `speclib.py`, `spec-status.sh` → hash states, `scripts/gate-guard.py` rules a–f + passthrough + fail-open, `templates/claude-settings.json` placed by `init-project.sh`, Pixi `Approve`, Doctor check 8, `reference/approvals.md` (incl. limits), `sdd.md`/`SKILL.md` rule 12, README. Covers R13.1–R13.8. Verified: `test_approvals.py` 8 + `test_gate_guard.py` 13 tests pass; scratch `init-project.sh` → installed hook command blocks a premature `scripts/` write (exit 2). NOT verified: whether `!` commands pass through hooks (verify on first use, #16).
+- [x] **T20** Test-first verification (Story 14, #10): Test plan (V-ids) in the design template; `templates/tests/phantoms.py` (sphere, capsule, Y, torus, box, empty, full; physical grids; `variants`; `to_image`), placed by `init-project.sh`; tasks template → S1–S8 red-first with a red-run slot; spec-check plan rules + V-id test citation (legacy R-id mode kept) + `# V<n>` marker + phantom-helper exemption; gate-guard rule (g) tests-first; `reference/testing.md`; `sdd.md`, `approvals.md`, `composite-filter.md`, `SKILL.md` rule 13, README. Covers R14.1–R14.12. Verified: 80 unit tests pass (Python 3.13; 3.9 with the 9 phantom tests skipped, no NumPy); `to_image` geometry round-trip checked against **ITK 5.4.5** (PyPI, not the 6.0 SuperBuild); mutation check: disabling rule (g) or plan coverage fails its test; scratch init places `tests/phantoms.py`.
 - [ ] **T13** DEFERRED to the first real use: SuperBuild, end-to-end example project, running the scripts, behavioral checks in a fresh session.
 
 ## Verification report
@@ -56,9 +57,10 @@ Static verification only (user instruction). **Ran** = executed here; **Static**
 | R11.1–R11.9 | Design template register, `parameters.md`, skeletons, `references.bib` | Static ✔ · scratch init ✔ · P-id check in #13 |
 | R12.1–R12.8 | `spec-check.py`, `speclib.py`, Doctor 7, `sdd.md` | 32 unit tests ✔ |
 | R13.1–R13.8 | `approve.py`, `gate-guard.py`, settings template, Doctor 8, `approvals.md` | 21 unit tests ✔ · installed-hook smoke ✔ · `!` behaviour UNVERIFIED |
+| R14.1–R14.12 | Test plan template, `phantoms.py`, spec-check plan rules, gate-guard (g), `testing.md` | 80 unit tests ✔ · phantom geometry vs closed form ✔ · `to_image` on ITK 5.4.5 ✔ (6.0 DEFERRED) |
 | NFR1 | `~/.claude/skills/itk` → `<repo>/.claude/skills/itk` | Ran ✔ |
 | NFR2 | `osx-arm64` + `linux-64`; scripts avoid bash-4 features | Static ✔ · Linux untested |
-| NFR3 | `SKILL.md` 101 lines; detail in `reference/` | Ran ✔ |
+| NFR3 | `SKILL.md` 103 lines; detail in `reference/` | Ran ✔ |
 | NFR4, NFR5 | Pixi-only tools (incl. `git`); `SKILL.md` rule 10 + `superbuild.md`; `Build` never triggers `SuperBuild` | Static ✔ |
 
 **Known gaps:** nothing here has been exercised against a real ITK build. The first real use should run, in order: `init-project.sh`, `pixi run SuperBuild`, `new-module.sh`, `Build`/`Test`/`TestPython`, a script plus its `.md`, `Freeze`, `Doctor`. That run will confirm the design's open risks: `Module_ITKTestKernel` with `BUILD_TESTING=OFF`, external-module wrapping registering in `itk.Configuration`, and ccache hit rates.
@@ -77,3 +79,5 @@ Static verification only (user instruction). **Ran** = executed here; **Static**
 - 2026-12-21 T16–T17 accepted.
 - 2026-12-21 T18–T19 (issues #13, #11) done; reopened for implementation acceptance.
 - 2026-12-21 T18–T19 accepted.
+- 2026-12-21 T20 (issue #10) done; reopened for implementation acceptance.
+- 2026-12-21 T20 accepted.

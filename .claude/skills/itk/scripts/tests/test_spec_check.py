@@ -138,20 +138,82 @@ class SpecCheckTests(unittest.TestCase):
         self.assertRule("p-id-unused", "WARN")
 
     # --- tests (R12.5) ---
-    def test_pytest_without_r_id(self):
-        self.p.replace("tests/test_demo.py", '"""R1.2"""', '"""empty mask"""')
-        self.assertRule("test-r-id")
+    def test_pytest_without_v_id(self):
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""empty mask"""')
+        self.assertRule("test-v-id")
+
+    def test_pytest_cites_unknown_v_id(self):
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""V9"""')
+        self.assertRule("test-v-id")
 
     def test_pytest_cites_unknown_r_id(self):
-        self.p.replace("tests/test_demo.py", '"""R1.2"""', '"""R4.4"""')
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""V2 R4.4"""')
         self.assertRule("test-r-id")
+
+    def test_v_id_without_test(self):
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""V1 again"""')
+        self.assertRule("v-unimplemented")
+
+    def test_legacy_r_id_mode_without_plan(self):
+        import re
+        d = self.p.path("specs/demo/design.md")
+        d.write_text(re.sub(r"\| V\d+ \|.*\n", "", d.read_text()))
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""empty mask"""')
+        self.assertRule("test-r-id")
+
+    # --- test plan (R14.10) ---
+    def test_plan_missing_section(self):
+        self.p.replace("specs/demo/design.md", "## Test plan", "## Testing notes")
+        self.assertRule("plan")
+
+    def test_plan_wrong_columns(self):
+        self.p.replace("specs/demo/design.md", "| V2 | R1.2 | empty phantom |", "| V2 | R1.2 |")
+        self.assertRule("plan-row")
+
+    def test_plan_duplicate(self):
+        self.p.replace("specs/demo/design.md", "| V2 | R1.2 |", "| V1 | R1.2 |")
+        self.assertRule("plan-dup")
+
+    def test_plan_expected_not_independent(self):
+        self.p.replace("specs/demo/design.md", "analytic: 0", "whatever the filter outputs")
+        self.assertRule("plan-expected")
+
+    def test_plan_tolerance_without_number(self):
+        self.p.replace("specs/demo/design.md", "| analytic: 0 | exact |", "| analytic: 0 | small |")
+        self.assertRule("plan-tolerance")
+
+    def test_plan_bad_basis(self):
+        self.p.replace("specs/demo/design.md", "| exact | analytic-bound | empty by", "| exact | it-passed | empty by")
+        self.assertRule("plan-basis")
+
+    def test_plan_placeholder(self):
+        self.p.replace("specs/demo/design.md", "| empty by construction |", "| <why> |")
+        self.assertRule("plan-empty")
+
+    def test_plan_unknown_covers(self):
+        self.p.replace("specs/demo/design.md", "| V2 | R1.2 |", "| V2 | R1.2, R7.7, D9 |")
+        self.assertRule("plan-covers")
+
+    def test_plan_requirement_uncovered(self):
+        self.p.replace("specs/demo/design.md", "| V2 | R1.2 |", "| V2 | R1.1 |")
+        self.assertRule("plan-coverage")
+
+    def test_shipped_phantom_helper_is_exempt(self):
+        import shutil
+        from fixtures import SCRIPTS
+        shutil.copy(SCRIPTS.parent / "templates" / "tests" / "phantoms.py", self.p.path("tests/phantoms.py"))
+        self.assertEqual(self.run_check().errors, 0)
+
+    def test_tolerance_marker_in_tests(self):
+        self.p.replace("tests/test_demo.py", "    assert True", "    assert abs(itk.measure(None, 1.5)) < 2  # V2")
+        self.assertNotIn("p-id-py", self.rules())
 
     def test_cxx_test_without_r_id(self):
         self.p.write("modules/Demo/test/itkDemoImageFilterTest.cxx", "int main() { return 0; }\n")
         self.assertRule("test-r-id")
 
     def test_untested_requirement_warns(self):
-        self.p.replace("tests/test_demo.py", '"""R1.2"""', '"""R1.1 again"""')
+        self.p.replace("tests/test_demo.py", '"""V2"""', '"""V1 again"""')
         self.assertRule("untested", "WARN")
 
     # --- approval markers (R12.6) and phase scoping ---
