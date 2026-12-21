@@ -396,6 +396,100 @@ Changing a register value after approval reopens `design.md`: status back to dra
 | `scripts/init-project.sh` | places `references.bib` |
 | `SKILL.md` | rule 11 "Nothing unspecified"; reference rows |
 
+## spec-check and mechanical approvals (Stories 12–13, issues #13 and #11)
+
+**Principle: enforce mechanically, not in prose.** Every script here is standard-library Python 3, so the hook runs with the system `python3` and needs no Pixi env or ITK.
+
+### Components
+| File | Role |
+|---|---|
+| `scripts/speclib.py` | shared code: project-root detection, frontmatter, section and Markdown-table parsing, ID extraction (with range expansion `R10.1–R10.4`), SHA-256, `approvals.json` load and validity |
+| `scripts/spec-check.py <slug> [--phase P]` | the lint and traceability report (R12.1–R12.6); exit 1 on any ERROR |
+| `scripts/approve.py <slug> <phase>` | the user's approval (R13.1) |
+| `scripts/gate-guard.py` | PreToolUse hook (R13.4, R13.5) |
+| `scripts/spec-status.sh` | now prints the hash-based state: `approved` / `STALE` / `draft` (R13.2) |
+| `templates/claude-settings.json` | the project hook config; `init-project.sh` places it as `.claude/settings.json` |
+| `templates/pixi.toml` | new tasks `SpecCheck` (args `slug`) and `Approve` (args `slug`, `phase`) |
+| `scripts/itk-doctor.sh` | checks 7–8: spec-check on every spec, hook installed, stale approvals |
+| `scripts/tests/` | `unittest` suites for all three scripts, with fixture builders (R12.8, R13.8) |
+
+### Approval record and validity (R13.1, R13.2)
+`specs/<slug>/approvals.json` is append-only history; the latest record per phase counts:
+```json
+{"approvals": [{"phase": "design", "file": "design.md", "sha256": "…", "approver": "<git user.name>",
+  "date": "2026-12-21", "git_head": "<sha or null>", "based_on": {"phase": "requirements", "sha256": "…"}}]}
+```
+- A phase is **valid** when three things hold:
+  - its file's SHA-256 equals the latest record's
+  - the previous phase is valid
+  - `based_on.sha256` equals the previous phase's current record. Re-approving requirements therefore invalidates the design until the design is re-approved.
+- Otherwise the phase is `STALE` if a record exists, or `draft` if none does.
+- The frontmatter `status` is kept for readability only. spec-check warns when it says `approved` but the hash says otherwise.
+- Only `git config user.name` is stored as the approver, never the email.
+
+`approve.py` takes these steps, in this order:
+1. Validate the arguments.
+2. Require the previous phase to be valid.
+3. Run spec-check for this phase; refuse on any ERROR.
+4. List every proposed item.
+5. Rewrite the markers:
+   - `(proposed)` → `user`
+   - a register `| proposed |` → `| user (<phase> <date>) |`
+   - frontmatter `status: approved`, `approved: <date>`
+6. Hash the rewritten file and append the record.
+7. Print the result and the next step.
+
+### Hook: `gate-guard.py` (R13.4, R13.5)
+Configured in the project's `.claude/settings.json`: `PreToolUse`, matcher `Write|Edit|MultiEdit|NotebookEdit|Bash`, command `python3 "@SKILL_DIR@/scripts/gate-guard.py"`.
+- **Input:** stdin JSON `tool_name`, `tool_input` (`file_path`, `content`, `new_string`, `command`) and `cwd`; `CLAUDE_PROJECT_DIR` is available.
+- **Output:** exit 2 with a reason on stderr blocks the call and shows Claude the reason. Exit 0 allows it, with the normal permission flow continuing.
+- **Project detection:** walk up from the target path (or `cwd`) to a directory with `specs/` and a `pixi.toml` that names `ITK_SKILL_DIR`. If none is found, exit 0 (R13.5).
+- **"Implementation open":** some spec has a valid design approval and no valid implementation approval.
+- **Rules:**
+  - (a) code paths `modules/`, `scripts/`, `tests/` are blocked unless implementation is open
+  - (b) `specs/*/approvals.json` is always blocked
+  - (c) blocked when the new text (`content` / `new_string`) matches `^status:\s*approved` in `specs/**.md`
+  - (d) `.claude/settings*.json` is always blocked
+  - (e) blocked when a Bash command matches `approve\.py|pixi run Approve|approvals\.json`
+  - (f) blocked when a Bash command names `modules/`, `scripts/` or `tests/` **and** a write operator (`>`/`>>` other than to `/dev/null`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `ln`, `new-module.sh`, `open(… 'w'`), while implementation is closed
+- **Fails open:** an internal error gives exit 1 (non-blocking, visible to the user) with `gate-guard internal error (allowed): …`.
+- **The `!` question:** the hook docs don't say whether `!` commands go through PreToolUse. So the instruction is: run Approve **in a terminal** (your tmux pane), or try `! pixi run Approve …`. If rule (e) blocks it, use the terminal. This gets verified on first use (#16).
+
+### spec-check rules (R12.2–R12.6)
+- **Criteria:**
+  - a criterion is the `- **Rn.m**` line plus its indented continuation lines
+  - EARS means the criterion contains `SHALL`, and one starting with `IF` also contains `THEN`
+  - the domain-term list and the vague-word list are module constants
+- **Tables:** parsed by header. Register rows are `| P<n> |` rows under `## Parameter register`; struck rows `~~P4~~` are skipped. A placeholder is a cell matching `^<.*>$`.
+- **Literature:** keys are `[key]`, resolved against `@type{key,` in `references.bib`. A locator is one of `§ p. pp. sec section ch. chapter eq. table fig`.
+- **C++:** checked per line, with full-line comments skipped. The patterns are `itkSet\w*Macro\(`, a non-empty `m_\w+\{…\}` and `->Set\w+\(`. Exempt: `Set\w*Input\w*`, `GraftOutput`, `// wiring`. Required marker: `//\s*P\d+`.
+- **Python:** `ast` + `tokenize`. For each call keyword and each numeric-literal positional argument, a marker must appear in a comment on a line the argument spans, or on the call's last line:
+  - markers are `# P<n>` and `# display`, and in `tests/` also `# R<n.m>` (a tolerance belongs to its criterion until #10 adds test IDs)
+  - exempt: calls on `plt`/`ax`/`axs`/`axes`/`fig`, builtins, and `mkdir`/`savefig`/`write_text`
+- **Tests:**
+  - every pytest `test_*` function must cite an R-id in its body or in the 2 lines above it
+  - every `modules/*/test/*.cxx` must cite an R-id in the file
+- **"Code exists"** means some `modules/*/itk-module.cmake` or `scripts/*.py` is present.
+
+### Gate procedure change (R12.7, R13.3) — `reference/sdd.md`
+Before a gate:
+1. `pixi run SpecCheck <slug>`.
+2. Paste the report unedited.
+3. With any ERROR there is no Approve option; fix the errors or ask about them first.
+
+On **Approve**, Claude doesn't edit the status. It asks the user to run `pixi run Approve <slug> <phase>` in their terminal, then checks `spec-status.sh` and continues only when that shows `approved`. Reopening an approved document means Claude sets `status: draft` and logs it. The hash then shows the change regardless.
+
+### Limits, stated in `reference/approvals.md` (R13.7)
+- Bash write detection is pattern-based. An obfuscated command could get past it.
+- Claude could, in principle, find another route around the hook.
+- What is guaranteed:
+  - approvals are hash-bound
+  - `approvals.json` is committed
+  - every change to an approved document shows up as `STALE`
+  - every edit to `approvals.json` shows up in `git log`
+
+  The promise is **detectability**, not impossibility.
+
 ## Data model
 - **`requirements.txt`:**
   ```
@@ -447,6 +541,8 @@ Changing a register value after approval reopens `design.md`: status back to dra
    - (c) A request that would need MONAI produces the separate R1.4 approval question.
 
 ## Alternatives considered
+- **Gate guard as a global hook in `~/.claude/settings.json`.** Rejected: a per-project `.claude/settings.json` is versioned with the project, visible to the researcher, and only active where it applies.
+- **Frontmatter `status` as the approval record** (the previous design). Rejected: Claude can write it, and it doesn't bind to content.
 - **Register in a separate `parameters.yaml`** (machine-readable). Rejected: it splits the design across two files, and the user reviews Markdown. The fixed-column table is just as parseable for #12/#13.
 - **Register only exposed parameters** (the old "Exposed parameters" column). Rejected: silent defaults inside composite filters are exactly the hidden choices Story 11 exists to surface.
 - **A. Prebuilt ITK (conda-forge or PyPI):** rejected. conda-forge has wrapping off and no 6.x (finding 2), and PyPI has only 6.0b2.
@@ -527,6 +623,15 @@ Changing a register value after approval reopens `design.md`: status back to dra
 | R11.7 | P-id convention in skeletons, `composite-filter.md`, `python-scripts.md` | Static review; checked by #13 |
 | R11.8 | `sdd.md` change rule | Static review |
 | R11.9 | `templates/references.bib` + `init-project.sh` | `bash -n`; scratch run of `init-project.sh` |
+| R12.1–R12.6 | `spec-check.py` + `speclib.py` | `scripts/tests/test_spec_check.py` (a seeded defect per rule + a clean fixture) |
+| R12.7 | `pixi.toml` SpecCheck, Doctor check 7, `sdd.md` gate | Static review; `bash -n` |
+| R12.8 | `scripts/tests/` | `python3 -m unittest` |
+| R13.1, R13.2 | `approve.py`, `speclib.py` validity, `spec-status.sh` | `test_approve.py` (approve → valid, edit → stale, chain invalidation, refusal on ERROR) |
+| R13.3 | `sdd.md`, `SKILL.md` rule 12 | Static review |
+| R13.4, R13.5 | `gate-guard.py`, `templates/claude-settings.json`, `init-project.sh` | `test_gate_guard.py` (each rule blocks/allows; non-project passthrough; fail-open) |
+| R13.6 | Doctor check 8 | `bash -n` |
+| R13.7 | `reference/approvals.md` | Static review |
+| R13.8 | `scripts/tests/` | `python3 -m unittest` |
 | NFR1 | Skill in this repo's `.claude/skills/itk`, symlinked into `~/.claude/skills/` | `ls -la ~/.claude/skills/itk` |
 | NFR2 | `platforms = ["osx-arm64", "linux-64"]`; POSIX shell scripts | macOS run; Linux not tested this round |
 | NFR3 | `SKILL.md` ≤150 lines; detail in `reference/` | `wc -l` |
@@ -545,3 +650,5 @@ Changing a register value after approval reopens `design.md`: status back to dra
 - 2026-12-21 Diagrams design approved.
 - 2026-12-21 Added the Definitions / data contract / parameter register design (Stories 10–11).
 - 2026-12-21 Stories 10–11 design approved.
+- 2026-12-21 Added the spec-check and mechanical approvals design (Stories 12–13); verified hook semantics against the Claude Code hooks docs.
+- 2026-12-21 Stories 12–13 design approved.
