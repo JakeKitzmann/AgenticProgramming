@@ -29,6 +29,8 @@ Commit `pixi.toml`, `pixi.lock`, `requirements.txt`, `SuperBuild/`, `modules/`, 
 | `pixi run Freeze` | Regenerate `requirements.txt` |
 | `pixi run Doctor` | ITK pin, `import itk` path, no PyPI ITK, `requirements.txt` current, v6.0.0 notice |
 | `pixi run Link` | Point `import itk` at `build/ITK-build` (`WrapITK.pth`) |
+| `pixi run SpecCheck <slug>` | Lint a spec and check traceability to code and tests (`approvals.md`) |
+| `pixi run Approve <slug> <phase>` | **Researcher only:** hash-bound approval of a phase (`approvals.md`) |
 
 ## Dependency rules
 - Add **everything** with `pixi add <pkg>` (conda-forge) or `pixi add --pypi <pkg>`. Never use bare `pip install`, `conda install` or `brew install` for project dependencies.

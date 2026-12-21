@@ -1,63 +1,160 @@
 # Agentic
 
-Claude Code configuration for spec-driven, ITK-first image analysis work.
+**`/itk`: reliable agentic coding for research image analysis.** A Claude Code skill in which every definition, parameter, test and approval is specified, justified, decided by you, and checked by machines, not by the agent's diligence.
+
+- **Spec-driven:** requirements → design → implementation, each behind a gate that only you can pass.
+- **ITK-first:** Claude wires validated ITK filters into C++ composite filters, built into a per-project ITK 6.0. Other libraries need your approval for each use, and hand-coding needs specific approval.
+- **Mechanical:**
+  - hash-bound approvals that only you can record
+  - a hook that blocks code before an approved design
+  - tests written against analytic ground truth before any code exists
+  - every run checked against your approved parameters
+  - an independent review before you accept
+
+The full description, the guarantees and the day-to-day workflow are in **[HANDBOOK.md](HANDBOOK.md)**. This page gets you from zero to operational.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `.claude/skills/itk/` | **`/itk` skill:** spec-driven development combined with the ITK engineering rules (see below) |
-| `.claude/commands/smell.md` | **`/smell`:** code-smell review of the current diff (Clean Code, Gang of Four and Python catalogs) |
-| `specs/itk-skill/` | The approved spec (requirements, design, tasks) for the `/itk` skill itself |
-| `agentic.md` | Working notes on the agentic workflow |
-| `report.md` | Write-up of how the original `/spec` skill was built |
-| `ItkSoftwareGuide.pdf` | ITK Software Guide (5.4). Its text is bundled inside the skill under `guide/` |
-| `zen-agentic-engineer-config/` | Terminal setup only: tmux, zsh helpers (`t`), status line. Has its own README |
+| [`HANDBOOK.md`](HANDBOOK.md) | **Start here after setup:** what the tool guarantees, the full spec in summary, a worked example, your commands, changing things, troubleshooting |
+| `.claude/skills/itk/` | the **`/itk` skill**: `SKILL.md` (rules), `reference/` (recipes), `scripts/` (checks, hook, provenance, review), `templates/`, `guide/` (ITK Software Guide text) |
+| `.claude/commands/smell.md` | **`/smell`:** code-smell review of the current diff |
+| `specs/itk-skill/` | the approved spec of the skill itself (requirements, design, tasks with the verification record) |
+| `install.sh` | one-line installer |
+| `zen-agentic-engineer-config/` | optional terminal setup: tmux, zsh helpers (`t`), status line |
+| `agentic.md`, `report.md` | working notes, and the write-up of how the original `/spec` skill was built |
+| `ItkSoftwareGuide.pdf` | ITK Software Guide 5.4 (its text is bundled in the skill under `guide/`) |
 
-## `/itk`
+## Zero to operational
 
-Claude starts the skill on its own for image work, or you can invoke it directly:
+### 0. Prerequisites
+| Need | Notes |
+|---|---|
+| macOS (Apple Silicon) or Linux x86-64 | no root needed: every tool comes through Pixi |
+| `git` | macOS: `xcode-select --install` |
+| [Claude Code](https://claude.com/claude-code) | signed in |
+| **Disk: 10–20 GB per project** | each project builds its own ITK |
+| **RAM: 16 GB or more recommended** | ITK's Python wrapping needs about 2 GB per compile job; lower `CMAKE_BUILD_PARALLEL_LEVEL` in `pixi.toml` on smaller machines |
+| time | the first ITK build of a project takes **hours** (later ones are faster, through a shared ccache) |
 
-```
-/itk <feature description>   # start a new spec in specs/<slug>/
-/itk <slug>                  # resume a spec at its current phase
-/itk                         # resume the only open spec, or list them
-```
-
-**Lifecycle.** Requirements → design → implementation, each ending at an Approve / Request changes / Pause gate. The documents live in the target project's `specs/<slug>/`.
-
-**Approval is yours, and it's mechanical:**
-- **spec-check:** before every gate, Claude runs `pixi run SpecCheck <slug>` (lint plus traceability from spec to code to tests) and pastes the report. Any ERROR means no Approve.
-- **Approve:** you approve by running `pixi run Approve <slug> <phase>` in your terminal. It records a SHA-256 of the exact text you approved in `specs/<slug>/approvals.json`. Editing an approved document makes it, and every later phase, **STALE**.
-- **Gate-guard hook:** installed per project, it blocks Claude from writing code before the design is approved and from approving anything itself.
-
-**Rules it enforces:**
-- **Library order:** ITK first, including remote modules. Then the eligible libraries (ANTs, greedy, MONAI, nnU-Net, TotalSegmentator, TorchIO, NiBabel, DIPY, nilearn, VTK/PyVista, Open3D, PyRadiomics, pydicom/highdicom), each use only with your manual approval. Hand-coding comes last, with specific approval. Claude wires filters together; it doesn't design algorithms.
-- **C++ composite filters:** each pipeline is an ITK composite filter in an ITK module, built into a per-project **ITK 6.0 SuperBuild** with Pixi:
-  - `pixi run SuperBuild` builds ITK from git at the pinned tag, with Python wrapping.
-  - `pixi run Build` builds the project's filters into that ITK, so Python calls `itk.MyFilter`.
-- **Python:** minimal `.py` scripts (one figure plus printed values), each with a `.md` whose outputs come from a real run. No notebooks.
-- **Nothing unspecified:** every domain term (connectivity, branch point, labels…) has a written definition (D-id), and every filter parameter, defaults included, is in a register (P-id) with its units, basis and justification, decided by you. Code cites the IDs.
-- **Tests first, against ground truth:** the design's Test plan gives every requirement a test (V-id) whose expected value comes from an analytic phantom (`tests/phantoms.py`: sphere, capsule, Y, torus…) or an independent reference, never from the code, with a justified tolerance. Tests are written and run red before any algorithm code; the hook enforces this. A changed tolerance reopens the design.
-- **Every run proves what it ran:** each script reads every parameter back from the running filters and compares it with your approved register, without tolerance. Any mismatch stops the run before a figure is saved. `<script>_outputs/provenance.json` records the commit (and flags uncommitted code), the ITK pin, input hashes with image geometry, and the design approval it was checked against.
-- **Independent review before acceptance:** before you accept an implementation, a fresh subagent that never saw how the code was written checks it against your approved spec, the register and the test plan. Its report is bound by hash to the exact code it reviewed, and every finding has to be fixed, turned into a design change, or dismissed by you with a reason. Approve refuses otherwise.
-- **Diagrams:** Mermaid only. Each composite filter's diagram lives in the design and its module README, and the project's `ARCHITECTURE.md` is updated in the same change as any pipeline change.
-- **Environment:** Pixi for every dependency. `pixi run Freeze` writes `requirements.txt`, and `pixi run Doctor` checks the ITK pin, the import path and the requirements.
-
-Everything is documented in `.claude/skills/itk/SKILL.md` and `.claude/skills/itk/reference/`.
-
-> The skill's scripts and templates have only been checked statically. The first real project run (SuperBuild, module wrapping, scripts) is still outstanding; see `specs/itk-skill/tasks.md`.
-
-## Install
-
-On a new machine, one line:
-
+### 1. Install (once per machine)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/JakeKitzmann/AgenticProgramming/main/install.sh | bash
 ```
+This does four things, and is safe to re-run:
+1. clones this repo to `~/Research/Agentic`, or pulls it if it's already there
+2. links `/itk` and `/smell` into `~/.claude`
+3. installs [Pixi](https://pixi.sh) if it's missing
+4. runs the terminal setup
 
-This clones the repo to `~/Research/Agentic` (or pulls it if it's already there), links `/itk` and `/smell` into `~/.claude`, installs Pixi if it's missing, and runs the terminal setup in `zen-agentic-engineer-config/`. It's safe to re-run, and it doesn't build ITK; each project does that with `pixi run SuperBuild`. Options:
+It doesn't build ITK. Options:
 - `AGENTIC_DIR=<path>` clones somewhere else.
 - `AGENTIC_NO_TERMINAL=1` skips the tmux/zsh/status-line setup.
 
 From an existing clone, run `./install.sh`.
+
+Then **open a new shell** and check:
+```bash
+pixi --version
+ls -l ~/.claude/skills/itk      # → …/Agentic/.claude/skills/itk
+```
+
+### 2. Create a project (once per project)
+```bash
+mkdir ~/Research/vessels && cd ~/Research/vessels
+git init                                         # provenance records commits; results from uncommitted code are flagged
+bash ~/.claude/skills/itk/scripts/init-project.sh --name vessels
+pixi install                                     # the toolchain from conda-forge (no ITK yet)
+git add -A && git commit -m "init ITK-skill project"
+```
+`init-project.sh` writes:
+- `pixi.toml`, with the pinned ITK and every task
+- `SuperBuild/`
+- `.claude/settings.json`, the **gate-guard hook**
+- `references.bib`
+- `tests/phantoms.py`
+- `scripts/itk_provenance.py` and `scripts/itk_speclib.py`
+- `ARCHITECTURE.md`, `.gitignore` and the folders
+
+It never overwrites anything without `--force`. Put your data in `data/` and decide whether to commit it.
+
+### 3. Build ITK (once per project, in the background)
+```bash
+pixi run SuperBuild     # ITK 6.0 from git at the pinned SHA, with Python wrapping, into build/  (hours)
+pixi run Link           # make `import itk` use that build
+pixi run Doctor         # pin, import path, requirements, hook, specs: all should be "ok"
+```
+You can start the spec while this runs: the requirements and design phases don't need ITK built. If you'd rather Claude start the build, it will warn you, ask first, and run it in the background.
+
+### 4. Open Claude Code and check the hook
+```bash
+claude
+```
+Inside Claude Code, run `/hooks`. You should see a **PreToolUse** hook running `gate-guard.py`. If Claude Code asks whether to trust the project's settings, say yes, or the hook won't run.
+
+### 5. Your first spec
+Describe the analysis. Claude starts `/itk` by itself for image work, or you can call it directly:
+```
+/itk count branch points and total length of the vessel skeleton in data/vessels.nrrd
+```
+Then, at every phase:
+1. **Read the document** Claude wrote in `specs/<slug>/`.
+2. **Answer the questions:** every `TBD-USER` item (a value, a definition, a citation), and each tier-2 library or hand-coding request, which is always asked on its own.
+3. **Read the spec-check report** Claude pastes. With any ERROR, there's no Approve.
+4. **Choose at the gate:** Approve, Request changes or Pause.
+5. **On Approve, record it yourself, in a separate terminal**, not through Claude:
+   ```bash
+   pixi run Approve <slug> requirements      # then: design, then: implementation
+   git add specs/ && git commit -m "approve <slug> <phase>"
+   ```
+   This refuses on spec-check errors and records a hash of exactly the text you approved. Run it in a normal terminal pane: whether Claude Code's `!` commands pass through the hook isn't verified yet.
+
+| Phase | What you approve | What unlocks |
+|---|---|---|
+| Requirements | definitions (D-ids), data contract, EARS criteria (R-ids) | the design |
+| Design | library choices, **every parameter** (P-ids), composite filters and diagrams, the **test plan** (V-ids, expected values, tolerances), scripts | the gate guard lets Claude write code (tests first) |
+| Implementation | the results of the red-then-green tests, the provenance-checked script outputs, and the **independent review** with every finding resolved | done |
+
+### 6. Day to day
+```bash
+pixi run Run <script>          # every run checks its parameters against the register → scripts/<script>_outputs/provenance.json
+pixi run TestPython            # pytest against the analytic phantoms
+pixi run SpecCheck <slug>      # lint and traceability at any time
+bash ~/.claude/skills/itk/scripts/spec-status.sh   # draft / approved / STALE for every spec
+pixi run Doctor                # whole-project health check
+```
+To change something after approval, such as a parameter value, a tolerance or a requirement, ask Claude. It reopens that document, and you approve it again. Code stays blocked until you do. See [HANDBOOK.md §6](HANDBOOK.md#6-changing-things-after-approval).
+
+### 7. Update the skill
+```bash
+cd ~/Research/Agentic && git pull       # or re-run the one-line installer
+pixi run Doctor                         # in each project: warns if its provenance helper copies are out of date
+```
+
+## What it enforces
+
+| | |
+|---|---|
+| **Nothing unspecified** | every domain term has a definition (D-id). Every filter parameter, **defaults included**, is in a register (P-id) with units, a basis and a justification, decided by you. Code cites the IDs, and a new number is a design change. |
+| **Approval is yours, and mechanical** | spec-check before every gate; `pixi run Approve` records a SHA-256 of exactly what you approved; any later edit makes it **STALE**; a hook blocks code before an approved design and blocks Claude from approving anything |
+| **Tests first, against ground truth** | every requirement has a V-id whose expected value comes from an analytic phantom (sphere, capsule, Y-bifurcation, torus…) or an independent reference, never from the code, with a justified tolerance. Tests are written and run red before any algorithm code; the hook enforces this. |
+| **Every run proves what it ran** | each script reads every parameter back from the running filters and compares it with the register, without tolerance. A mismatch stops the run before a figure is saved. `provenance.json` records the commit (and flags uncommitted code), the ITK pin, environment hashes, input hashes and geometry, and the design approval it was checked against. |
+| **Independent review before acceptance** | a fresh subagent that never saw how the code was written checks it against your spec. Its report is bound by hash to the exact code it reviewed. Every finding is fixed, becomes a design change, or is dismissed by you with a reason. |
+| **ITK first** | ITK (including remote modules), then eligible libraries (ANTs, greedy, MONAI, nnU-Net, TotalSegmentator, TorchIO, NiBabel, DIPY, nilearn, VTK/PyVista, Open3D, PyRadiomics, pydicom/highdicom), each use approved by you; hand-coding last, with specific approval |
+| **C++ composite filters, minimal Python** | pipelines are ITK composite filters in modules built into the project's ITK 6.0 SuperBuild. Python scripts are short `.py` files, each with a `.md` whose outputs come from a real run. |
+| **Reproducible** | Pixi for every dependency; ITK pinned by SHA; `pixi run Freeze` writes `requirements.txt`; Mermaid diagrams kept current |
+
+The promise is **detectability, not impossibility**: a bypass leaves evidence (a hash mismatch, a STALE state, a diff). The limits are listed in [HANDBOOK.md §10](HANDBOOK.md#10-limits-what-this-does-not-guarantee).
+
+## Status
+
+- **Built:** all 16 stories of [`specs/itk-skill`](specs/itk-skill/requirements.md).
+- **Tested:**
+  - 138 unit tests, run with `cd .claude/skills/itk/scripts && python3 -m unittest discover -s tests`
+  - each safeguard mutation-checked
+  - phantom and provenance parts verified against ITK 5.4.5
+- **Still outstanding:** the first end-to-end project run on a capable machine. That covers the ITK 6.0 SuperBuild, module wrapping, a real provenance run and a real subagent review (issue #16).
+- **Planned:** sensitivity analysis (#15) and spike mode (#18).
+
+Roadmap: issue #17.
